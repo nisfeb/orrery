@@ -2590,16 +2590,16 @@
   =/  text=@t  (brief-render:orr '2026-09-23' ~['09:30  Standup'] ~ lines.w 'Nothing to add.')
   ;:  weld
     (expect-eq !>(`(list [@t @ta])`~[['A1' 'a1'] ['A2' 'a3']]) !>(tags.w))
-    (expect-eq !>('[A1] Tell Mira the tow is booked') !>((snag 0 lines.w)))
-    (expect-eq !>('     message, about Mira Quill, due Thu 24 Sep 18:00') !>((snag 1 lines.w)))
-    (expect-eq !>('     Why: she asked twice') !>((snag 2 lines.w)))
-    (expect-eq !>('[A2] Book the tow') !>((snag 3 lines.w)))
+    (expect-eq !>('- [A1] Tell Mira the tow is booked') !>((snag 0 lines.w)))
+    (expect-eq !>('  - message, about Mira Quill, due Thu 24 Sep 18:00') !>((snag 1 lines.w)))
+    (expect-eq !>('  - Why: she asked twice') !>((snag 2 lines.w)))
+    (expect-eq !>('- [A2] Book the tow') !>((snag 3 lines.w)))
     %+  expect-eq
       !>  %-  join-lines:orr
           ^-  (list @t)
           :~  'Today, Wednesday 23 September'  ''  '09:30  Standup'  ''  'Waiting on you'
-              '[A1] Tell Mira the tow is booked'  '     message, about Mira Quill, due Thu 24 Sep 18:00'  '     Why: she asked twice'
-              '[A2] Book the tow'  '     task'  ''
+              '- [A1] Tell Mira the tow is booked'  '  - message, about Mira Quill, due Thu 24 Sep 18:00'  '  - Why: she asked twice'
+              '- [A2] Book the tow'  '  - task'  ''
               'Suggestions'  'Nothing to add.'
           ==
       !>  text
