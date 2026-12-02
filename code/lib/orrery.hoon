@@ -10858,7 +10858,7 @@
 ::  +version: what the desk's code/version.json says, for GET /version;
 ::  scripts/page-test.js holds the two together
 ::
-++  version  153
+++  version  154
 ::  ==  the calendar events reader (version 47): the calendar's timed,
 ::  all-day and dated events as situations and activities, the way the
 ::  phone client's calendar pipe wrote them (its OrreryCalendar), so
@@ -11738,7 +11738,9 @@
       (rap 3 'journal/' y '.' (p2 m) '.' (p2 d) ~)
   ==
 ::  +brief-waiting: every proposed action under a tag, A1 on: its
-::  title, then its kind, whom it is about and its due, then why
+::  title, then its kind, whom it is about and its due, then why. A
+::  markdown list with the details nested, since the journal page
+::  renders the text as markdown and plain lines ran into one
 ::
 ++  brief-waiting
   |=  [acts=(list [id=@ta a=action]) all=(list loaded) tz=@t]
@@ -11767,8 +11769,8 @@
     tags  [[tag id.i.proposed] tags]
     lines
       %+  weld
-        ?:(=('' why) ~ ~[(cat 3 '     Why: ' why)])
-      [(rap 3 '     ' (join-cords ', ' parts) ~) (rap 3 '[' tag '] ' title.a ~) lines]
+        ?:(=('' why) ~ ~[(cat 3 '  - Why: ' why)])
+      [(rap 3 '  - ' (join-cords ', ' parts) ~) (rap 3 '- [' tag '] ' title.a ~) lines]
   ==
 ::  +brief-render: the brief's text
 ::
