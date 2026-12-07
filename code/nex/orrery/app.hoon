@@ -77,6 +77,7 @@
             color+s+'#1E1B4B'
             image+s+'/grubbery/tiles/icon/orrery'
             href+s+'/apps/orrery'
+            kind+s+'app'
         ==
       =/  link=json
         (pairs:enjs:format ~[['name' s+'orrery'] ['description' s+'A model of your world']])
