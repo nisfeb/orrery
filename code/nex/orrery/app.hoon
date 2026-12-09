@@ -1031,7 +1031,6 @@
   |=  [=from:fiber:nexus =sage:tarball]
   =/  m  (fiber:fiber:nexus ,?)
   ^-  form:m
-  ?.  =([/ %json] p.sage)  (pure:m |)
   ;<  our=@p  bind:m  get-our:io
   ::  +get-poke-src reads the ship off the transport. ~ is a fiber
   ::  inside this nexus; our own ship arrives named through the
@@ -1039,6 +1038,11 @@
   =/  src=(unit @p)  (get-poke-src:io from)
   ?.  ?|(?=(~ src) =(our u.src))
     (refuse 'poke' 'a foreign ship may not write here')
+  ?:  =([/orrery %bundle] p.sage)
+    =/  got=(unit bundle:orr)  (mole |.(;;(bundle:orr q.q.sage)))
+    ?~  got  (refuse 'import' 'unreadable bundle')
+    (do-import u.got)
+  ?.  =([/ %json] p.sage)  (pure:m |)
   =/  jon=json  (fall (mole |.(!<(json q.sage))) ~)
   =/  op=@t  (gs:orr jon 'op')
   ::  sync changes nothing (version 120): the writer takes one poke at a
@@ -1586,6 +1590,22 @@
   ;<  who=(unit actor)  bind:m  (identify req src our)
   ?~  who  (send-err eyre-id 403 'forbidden')
   =/  act=actor  u.who
+  =/  route  (route-of:orr meth suffix)
+  ::  POST /api/import takes a raw jammed bundle, not JSON: check owner
+  ::  access and octet-stream CSRF guards without running de:json:html
+  ::  over binary bytes.
+  ?:  &(?=(^ route) =(%post-import tag.u.route))
+    =/  denied=(unit @t)  (access-refusal:orr act access.u.route)
+    ?^  denied  (send-err eyre-id 403 u.denied)
+    =/  bref=(unit [code=@ud why=@t])
+      %:  import-request-refusal:orr
+        body.request.req
+        (fall (get-header:http 'content-type' header-list.request.req) '')
+        (fall (get-header:http 'sec-fetch-site' header-list.request.req) '')
+        owner.act
+      ==
+    ?^  bref  (send-err eyre-id code.u.bref why.u.bref)
+    (serve-import eyre-id body.request.req args.parsed)
   =/  refused=(unit [code=@ud why=@t])
     %:  request-refusal:orr
       meth
@@ -1603,7 +1623,6 @@
   =/  s3=@ta  ?:(?=([@ @ @ @ *] suffix) i.t.t.t.suffix %$)
   =/  s4=@ta  ?:(?=([@ @ @ @ @ *] suffix) i.t.t.t.t.suffix %$)
   =/  args=quay:eyre  args.parsed
-  =/  route  (route-of:orr meth suffix)
   ?~  route  (send-err eyre-id 404 'no such route')
   =/  denied=(unit @t)  (access-refusal:orr act access.u.route)
   ?^  denied  (send-err eyre-id 403 u.denied)
@@ -1753,6 +1772,7 @@
     %get-exec-last          (serve-doc eyre-id %'exec-last.json')
     %get-calendar-last      (serve-doc eyre-id %'calendar-events-last.json')
     %post-exec-wake         (serve-prod eyre-id %'exec.sig' 'executor')
+    %get-export             (serve-export eyre-id)
   ==
 ::  +serve-state: every body with its current attributes, the open
 ::  situations, the open actions and the schema, as of ?at
@@ -12083,4 +12103,231 @@
         ['x-content-type-options' 'nosniff']
     ==
   (send-simple:srv eyre-id [[200 heads] `q.u.got])
+::  ==  export and import
+::
+++  json-in
+  |=  b=ball:tarball
+  ^-  (map @ta json)
+  ?~  fil.b  ~
+  %-  ~(gas by *(map @ta json))
+  %+  murn  ~(tap by contents.u.fil.b)
+  |=  [nam=@ta c=[=sang:tarball gain=? bang=(unit tang)]]
+  ^-  (unit [@ta json])
+  =/  r=(each json tang)  (mule |.(!<(json (need-vase:tarball sang.c))))
+  ?.  ?=(%& -.r)  ~
+  `[nam p.r]
+++  read-json-dir
+  |=  [up=@ud dir=path]
+  =/  m  (fiber:fiber:nexus ,(map @ta json))
+  ^-  form:m
+  ;<  vw=(unit view:nexus)  bind:m  (peek-soft:io (rv up dir) ~)
+  ?.  ?=([~ %ball *] vw)  (pure:m ~)
+  (pure:m (json-in ball.u.vw))
+++  read-sub-dirs
+  |=  [up=@ud base=path keys=(list @ta)]
+  =/  m  (fiber:fiber:nexus ,(map @ta (map @ta json)))
+  ^-  form:m
+  =|  out=(map @ta (map @ta json))
+  |-
+  ?~  keys  (pure:m out)
+  ;<  sub=(map @ta json)  bind:m  (read-json-dir up (snoc base i.keys))
+  $(keys t.keys, out (~(put by out) i.keys sub))
+++  read-export-docs
+  |=  up=@ud
+  =/  m  (fiber:fiber:nexus ,(map @ta json))
+  ^-  form:m
+  =/  todo=(list [@ta json])  export-docs:orr
+  =|  out=(map @ta json)
+  |-
+  ?~  todo  (pure:m out)
+  =/  [nam=@ta def=json]  i.todo
+  ;<  vw=(unit view:nexus)  bind:m  (peek-soft:io (rf up / nam) ~)
+  =/  val=json
+    ?.  ?=([~ %file *] vw)  def
+    (fall (mole |.(!<(json (need-vase:tarball sang.u.vw)))) def)
+  $(todo t.todo, out (~(put by out) nam val))
+::  +serve-export: GET /apps/orrery/api/export — owner-only lossless
+::  jammed snapshot of the entire instance except active peer shares.
+::
+++  serve-export
+  |=  eyre-id=@ta
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ;<  our=@p  bind:m  get-our:io
+  ;<  now=@da  bind:m  get-time:io
+  ;<  bodies=(list loaded:orr)  bind:m  (load-bodies 1)
+  ;<  actions=(list [id=@ta a=action:orr])  bind:m  (load-actions 1)
+  ;<  docs=(map @ta json)  bind:m  (read-export-docs 1)
+  ;<  dirs=(map @ta (map @ta json))  bind:m  (read-sub-dirs 1 / export-dirs:orr)
+  ;<  verdicts=(map @ta (map @ta json))  bind:m  (read-sub-dirs 1 /verdicts verdict-readers:orr)
+  ;<  browsing=(map @ta (map @ta json))  bind:m  (read-sub-dirs 1 /browsing browsing-dirs:orr)
+  ;<  log-j=json  bind:m  (read-json (rf 1 /tr %log))
+  =/  log=json  ?:(?=([%a *] log-j) log-j [%a ~])
+  =/  b=bundle:orr
+    [%1 our now version:orr bodies actions docs dirs verdicts browsing log]
+  =/  raw=@  (jam-bundle:orr b)
+  =/  ship-t=@t  (crip (slag 1 (trip (scot %p our))))
+  =/  day=@t  (end [3 10] (en-iso:orr now))
+  =/  disp=@t  (rap 3 'attachment; filename="orrery-' ship-t '-' day '.jam"' ~)
+  =/  heads=(list [@t @t])
+    :~  ['content-type' 'application/octet-stream']
+        ['content-disposition' disp]
+        ['cache-control' 'no-store']
+    ==
+  (send-simple:srv eyre-id [[200 heads] `[(met 3 raw) raw]])
+::  +serve-import: POST /apps/orrery/api/import — owner-only full
+::  restore from a jammed export bundle. Pass ?dry=1 to inspect and
+::  receive a confirm token, then POST again with ?confirm=<token>.
+::
+++  serve-import
+  |=  [eyre-id=@ta body=(unit octs) args=quay:eyre]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ?~  body  (send-err eyre-id 400 'empty body')
+  =/  got=(each bundle:orr @t)  (cue-bundle:orr q.u.body)
+  ?:  ?=(%| -.got)  (send-err eyre-id 400 p.got)
+  =/  b=bundle:orr  p.got
+  ;<  our=@p  bind:m  get-our:io
+  ;<  now=@da  bind:m  get-time:io
+  ;<  cur-bodies=(list loaded:orr)  bind:m  (load-bodies 1)
+  ;<  cur-actions=(list [id=@ta a=action:orr])  bind:m  (load-actions 1)
+  =/  have-b=@ud  (lent cur-bodies)
+  =/  have-a=@ud  (lent cur-actions)
+  =/  confirm=@t  (bundle-confirm:orr b our have-b have-a)
+  =/  dry=?  =('1' (fall (get-key:kv:html-utils 'dry' args) ''))
+  ?:  dry
+    (send-json eyre-id 200 (en-bundle-summary:orr b have-b have-a confirm))
+  =/  said=@t  (fall (get-key:kv:html-utils 'confirm' args) '')
+  ?.  =(said confirm)
+    (send-err eyre-id 400 'confirm: the dry run token is missing or stale')
+  =/  rb=bundle:orr  (rewrite-bundle:orr b our now)
+  ;<  err=(unit tang)  bind:m
+    (poke-soft:io (rf 1 / %'main.sig') [[/orrery %bundle] rb])
+  ?^  err  (send-err eyre-id 500 'the writer refused the poke')
+  ::  wait for main.sig to finish do-import before answering HTTP 200
+  ;<  *  bind:m
+    (poke-soft:io (rf 1 / %'main.sig') [[/ %json] (pairs:enjs:format ~[['op' s+'sync']])])
+  ;<  last=json  bind:m  (read-json (rf 1 /tr %last))
+  ?:  &(=('import' (gs:orr last 'op')) =([%b |] (gj:orr last 'ok')))
+    (send-err eyre-id 500 (gs:orr last 'why'))
+  %^  send-json  eyre-id  200
+  %-  pairs:enjs:format
+  :~  ['ok' b+&]
+      ['from_ship' s+(scot %p from.rb)]
+      ['to_ship' s+(scot %p our)]
+      ['bodies' (numb:enjs:format (lent bodies.rb))]
+      ['observations' (numb:enjs:format (bundle-obs-count:orr bodies.rb))]
+      ['actions' (numb:enjs:format (lent actions.rb))]
+      ['docs' (numb:enjs:format ~(wyt by docs.rb))]
+  ==
+++  bodies-bole
+  |=  all=(list loaded:orr)
+  ^-  bole:tarball
+  =|  kinds=(map @ta (map @ta bole:tarball))
+  |-
+  ?~  all
+    =/  kdir=(map @ta bole:tarball)
+      (~(run by kinds) |=(sm=(map @ta bole:tarball) ^-(bole:tarball [`[~ ~ %.n ~] sm])))
+    [`[~ ~ %.n ~] kdir]
+  =/  pk  (parse-bid:orr id.i.all)
+  ?~  pk  $(all t.all)
+  =/  obs-files=(map @ta [=bask:tarball gain=?])
+    %-  ~(gas by *(map @ta [=bask:tarball gain=?]))
+    %+  turn  rows.i.all
+    |=  r=row:orr
+    ^-  [@ta [=bask:tarball gain=?]]
+    [id.r [[[/orrery %obs] `stored-obs:orr`[%1 obs.r]] %.n]]
+  =/  obs-b=bole:tarball  [`[~ ~ %.n obs-files] ~]
+  =/  bf=(map @ta [=bask:tarball gain=?])
+    (malt ~[[%body [[[/orrery %body] `stored-body:orr`[%2 body.i.all]] %.y]]])
+  =/  slug-b=bole:tarball  [`[~ ~ %.n bf] (malt ~[[%obs obs-b]])]
+  =/  sm=(map @ta bole:tarball)  (fall (~(get by kinds) kind.u.pk) ~)
+  $(all t.all, kinds (~(put by kinds) kind.u.pk (~(put by sm) slug.u.pk slug-b)))
+++  actions-bole
+  |=  acts=(list [id=@ta a=action:orr])
+  ^-  bole:tarball
+  =/  files=(map @ta [=bask:tarball gain=?])
+    %-  ~(gas by *(map @ta [=bask:tarball gain=?]))
+    %+  turn  acts
+    |=  [id=@ta a=action:orr]
+    ^-  [@ta [=bask:tarball gain=?]]
+    [id [[[/orrery %action] `stored-action:orr`[%2 a]] %.y]]
+  [`[~ ~ %.n files] ~]
+++  json-bole
+  |=  m=(map @ta json)
+  ^-  bole:tarball
+  =/  files=(map @ta [=bask:tarball gain=?])
+    (~(run by m) |=(j=json ^-([=bask:tarball gain=?] [[[/ %json] j] %.n])))
+  [`[~ ~ %.n files] ~]
+++  nested-json-bole
+  |=  [keys=(list @ta) m=(map @ta (map @ta json))]
+  ^-  bole:tarball
+  =/  sub=(map @ta bole:tarball)
+    %-  ~(gas by *(map @ta bole:tarball))
+    %+  turn  keys
+    |=  k=@ta
+    ^-  [@ta bole:tarball]
+    [k (json-bole (fall (~(get by m) k) ~))]
+  [`[~ ~ %.n ~] sub]
+++  replace-dir
+  |=  [dir=path b=bole:tarball]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ;<  *  bind:m  (cull-soft:io (rv 0 dir))
+  ;<  *  bind:m  (make-soft:io (rv 0 dir) &+b)
+  (pure:m ~)
+++  put-export-docs
+  |=  docs=(map @ta json)
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  =/  todo=(list [@ta json])  export-docs:orr
+  |-
+  ?~  todo  (pure:m ~)
+  =/  [nam=@ta def=json]  i.todo
+  ;<  ~  bind:m  (over:io (rf 0 / nam) [[/ %json] (fall (~(get by docs) nam) def)])
+  $(todo t.todo)
+++  clear-share-docs
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  =/  todo=(list @ta)  share-docs:orr
+  |-
+  ?~  todo  (pure:m ~)
+  ;<  ~  bind:m  (over:io (rf 0 / i.todo) [[/ %json] [%o ~]])
+  $(todo t.todo)
+++  replace-export-dirs
+  |=  dirs=(map @ta (map @ta json))
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  =/  todo=(list @ta)  export-dirs:orr
+  |-
+  ?~  todo  (pure:m ~)
+  ;<  ~  bind:m  (replace-dir /[i.todo] (json-bole (fall (~(get by dirs) i.todo) ~)))
+  $(todo t.todo)
+++  do-import
+  |=  b=bundle:orr
+  =/  m  (fiber:fiber:nexus ,?)
+  ^-  form:m
+  ;<  ~  bind:m  (replace-dir /bodies (bodies-bole bodies.b))
+  ;<  ~  bind:m  (replace-dir /actions (actions-bole actions.b))
+  ;<  ~  bind:m  (replace-export-dirs dirs.b)
+  ;<  ~  bind:m  (replace-dir /verdicts (nested-json-bole verdict-readers:orr verdicts.b))
+  ;<  ~  bind:m  (replace-dir /browsing (nested-json-bole browsing-dirs:orr browsing.b))
+  ;<  ~  bind:m  (replace-dir /feeds empty-dir:loader)
+  ;<  ~  bind:m  (put-export-docs docs.b)
+  ;<  ~  bind:m  clear-share-docs
+  ;<  ~  bind:m  (over:io (rf 0 / %'current.noun') [[/orrery %current] [%0 ~]])
+  ;<  ~  bind:m  (over:io (rf 0 / %'rise.json') [[/ %json] [%o ~]])
+  ;<  ~  bind:m  (over:io (rf 0 / %'model-down.json') [[/ %json] [%o ~]])
+  ;<  ~  bind:m  (over:io (rf 0 /tr %inbox) [[/ %json] [%a ~]])
+  ;<  ~  bind:m  (over:io (rf 0 /tr %log) [[/ %json] log.b])
+  =/  msg=@t
+    %:  rap  3
+      'from '  (scot %p from.b)  ': '
+      (scot %ud (lent bodies.b))  ' bodies, '
+      (scot %ud (bundle-obs-count:orr bodies.b))  ' obs, '
+      (scot %ud (lent actions.b))  ' actions'
+      ~
+    ==
+  ;<  ~  bind:m  (note 'import' & msg)
+  (pure:m &)
 --

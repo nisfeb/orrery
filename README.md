@@ -700,6 +700,7 @@ Under `/apps/orrery/api`, JSON in and out, times as ISO 8601 UTC. The owner cook
 | `GET` and `PUT /schema`, `/policy` | the whole document; `PUT` answers it as stored once the write has landed; owner only |
 | `POST /share`, `GET /shares`, `POST /accept`, `POST /decline`, `DELETE /share/<id>/<ship>`, `POST /sync` | sharing; owner only. `/sync` prods the follower and answers 500 when that fiber refused the poke, as the telegram and executor wakes do |
 | `POST /clients`, `GET /clients`, `DELETE /clients/<id>` | keys; owner only |
+| `GET /export`, `POST /import` | lossless jammed snapshot of the whole instance except active peer shares (`application/octet-stream`, owner only). `POST /import?dry=1` inspects a bundle and returns counts plus a `confirm` token; `POST /import?confirm=<token>` replaces state, rewrites `person/me`'s ship to the target ship, updates `chat.json`'s `people` map for the new ship, and clears all share records/feeds |
 
 Live updates come from the instance's change beacon, streamed through grubbery's keep-SSE at `/grubbery/api/keep/apps/shell.shell/desks/orrery.desk/desk/data/orrery.orrery_app/beacon/rev`. It moves once per write that changed something, and a client that sees it move refetches what it shows. A write answers before the writer applies it, so read the state view for the new `rev`.
 

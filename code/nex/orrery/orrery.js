@@ -929,8 +929,34 @@
     if (r.at) out += '<p class="muted">Last review ' + fmtTime(r.at) + '.</p><pre class="review">' + esc(r.text || '') + '</pre>';
     return out + '</div>';
   }
+  function transferCard() {
+    return '<div class="card" id="transfer"><h2>Backup &amp; transfer</h2>' +
+      '<p class="muted">Export downloads a lossless <code>.jam</code> snapshot of this ship\'s state (bodies, full observation history, actions, settings, keys, journals and browsing), omitting active peer shares. Import replaces this ship\'s state from a snapshot and rewrites <code>person/me</code> to this ship.</p>' +
+      '<p><button data-export="1">export snapshot (.jam)</button></p>' +
+      '<p><input type="file" name="bundle" accept=".jam,application/octet-stream" aria-label="snapshot bundle"> ' +
+      '<button data-import-check="1">inspect bundle</button></p>' +
+      '<div id="import-preview"></div></div>';
+  }
+  function importPreview(s, filename) {
+    if (!s) return '';
+    var parts = [
+      (s.bodies || 0) + ' bodies',
+      (s.observations || 0) + ' observations',
+      (s.actions || 0) + ' actions',
+      (s.docs || 0) + ' docs',
+    ];
+    var warn = (s.existing_bodies || s.existing_actions)
+      ? '<p class="bad">This will replace ' + (s.existing_bodies || 0) + ' existing bodies and ' + (s.existing_actions || 0) + ' existing actions on this ship. Active shares will be cleared.</p>'
+      : '<p class="muted">Active shares will be cleared on import.</p>';
+    return '<p><strong>' + esc(filename || 'snapshot.jam') + '</strong> \u00b7 from <code>' + esc(s.from_ship || '') + '</code>' +
+      (s.exported_at ? ' (' + fmtTime(s.exported_at) + ')' : '') +
+      (s.version != null ? ' \u00b7 v' + esc(String(s.version)) : '') + '</p>' +
+      '<p>' + esc(parts.join(', ')) + '.</p>' + warn +
+      '<p><button class="danger" data-import-apply="1">replace ship state</button>' +
+      '<button data-import-cancel="1">cancel</button></p>';
+  }
   function settings(schema, policy, generator, last, reconcile, telegram, telegramLast, execLast, chat, chatLast, dms, channels, calLast, mail, mailLast, briefLast, read, readLast, reasons, tally, corrections, travel, travelLast, week) {
-    return '<h1>Settings</h1>' + prefsCard(schema, reasons) + correctionsCard(corrections) + armillaryCard(week && week.armillary) + generatorCard(generator, last) + qualityCard(tally) + reconcileCard(reconcile) + executorCard(execLast, calLast, policy) + travelCard(travel, travelLast) + weekCard(week) + telegramCard(telegram, telegramLast) + chatCard(chat, chatLast, dms, channels) + mailCard(mail, mailLast) + readCard(read, readLast) + browsingCard(week && week.browsing, week && week.browsingLast, week && week.browsingInterests) + briefCard(briefLast) +
+    return '<h1>Settings</h1>' + prefsCard(schema, reasons) + correctionsCard(corrections) + armillaryCard(week && week.armillary) + generatorCard(generator, last) + qualityCard(tally) + reconcileCard(reconcile) + executorCard(execLast, calLast, policy) + travelCard(travel, travelLast) + weekCard(week) + telegramCard(telegram, telegramLast) + chatCard(chat, chatLast, dms, channels) + mailCard(mail, mailLast) + readCard(read, readLast) + browsingCard(week && week.browsing, week && week.browsingLast, week && week.browsingInterests) + briefCard(briefLast) + transferCard() +
       '<div class="card"><h2>schema.json</h2><textarea id="schema" aria-label="schema.json">' + esc(JSON.stringify(schema, null, 2)) + '</textarea>' +
       '<p><button data-save="schema">save schema</button></p></div>' +
       '<div class="card"><h2>policy.json</h2><textarea id="policy" aria-label="policy.json">' + esc(JSON.stringify(policy, null, 2)) + '</textarea>' +
@@ -1358,7 +1384,7 @@
     phase: phase,
     explore: explore, needsLook: needsLook, exploreTable: exploreTable, exploreRows: exploreRows, partsCard: partsCard, exploreFilter: exploreFilter,
     factsCard: factsCard, factsRows: factsRows, factsQuery: factsQuery,
-    bodies: bodies, body: body, inbox: inbox, settings: settings, keys: keys, spheres: spheres, locationCard: locationCard, pairingCard: pairingCard, browsingCard: browsingCard, byWho: byWho, sharing: sharing, bodySharingCard: bodySharingCard, forWhom: forWhom, assignBox: assignBox,
+    bodies: bodies, body: body, inbox: inbox, settings: settings, keys: keys, spheres: spheres, locationCard: locationCard, pairingCard: pairingCard, browsingCard: browsingCard, transferCard: transferCard, importPreview: importPreview, byWho: byWho, sharing: sharing, bodySharingCard: bodySharingCard, forWhom: forWhom, assignBox: assignBox,
     personPicker: personPicker, matchScore: matchScore, pickMatches: pickMatches, pickList: pickList, payloadLine: payloadLine, namedText: namedText, esc: esc, fmtValue: fmtValue,
     seg: seg, route: route, sseEvent: sseEvent, graphOf: graphOf, nodePane: nodePane, edgePane: edgePane, dupesOf: dupesOf, tidyCard: tidyCard, prefsCard: prefsCard, qualityCard: qualityCard, correctionsCard: correctionsCard, instructBox: instructBox, notTrue: notTrue,
   };
@@ -1656,6 +1682,7 @@
   var countEl = document.getElementById('inbox-count');
   var lastRev = null;
   var minted = null;
+  var pendingImport = null;
 
   function say(msg, bad) { statusEl.textContent = msg; statusEl.className = 'status' + (bad ? ' bad' : ''); }
   function oops(e) { say(e.message, true); }
@@ -1689,6 +1716,7 @@
   // one view drawn from its answer, through show, which may hold it
   function drawView(v, d, show) {
     if (v.name !== 'bodies') unmountGraph();
+    if (v.name !== 'settings') pendingImport = null;
     if (v.name === 'body') { var drewBody = show(body(d[0], d[1])); if (drewBody) fillBodySharing(); return drewBody; }
     if (v.name === 'sharing') return show(sharing(d[0], d[1], d[2], d[3], d[4], d[5]));
     if (v.name === 'inbox') return show(inbox(openActions(d), d));
@@ -2548,6 +2576,59 @@
       var hex = Array.prototype.map.call(bytes, function (x) { return (x < 16 ? '0' : '') + x.toString(16); }).join('');
       var secretEl = view.querySelector('#telegram input[name="secret"]');
       if (secretEl) { secretEl.value = hex; say('a secret is in the field; save telegram to keep it'); }
+    } else if (b.dataset.export) {
+      say('downloading snapshot');
+      location.href = API + '/export';
+    } else if (b.dataset.importCheck) {
+      var fin = view.querySelector('#transfer input[name="bundle"]');
+      var file = fin && fin.files && fin.files[0];
+      if (!file) { say('pick a .jam snapshot file first', true); return; }
+      var box = document.getElementById('import-preview');
+      b.disabled = true;
+      dirty = true;
+      say('inspecting bundle');
+      file.arrayBuffer().then(function (buf) {
+        return api('/import?dry=1', {
+          method: 'POST',
+          headers: { 'content-type': 'application/octet-stream' },
+          body: buf,
+        }).then(function (summary) {
+          pendingImport = { bytes: buf, confirm: summary.confirm, filename: file.name };
+          if (box) box.innerHTML = importPreview(summary, file.name);
+          say('bundle ready to import; review counts below');
+          b.disabled = false;
+        });
+      }).catch(function (e) {
+        pendingImport = null;
+        if (box) box.innerHTML = '<p class="bad">' + esc(e.message) + '</p>';
+        say(e.message, true);
+        b.disabled = false;
+      });
+    } else if (b.dataset.importApply) {
+      if (!pendingImport || !pendingImport.confirm) { say('inspect a bundle first', true); return; }
+      b.disabled = true;
+      say('importing snapshot');
+      api('/import?confirm=' + encodeURIComponent(pendingImport.confirm), {
+        method: 'POST',
+        headers: { 'content-type': 'application/octet-stream' },
+        body: pendingImport.bytes,
+      }).then(function (d) {
+        pendingImport = null;
+        dirty = false;
+        say('imported ' + (d.bodies || 0) + ' bodies, ' + (d.observations || 0) + ' observations, ' + (d.actions || 0) + ' actions from ' + (d.from_ship || ''));
+        refresh(true);
+      }).catch(function (e) {
+        say(e.message, true);
+        b.disabled = false;
+      });
+    } else if (b.dataset.importCancel) {
+      pendingImport = null;
+      dirty = false;
+      var box2 = document.getElementById('import-preview');
+      if (box2) box2.innerHTML = '';
+      var fin2 = view.querySelector('#transfer input[name="bundle"]');
+      if (fin2) fin2.value = '';
+      say('');
     }
   });
   // the generator form as the API takes it; a blank key is left out so
@@ -2651,7 +2732,7 @@
   });
   view.addEventListener('change', function (e) {
     if (e.target && e.target.dataset && (e.target.dataset.explore !== undefined || e.target.dataset.facts !== undefined)) return;
-    if (e.target && e.target.tagName === 'SELECT') { dirty = true; edits += 1; }
+    if (e.target && (e.target.tagName === 'SELECT' || (e.target.tagName === 'INPUT' && e.target.type === 'file'))) { dirty = true; edits += 1; }
   });
   ['input', 'change'].forEach(function (t) {
     view.addEventListener(t, function (e) {

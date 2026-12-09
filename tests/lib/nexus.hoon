@@ -2592,4 +2592,84 @@
     (expect-eq !>(3) !>(~(wyt in (mail-threads:orr ~ segs))))
     (expect-eq !>(200) !>(~(wyt in (mail-threads:orr ~ big))))
   ==
+++  test-export-import
+  =/  o1=obs:orr
+    ['person/me' 'location' s+'Home' now ~ 100 ['user' 'u1'] 'owner' now | '']
+  =/  o2=obs:orr
+    ['person/me' 'location' s+'Old' (sub now ~h1) ~ 80 ['ship' '~zod/x'] '~zod' (sub now ~h1) & 'wrong']
+  =/  me=loaded:orr
+    ['person/me' [%person 'Me' (sy ~['me' 'I']) now `~zod] ~[['o1' o1] ['o2' o2]]]
+  =/  pal=loaded:orr
+    ['person/pal' [%person 'Pal' ~ now `~wyl] ~]
+  =/  act=action:orr
+    [%task 'Call shop' [%o ~] (sy ~['person/me']) ~ 'owner' now %approved '' ~[[now %approved 'owner']]]
+  =/  chat=json  (jo '{"enabled": true, "people": {"~zod": "person/me", "~nec": "person/nec"}}')
+  =/  b=bundle:orr
+    :*  %1
+        ~zod
+        now
+        version:orr
+        ~[me pal]
+        ~[['a1' act]]
+        (malt `(list [@ta json])`~[[%'chat.json' chat] [%'shares.json' (jo '{"person/pal": {}}')] [%'rhythm.json' (jo '{"wake": "07:00"}')]])
+        (malt `(list [@ta (map @ta json)])`~[[%briefs (malt `(list [@ta json])`~[[%'2026-12-09' (jo '{"text": "hi"}')]])] [%bogus (malt `(list [@ta json])`~[[%x [%o ~]]])]])
+        (malt `(list [@ta (map @ta json)])`~[[%telegram (malt `(list [@ta json])`~[[%'2026-12-09' [%a ~]]])]])
+        (malt `(list [@ta (map @ta json)])`~[[%visits (malt `(list [@ta json])`~[[%'2026-12-09' [%a ~]]])]])
+        (jo '[{"op": "observe"}]')
+    ==
+  =/  raw=@  (jam-bundle:orr b)
+  =/  cued=(each bundle:orr @t)  (cue-bundle:orr raw)
+  =/  rw=bundle:orr  (rewrite-bundle:orr b ~wyl now)
+  =/  me-rw=(unit loaded:orr)  (loaded-of:orr bodies.rw 'person/me')
+  =/  pal-rw=(unit loaded:orr)  (loaded-of:orr bodies.rw 'person/pal')
+  =/  chat-rw=json  (fall (~(get by docs.rw) %'chat.json') [%o ~])
+  =/  no-me=bundle:orr  (rewrite-bundle:orr b(bodies ~[pal]) ~wyl now)
+  =/  tok=@t  (bundle-confirm:orr b ~wyl 1 0)
+  =/  sum=json  (en-bundle-summary:orr b 1 0 tok)
+  ;:  weld
+    ::  routes are owner-only
+    (expect-eq !>(`[%get-export %own]) !>((route-of:orr 'GET' /api/export)))
+    (expect-eq !>(`[%post-import %own]) !>((route-of:orr 'POST' /api/import)))
+    ::  import-request-refusal enforces octet-stream, non-empty body, same-origin
+    (expect-eq !>(~) !>((import-request-refusal:orr `[4 'abcd'] 'application/octet-stream' 'same-origin' &)))
+    (expect-eq !>(`[415 'content-type: application/octet-stream required']) !>((import-request-refusal:orr `[4 'abcd'] 'application/json' '' &)))
+    (expect-eq !>(`[400 'empty body']) !>((import-request-refusal:orr ~ 'application/octet-stream' '' &)))
+    (expect-eq !>(`[403 'a request from another site is refused']) !>((import-request-refusal:orr `[4 'abcd'] 'application/octet-stream' 'cross-site' &)))
+    ::  jam/cue round-trips losslessly, including retracted rows and exact stamps
+    (expect-eq !>([%& b]) !>(cued))
+    ::  invalid jam or wrong noun shape is refused cleanly
+    =/  bad-shape=(each bundle:orr @t)  (cue-bundle:orr (jam [%not-a-bundle 123]))
+    =/  bad-jam=(each bundle:orr @t)  (cue-bundle:orr 123.456.789)
+    =/  bad-id=(each bundle:orr @t)  (validate-bundle:orr b(bodies ~[['bad-id' body.me ~]]))
+    =/  dup-id=(each bundle:orr @t)  (validate-bundle:orr b(bodies ~[me me]))
+    ;:  weld
+      (expect !>(?=(%| -.bad-shape)))
+      (expect !>(?=(%| -.bad-jam)))
+      ::  bad body id and duplicate body are refused
+      (expect !>(?=(%| -.bad-id)))
+      (expect !>(?=(%| -.dup-id)))
+    ==
+    ::  rewrite-bundle rewrites person/me ship to target ship and clears conflicting ship on other bodies
+    (expect-eq !>(`~wyl) !>(?~(me-rw ~ ship.body.u.me-rw)))
+    (expect-eq !>(~) !>(?~(pal-rw `~zod ship.body.u.pal-rw)))
+    ::  rewrite-bundle strips non-allowlisted docs (shares.json) and dirs (%bogus)
+    (expect !>(!(~(has by docs.rw) %'shares.json')))
+    (expect !>((~(has by docs.rw) %'rhythm.json')))
+    (expect !>(!(~(has by dirs.rw) %bogus)))
+    (expect !>((~(has by dirs.rw) %briefs)))
+    ::  rewrite-bundle adds target ship to chat.json people when old ship mapped to person/me
+    (expect-eq !>('person/me') !>((gs:orr (gj:orr chat-rw 'people') '~wyl')))
+    (expect-eq !>('person/me') !>((gs:orr (gj:orr chat-rw 'people') '~zod')))
+    ::  rewrite-bundle synthesizes person/me when absent from bundle
+    (expect !>(?=(^ (loaded-of:orr bodies.no-me 'person/me'))))
+    ::  confirm token changes when target counts or ship change
+    (expect !>(!=(tok (bundle-confirm:orr b ~wyl 2 0))))
+    (expect !>(!=(tok (bundle-confirm:orr b ~nec 1 0))))
+    ::  summary reports exact counts
+    (expect-eq !>('~zod') !>((gs:orr sum 'from_ship')))
+    (expect-eq !>(`2) !>((gn:orr sum 'bodies')))
+    (expect-eq !>(`2) !>((gn:orr sum 'observations')))
+    (expect-eq !>(`1) !>((gn:orr sum 'actions')))
+    (expect-eq !>(tok) !>((gs:orr sum 'confirm')))
+  ==
 --

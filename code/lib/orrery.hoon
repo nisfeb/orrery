@@ -10858,7 +10858,7 @@
 ::  +version: what the desk's code/version.json says, for GET /version;
 ::  scripts/page-test.js holds the two together
 ::
-++  version  154
+++  version  155
 ::  ==  the calendar events reader (version 47): the calendar's timed,
 ::  all-day and dated events as situations and activities, the way the
 ::  phone client's calendar pipe wrote them (its OrreryCalendar), so
@@ -12794,6 +12794,8 @@
   ?:  &(=('GET' meth) ?=([%api %exec %last ~] suffix))          `[%get-exec-last %own]
   ?:  &(=('GET' meth) ?=([%api %calendar %last ~] suffix))      `[%get-calendar-last %own]
   ?:  &(=('POST' meth) ?=([%api %exec %wake ~] suffix))         `[%post-exec-wake %own]
+  ?:  &(=('GET' meth) ?=([%api %export ~] suffix))              `[%get-export %own]
+  ?:  &(=('POST' meth) ?=([%api %import ~] suffix))             `[%post-import %own]
   ~
 ::  +access-refusal: why this actor may not take a route of this access,
 ::  or ~
@@ -12828,6 +12830,23 @@
     `[403 'a request from another site is refused']
   ?:  &(owner posting !=('' origin) !json-type)
     `[415 'content-type: application/json required']
+  ~
+::  +import-request-refusal: same CSRF guards as +request-refusal, for
+::  POST /api/import which takes a raw jammed bundle instead of JSON.
+::  application/octet-stream is not a CORS-safelisted content-type, so a
+::  cross-site HTML form cannot send it.
+::
+++  import-request-refusal
+  |=  [body=(unit octs) ctype=@t site=@t owner=?]
+  ^-  (unit [code=@ud why=@t])
+  =/  bin-type=?
+    =('application/octet-stream' (end [3 24] (crip (cass (trip ctype)))))
+  ?:  &(owner |(=('cross-site' site) =('same-site' site)))
+    `[403 'a request from another site is refused']
+  ?:  |(?=(~ body) =(0 p.u.body))
+    `[400 'empty body']
+  ?.  bin-type
+    `[415 'content-type: application/octet-stream required']
   ~
 ::  +act-refusal: why a key may not propose this action, or ~. A kind
 ::  outside its action kinds is 403 (the key sent the kind itself); a
@@ -14098,4 +14117,255 @@
   %-  sy
   %+  scag  max-mail-threads
   (skim (turn u.idx |=(t=@uv ^-(@ta (scot %uv t)))) |=(x=@ta (~(has in have) x)))
+::  ==  export and import (whole-instance transfer, shares excluded)
+::
+::  +$  bundle: lossless snapshot of an orrery instance for moving to a
+::  new ship or restoring from backup. Carries every body, observation
+::  (including retracted rows and exact @da stamps), action (with full
+::  history), non-share JSON document, journal/follow/verdict/browsing
+::  directory, and audit log. Active peer shares, offers, follows, feeds,
+::  location shares, and share groups are omitted on purpose.
+::
++$  bundle
+  $:  %1
+      from=@p
+      at=@da
+      ver=@ud
+      bodies=(list loaded)
+      actions=(list [id=@ta a=action])
+      docs=(map @ta json)
+      dirs=(map @ta (map @ta json))
+      verdicts=(map @ta (map @ta json))
+      browsing=(map @ta (map @ta json))
+      log=json
+  ==
+::  +export-docs: the exact allowlist of top-level JSON files carried in
+::  a bundle, each paired with its empty default when absent from an
+::  older bundle.
+::
+++  export-docs
+  ^-  (list [@ta json])
+  :~  [%'schema.json' starter-schema]
+      [%'schema-before.json' [%o ~]]
+      [%'policy.json' starter-policy]
+      [%'corrections.json' [%a ~]]
+      [%'private.json' [%a ~]]
+      [%'clients.json' [%o ~]]
+      [%'generator.json' [%o ~]]
+      [%'generator-last.json' [%o ~]]
+      [%'reconcile-last.json' [%o ~]]
+      [%'telegram.json' [%o ~]]
+      [%'telegram-recent.json' [%o ~]]
+      [%'telegram-last.json' [%o ~]]
+      [%'telegram-connections.json' [%o ~]]
+      [%'exec-last.json' [%o ~]]
+      [%'calendar-seen.json' [%o ~]]
+      [%'calendar-events-last.json' [%o ~]]
+      [%'chat.json' [%o ~]]
+      [%'chat-last.json' [%o ~]]
+      [%'chat-lists-seen.json' [%o ~]]
+      [%'chat-seen.json' [%a ~]]
+      [%'chat-recent.json' [%o ~]]
+      [%'mail.json' [%o ~]]
+      [%'mail-last.json' [%o ~]]
+      [%'mail-seen.json' [%a ~]]
+      [%'mail-recent.json' [%o ~]]
+      [%'brief-last.json' [%o ~]]
+      [%'brief-checks.json' [%o ~]]
+      [%'read.json' [%o ~]]
+      [%'read-last.json' [%o ~]]
+      [%'read-recent.json' [%o ~]]
+      [%'browsing.json' [%o ~]]
+      [%'browsing-last.json' [%o ~]]
+      [%'browsing-recent.json' [%o ~]]
+      [%'browsing-interests.json' [%o ~]]
+      [%'browsing-not.json' [%o ~]]
+      [%'travel.json' [%o ~]]
+      [%'position.json' [%o ~]]
+      [%'geocache.json' [%o ~]]
+      [%'leave-last.json' [%o ~]]
+      [%'trip.json' [%o ~]]
+      [%'trips.json' [%o ~]]
+      [%'health.json' [%o ~]]
+      [%'work.json' [%o ~]]
+      [%'drives.json' [%o ~]]
+      [%'review-last.json' [%o ~]]
+      [%'nudge-last.json' [%o ~]]
+      [%'nag-last.json' [%o ~]]
+      [%'evening-last.json' [%o ~]]
+      [%'rhythm.json' [%o ~]]
+      [%'outdoors.json' [%o ~]]
+      [%'weather.json' [%o ~]]
+      [%'parks-last.json' [%o ~]]
+      [%'watches.json' [%o ~]]
+      [%'search.json' [%o ~]]
+      [%'search-last.json' [%o ~]]
+      [%'situation-shares.json' [%o ~]]
+      [%'world.json' [%o ~]]
+      [%'map.json' [%o ~]]
+  ==
+++  export-dirs      ^-((list @ta) ~[%briefs %reviews %follows])
+++  verdict-readers  ^-((list @ta) ~[%telegram %chat %mail %web %browsing])
+++  browsing-dirs    ^-((list @ta) ~[%visits %pages])
+::  +share-docs: active sharing files cleared on import so the target
+::  ship never inherits stale peer relationships; writing shares.json and
+::  sphere-shares.json also wakes groups.sig to clear /orrery/ groups.
+::
+++  share-docs
+  ^-  (list @ta)
+  :~  %'shares.json'
+      %'share-offers.json'
+      %'ship-remotes.json'
+      %'offer-answers.json'
+      %'sphere-shares.json'
+      %'sphere-offers.json'
+      %'sphere-follows.json'
+      %'sphere-trust.json'
+      %'peer-actions.json'
+      %'feed-state.json'
+      %'location.json'
+  ==
+++  jam-bundle
+  |=  b=bundle
+  ^-  @
+  (jam b)
+++  cue-bundle
+  |=  a=@
+  ^-  (each bundle @t)
+  =/  c=(each * tang)  (mule |.((cue a)))
+  ?.  ?=(%& -.c)  [%| 'import: not a valid jam']
+  =/  m=(each bundle tang)  (mule |.(;;(bundle p.c)))
+  ?.  ?=(%& -.m)  [%| 'import: not an orrery bundle']
+  (validate-bundle p.m)
+++  validate-bundle
+  |=  b=bundle
+  ^-  (each bundle @t)
+  =/  bchk=(unit @t)
+    =|  seen=(set bid)
+    =/  xs=(list loaded)  bodies.b
+    |-
+    ?~  xs  ~
+    =/  pk  (parse-bid id.i.xs)
+    ?~  pk  `(cat 3 'import: bad body id ' id.i.xs)
+    ?.  =(kind.u.pk kind.body.i.xs)
+      `(cat 3 'import: body kind mismatch ' id.i.xs)
+    ?:  (~(has in seen) id.i.xs)
+      `(cat 3 'import: duplicate body ' id.i.xs)
+    ?:  (lien rows.i.xs |=(r=row =(%$ id.r)))
+      `(cat 3 'import: blank observation id on ' id.i.xs)
+    $(xs t.xs, seen (~(put in seen) id.i.xs))
+  ?^  bchk  [%| u.bchk]
+  =/  achk=(unit @t)
+    =|  seen=(set @ta)
+    =/  xs=(list [id=@ta a=action])  actions.b
+    |-
+    ?~  xs  ~
+    ?:  =(%$ id.i.xs)  `'import: blank action id'
+    ?:  (~(has in seen) id.i.xs)
+      `(cat 3 'import: duplicate action ' id.i.xs)
+    $(xs t.xs, seen (~(put in seen) id.i.xs))
+  ?^  achk  [%| u.achk]
+  [%& b(log ?:(?=([%a *] log.b) log.b [%a ~]))]
+::  +rewrite-chat-people: when moving to a new ship whose chat.json
+::  maps the old ship to person/me, also map our ship to person/me so
+::  the owner's own chat messages keep resolving to person/me.
+::
+++  rewrite-chat-people
+  |=  [doc=json from=@p our=@p]
+  ^-  json
+  ?:  =(from our)  doc
+  ?.  ?=([%o *] doc)  doc
+  =/  pj=(unit json)  (~(get by p.doc) 'people')
+  ?.  ?=([~ %o *] pj)  doc
+  =/  old=@t  (scot %p from)
+  =/  neo=@t  (scot %p our)
+  =/  has-old=?
+    %+  lien  ~(tap by p.u.pj)
+    |=  [k=@t v=json]
+    &(=(old (ship-key k)) =([%s 'person/me'] v))
+  ?.  has-old  doc
+  =/  has-neo=?
+    %+  lien  ~(tap by p.u.pj)
+    |=  [k=@t v=json]
+    =(neo (ship-key k))
+  ?:  has-neo  doc
+  [%o (~(put by p.doc) 'people' [%o (~(put by p.u.pj) neo s+'person/me')])]
+::  +rewrite-bundle: prepare a decoded bundle for landing on our ship.
+::  Rewrites person/me's ship to our, clears any conflicting claim of our
+::  ship on another body, ensures person/me exists, restricts docs/dirs
+::  to the allowlists, and updates chat.json's people map when moving
+::  between ships.
+::
+++  rewrite-bundle
+  |=  [b=bundle our=@p now=@da]
+  ^-  bundle
+  =/  bs=(list loaded)
+    %+  turn  bodies.b
+    |=  l=loaded
+    ^-  loaded
+    ?:  =('person/me' id.l)
+      l(ship.body `our)
+    ?:  =(`our ship.body.l)
+      l(ship.body ~)
+    l
+  =?  bs  !(lien bs |=(l=loaded =('person/me' id.l)))
+    [['person/me' [%person 'me' (sy `(list @t)`~['me' 'I']) now `our] ~] bs]
+  =/  allow-docs=(set @ta)  (sy (turn export-docs |=([k=@ta *] k)))
+  =/  ds=(map @ta json)
+    %-  ~(gas by *(map @ta json))
+    %+  murn  ~(tap by docs.b)
+    |=  [k=@ta v=json]
+    ^-  (unit [@ta json])
+    ?.  (~(has in allow-docs) k)  ~
+    ?:  =(%'chat.json' k)  `[k (rewrite-chat-people v from.b our)]
+    `[k v]
+  =/  keep-sub
+    |=  [allow=(list @ta) m=(map @ta (map @ta json))]
+    ^-  (map @ta (map @ta json))
+    =/  ok=(set @ta)  (sy allow)
+    %-  ~(gas by *(map @ta (map @ta json)))
+    (skim ~(tap by m) |=([k=@ta *] (~(has in ok) k)))
+  %_  b
+    bodies    bs
+    docs      ds
+    dirs      (keep-sub export-dirs dirs.b)
+    verdicts  (keep-sub verdict-readers verdicts.b)
+    browsing  (keep-sub browsing-dirs browsing.b)
+  ==
+++  bundle-obs-count
+  |=  bs=(list loaded)
+  ^-  @ud
+  (roll bs |=([l=loaded n=@ud] (add n (lent rows.l))))
+++  bundle-confirm
+  |=  [b=bundle our=@p have-bodies=@ud have-actions=@ud]
+  ^-  @t
+  (crip (hex8 [b our have-bodies have-actions]))
+++  en-bundle-summary
+  |=  [b=bundle have-bodies=@ud have-actions=@ud confirm=@t]
+  ^-  json
+  =/  counts
+    |=  [keys=(list @ta) m=(map @ta (map @ta json))]
+    ^-  json
+    %-  pairs:enjs:format
+    %+  turn  keys
+    |=  k=@ta
+    ^-  [@t json]
+    [k (numb:enjs:format ~(wyt by (fall (~(get by m) k) ~)))]
+  =/  log-n=@ud  ?:(?=([%a *] log.b) (lent p.log.b) 0)
+  %-  pairs:enjs:format
+  :~  ['from_ship' s+(scot %p from.b)]
+      ['exported_at' (en-time at.b)]
+      ['version' (numb:enjs:format ver.b)]
+      ['bodies' (numb:enjs:format (lent bodies.b))]
+      ['observations' (numb:enjs:format (bundle-obs-count bodies.b))]
+      ['actions' (numb:enjs:format (lent actions.b))]
+      ['docs' (numb:enjs:format ~(wyt by docs.b))]
+      ['dirs' (counts export-dirs dirs.b)]
+      ['verdicts' (counts verdict-readers verdicts.b)]
+      ['browsing' (counts browsing-dirs browsing.b)]
+      ['log' (numb:enjs:format log-n)]
+      ['existing_bodies' (numb:enjs:format have-bodies)]
+      ['existing_actions' (numb:enjs:format have-actions)]
+      ['confirm' s+confirm]
+  ==
 --
