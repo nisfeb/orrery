@@ -628,4 +628,25 @@ ok('the card says what the owner has been into lately', render.browsingCard({ mo
   .includes('Lately you have been into woodworking, a &lt;b&gt;trip&lt;/b&gt;') && !render.browsingCard({ model: 'zdr/one' }, {}, {}).includes('Lately'));
 ok('the settings view carries the browsing card', render.settings({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {},
   { browsing: { enabled: true, model: '' }, browsingLast: {} }).includes('<h2>Browsing</h2>'));
+// backup & transfer (export/import)
+const trSettings = render.settings({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {}, {});
+ok('the settings view carries the backup & transfer card with export and import controls',
+  trSettings.includes('id="transfer"') && trSettings.includes('data-export="1"')
+  && trSettings.includes('type="file" name="bundle"') && trSettings.includes('data-import-check="1"'));
+const trPrev = render.importPreview({
+  from_ship: '~ricsul-bilwyt', exported_at: '2026-12-09T21:00:00Z', version: 154,
+  bodies: 42, observations: 510, actions: 19, docs: 58,
+  existing_bodies: 3, existing_actions: 2, confirm: 'deadbeef'
+}, 'backup<1>.jam');
+ok('import preview shows counts, escaped filename, overwrite warning and confirm/cancel buttons',
+  trPrev.includes('backup&lt;1&gt;.jam') && trPrev.includes('<code>~ricsul-bilwyt</code>')
+  && trPrev.includes('42 bodies, 510 observations, 19 actions, 58 docs.')
+  && trPrev.includes('replace 3 existing bodies and 2 existing actions')
+  && trPrev.includes('data-import-apply="1"') && trPrev.includes('data-import-cancel="1"'));
+const trEmpty = render.importPreview({
+  from_ship: '~ricsul-bilwyt', bodies: 10, observations: 20, actions: 1, docs: 58,
+  existing_bodies: 0, existing_actions: 0, confirm: '12345678'
+}, 'fresh.jam');
+ok('import preview omits overwrite warning when target ship is empty',
+  !trEmpty.includes('existing bodies') && trEmpty.includes('Active shares will be cleared on import.'));
 console.log('ALL OK (' + n + ' checks)');
