@@ -2362,4 +2362,83 @@
     (expect !>((~(has in reserved-by:orr) 'template')))
     (expect-eq !>(0) !>((lent (ga:orr sq-big 'bodies'))))
   ==
+++  test-reins-backend
+  =/  rc0=reins-config:orr  (de-reins-config:orr [%o ~])
+  =/  rc1=reins-config:orr
+    (de-reins-config:orr (pairs:enjs:format ~[['enabled' b+&] ['host' s+'~nec'] ['model' s+'claude-sonnet-5-5'] ['fallback_openrouter' b+|]]))
+  =/  disp=json
+    %-  pairs:enjs:format
+    :~  ['machines' a+~[(pairs:enjs:format ~[['ship' s+'~zod']]) (pairs:enjs:format ~[['ship' s+'~bus']])]]
+        ['projects' a+~[(pairs:enjs:format ~[['held' a+~[(pairs:enjs:format ~[['ship' s+'~zod']])]]])]]
+    ==
+  =/  devs=json
+    %-  pairs:enjs:format
+    :~  ['self' (pairs:enjs:format ~[['ship' s+'~nec'] ['state' s+'active']])]
+        ['devices' a+~[(pairs:enjs:format ~[['ship' s+'~bus'] ['state' s+'active']]) (pairs:enjs:format ~[['ship' s+'~wes'] ['state' s+'paused']])]]
+    ==
+  =/  cands=(list @p)  (reins-candidate-hosts:orr rc0 disp devs)
+  =/  inv-up=json
+    %-  pairs:enjs:format
+    :~  ['harness' s+'up']
+        ['agents' a+~[(pairs:enjs:format ~[['id' s+'hermes']]) (pairs:enjs:format ~[['id' s+'claude-code']])]]
+    ==
+  =/  inv-dn=json  (pairs:enjs:format ~[['harness' s+'down'] ['agents' a+~[(pairs:enjs:format ~[['id' s+'claude-code']])]]])
+  =/  log-j=json
+    :-  %a
+    :~  (pairs:enjs:format ~[['seq' (numb:enjs:format 0)] ['event' (pairs:enjs:format ~[['type' s+'permission-request'] ['reqId' s+'req-1'] ['tool' s+'Bash']])]])
+        (pairs:enjs:format ~[['seq' (numb:enjs:format 1)] ['event' (pairs:enjs:format ~[['type' s+'output'] ['content' s+(en:json:html (pairs:enjs:format ~[['text' s+'{"ok":true}']]))]])]])
+        (pairs:enjs:format ~[['seq' (numb:enjs:format 2)] ['event' (pairs:enjs:format ~[['type' s+'output'] ['content' s+'{"usage":{"inputTokens":120,"outputTokens":30,"costUsd":0.01}}']])]])
+        (pairs:enjs:format ~[['seq' (numb:enjs:format 3)] ['event' (pairs:enjs:format ~[['type' s+'output'] ['content' s+'{"turn":"idle"}']])]])
+    ==
+  =/  folded  (reins-fold-log:orr log-j 0 '' | ~)
+  =/  wrapped=@t  (reins-wrap-chat-resp:orr text.folded usage.folded)
+  =/  ans  (answer-of:orr (fall (de:json:html wrapped) [%o ~]))
+  ;:  weld
+    (expect !>(&(!enabled.rc0 fallback-openrouter.rc0 enabled.rc1 !fallback-openrouter.rc1)))
+    (expect-eq !>(`(list @p)`~[~bus ~nec]) !>(cands))
+    (expect-eq !>(`%claude-code) !>((reins-pick-agent:orr '' inv-up)))
+    (expect-eq !>(`%hermes) !>((reins-pick-agent:orr 'hermes' inv-up)))
+    (expect-eq !>(`(unit @ta)`~) !>((reins-pick-agent:orr '' inv-dn)))
+    (expect !>(done.folded))
+    (expect-eq !>(`(list @t)`~['req-1']) !>(perm-ids.folded))
+    (expect !>(?=(%& -.ans)))
+    (expect-eq !>('{"ok":true}') !>(?:(?=(%& -.ans) text.p.ans '')))
+    (expect !>((lien export-docs:orr |=([k=@ta *] =(k %'reins.json')))))
+    (expect !>(=(`[%get-reins %own] (route-of:orr 'GET' /api/reins))))
+  ==
+++  test-dump-routing
+  =/  at=@da  t0
+  =/  raw-ans=json
+    %-  pairs:enjs:format
+    :~  ['decision' s+'ask']
+        ['confidence' (numb:enjs:format 60)]
+        ['summary' s+'Discussed Q4 launch and Alice owes the deck.']
+        ['question' s+'Attach to Launch or Weekly Sync?']
+        ['candidates' a+~[(pairs:enjs:format ~[['id' s+'situation/launch'] ['name' s+'Launch'] ['reason' s+'Mentions Q4 launch']])]]
+        ['observations' a+~[(pairs:enjs:format ~[['subject' s+'$TARGET'] ['attr' s+'waiting-on'] ['value' (pairs:enjs:format ~[['ref' s+'person/alice']])]])]]
+        :-  'actions'
+        :-  %a
+        :~  (pairs:enjs:format ~[['kind' s+'task'] ['title' s+'Review Q4 deck'] ['about' a+~[s+'$TARGET']] ['payload' (pairs:enjs:format ~[['why' s+'From meeting']])]])
+            (pairs:enjs:format ~[['kind' s+'merge'] ['title' s+'Bad merge'] ['about' a+~[s+'$TARGET']]])
+        ==
+    ==
+  =/  plan=dump-plan:orr  (de-dump-answer:orr raw-ans)
+  =/  re  (rebind-dump-ops:orr 'situation/launch' %'d-1' 'transcript' 'Q4 Call' summary.plan obs.plan acts.plan at)
+  =/  listed=json  (dump-list-item:orr (pairs:enjs:format ~[['id' s+'d-1'] ['text' s+'hello world'] ['pending_obs' a+~[s+'x']]]))
+  =/  big-txt=@t  (fil 3 200 'z')
+  =/  clipped=@t  (dump-clip-to:orr big-txt 40)
+  ;:  weld
+    (expect-eq !>(%ask) !>(decision.plan))
+    (expect-eq !>(1) !>((lent candidates.plan)))
+    (expect-eq !>(2) !>((lent obs.re)))
+    (expect-eq !>(1) !>((lent acts.re)))
+    (expect-eq !>('situation/launch') !>((gs:orr ?~(obs.re ~ i.obs.re) 'subject')))
+    (expect-eq !>('Review Q4 deck') !>((gs:orr ?~(acts.re ~ i.acts.re) 'title')))
+    (expect-eq !>(~) !>((gj:orr listed 'text')))
+    (expect-eq !>(s+'hello world') !>((gj:orr listed 'preview')))
+    (expect !>((lth (met 3 clipped) (met 3 big-txt))))
+    (expect !>((~(has in reserved-by:orr) 'dump')))
+    (expect !>((lien export-dirs:orr |=(k=@ta =(k %dumps)))))
+    (expect !>(=(`[%post-dump %own] (route-of:orr 'POST' /api/dump))))
+  ==
 --

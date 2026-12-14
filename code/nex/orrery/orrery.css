@@ -140,3 +140,8 @@ details#tidy li.done > a { text-decoration: line-through; color: var(--muted); }
   .badge.failed, .badge.retracted, .badge.struck { background: #4a1f1c; }
   .count:not(:empty) { color: #101541; }
 }
+#dump-text { width: 100%; min-height: 11rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.dump-item { border-top: 1px solid var(--line); padding: .75rem 0; }
+.dump-item:first-child { border-top: none; padding-top: 0; }
+.dump-preview { font-size: .9em; white-space: pre-wrap; max-height: 8rem; overflow: auto; }
+.dump-cands { display: flex; flex-wrap: wrap; gap: .4rem; margin: .4rem 0; }

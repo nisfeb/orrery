@@ -704,4 +704,31 @@ ok('always-allow includes message channel, confirms before saving, and settings 
   && src.includes("api('/rules/' + seg(b.dataset.dropRule), { method: 'DELETE' }).then(function () { say('rule removed'); fillRules(); })")
   && src.includes("prompt('Start date or time (YYYY-MM-DD, optional):')")
   && !src.slice(src.indexOf('b.dataset.pauseToggle !== undefined'), src.indexOf('b.dataset.move')).includes('refresh(true)'));
+const reinsHtml = render.reinsCard({
+  available: true,
+  config: { enabled: true, fallback_openrouter: true, host: '~nec', agent: 'claude-code', model: 'claude-sonnet-5-5', account: '' },
+  hosts: [{ ship: '~nec', harness: 'up', agents: ['claude-code', 'hermes'] }],
+  active_target: { host: '~nec', agent: 'claude-code' },
+});
+ok('reinsCard renders host status, active target, config inputs, save and test controls',
+  reinsHtml.includes('Reins (subscriptions)') && reinsHtml.includes('~nec [up] (claude-code, hermes)')
+  && reinsHtml.includes('data-save-reins="1"') && reinsHtml.includes('data-test-reins="1"'));
+const dumpHtml = render.dumpView([
+  {
+    id: 'd-ask', status: 'needs_target', kind: 'transcript', title: 'Q4 <Sync>', created: '2026-12-14T15:00:00Z',
+    text_len: 1200, preview: 'Alice: we need the deck', summary: 'Discussed Q4 deck.',
+    question: 'Which situation does this belong to?',
+    candidates: [{ id: 'situation/launch', name: 'Q4 Launch', reason: 'Same project' }],
+    suggested_new: { name: 'Q4 Deck Review', sphere: 'sphere/work' },
+  },
+  {
+    id: 'd-done', status: 'filed', kind: 'chat-log', title: 'Chat', created: '2026-12-14T14:00:00Z',
+    target: 'situation/launch', created_situation: true, filed_obs: 3, filed_acts: 1, summary: 'Filed cleanly.',
+  },
+], { bodies: [{ id: 'situation/launch', kind: 'situation', name: 'Q4 Launch' }, { id: 'sphere/work', kind: 'sphere', name: 'Work' }] });
+ok('dumpView renders paste box, clarification candidates, create-new form, and recent filed dumps',
+  dumpHtml.includes('id="dump-text"') && dumpHtml.includes('data-dump-send="1"')
+  && dumpHtml.includes('Needs your input (1)') && dumpHtml.includes('Q4 &lt;Sync&gt;')
+  && dumpHtml.includes('data-dump-assign-id="d-ask"') && dumpHtml.includes('data-dump-create-id="d-ask"')
+  && dumpHtml.includes('(new situation)') && dumpHtml.includes('3 facts, 1 actions'));
 console.log('ALL OK (' + n + ' checks)');

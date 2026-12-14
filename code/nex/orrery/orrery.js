@@ -999,8 +999,120 @@
         '<button class="small danger" data-drop-template="' + esc(id) + '">delete</button></li>';
     }).join('') + '</ul></div>';
   }
+  function reinsCard(r) {
+    if (!r) return '<div class="card" id="reins-card"><h2>Reins (subscriptions)</h2><p class="muted">Checking %reins on this ship\u2026</p></div>';
+    var cfg = r.config || {};
+    var hosts = Array.isArray(r.hosts) ? r.hosts : [];
+    var hostSummary = !r.available
+      ? 'Not installed on this ship.'
+      : (!hosts.length ? 'Installed, no online hosts reported.' : hosts.map(function (h) {
+          var ags = Array.isArray(h.agents) && h.agents.length ? ' (' + h.agents.join(', ') + ')' : '';
+          return h.ship + ' [' + (h.harness || 'unknown') + ']' + ags;
+        }).join('; '));
+    var targetLine = r.active_target
+      ? 'Active target: <code>' + esc(r.active_target.host) + '</code> / <code>' + esc(r.active_target.agent) + '</code>.'
+      : (r.note ? esc(r.note) : '');
+    return '<div class="card" id="reins-card"><h2>Reins (subscriptions)</h2>' +
+      '<p class="muted">Route Orrery AI calls (generator, text dumps, instruct, refine, readers, brief) through your ship\'s <code>%reins</code> harnesses to use your Claude/agent subscriptions instead of OpenRouter credits.</p>' +
+      '<p class="muted">' + esc(hostSummary) + (targetLine ? ' ' + targetLine : '') + '</p>' +
+      '<p><label class="box"><input type="checkbox" name="enabled"' + (cfg.enabled ? ' checked' : '') + '> use Reins for Orrery AI</label> ' +
+      '<label class="box"><input type="checkbox" name="fallback_openrouter"' + (cfg.fallback_openrouter !== false ? ' checked' : '') + '> fall back to OpenRouter / Armillary if offline</label></p>' +
+      '<p><label class="field">host <input name="host" value="' + esc(cfg.host || '') + '" placeholder="auto from dispatch"></label> ' +
+      '<label class="field">agent <input name="agent" value="' + esc(cfg.agent || '') + '" placeholder="auto (claude-code)"></label></p>' +
+      '<p><label class="field">model <input name="model" value="' + esc(cfg.model || '') + '" placeholder="default"></label> ' +
+      '<label class="field">account <input name="account" value="' + esc(cfg.account || '') + '" placeholder="auto"></label></p>' +
+      '<p><button data-save-reins="1">save Reins</button> <button class="small" data-test-reins="1">test Reins</button> <span id="reins-test-out" class="muted"></span></p></div>';
+  }
+  function dumpLists(dumps, state) {
+    dumps = Array.isArray(dumps) ? dumps : [];
+    var bodies = (state && Array.isArray(state.bodies)) ? state.bodies : [];
+    var byId = Object.create(null);
+    bodies.forEach(function (b) { byId[b.id] = b; });
+    var spheres = bodies.filter(function (b) { return b.kind === 'sphere'; });
+    var sphereOpts = '<option value="sphere/home">Home</option>' + spheres.map(function (s) {
+      return '<option value="' + esc(s.id) + '">' + esc(s.name || s.id) + '</option>';
+    }).join('');
+    var openSits = bodies.filter(function (b) { return b.kind === 'situation' || b.kind === 'activity'; })
+      .sort(function (a, b) { return String(a.name || a.id).localeCompare(String(b.name || b.id)); });
+    var otherBodies = bodies.filter(function (b) { return b.kind !== 'situation' && b.kind !== 'activity' && b.kind !== 'sphere'; })
+      .sort(function (a, b) { return String(a.name || a.id).localeCompare(String(b.name || b.id)); });
+    var targetOpts = '<optgroup label="Situations &amp; activities">' + openSits.map(function (b) {
+      return '<option value="' + esc(b.id) + '">' + esc((b.name || b.id) + ' (' + b.id + ')') + '</option>';
+    }).join('') + '</optgroup>' + (otherBodies.length ? '<optgroup label="Other bodies">' + otherBodies.map(function (b) {
+      return '<option value="' + esc(b.id) + '">' + esc((b.name || b.id) + ' (' + b.id + ')') + '</option>';
+    }).join('') + '</optgroup>' : '');
+
+    var need = dumps.filter(function (d) { return d.status === 'needs_target'; });
+    var rest = dumps.filter(function (d) { return d.status !== 'needs_target'; });
+    var out = '';
+    if (need.length) {
+      out += '<div class="card" id="dump-needs"><h2>Needs your input (' + need.length + ')</h2>' +
+        '<p class="muted">Orrery extracted facts and actions from these pastes, but wants you to confirm where they belong before filing.</p>';
+      out += need.map(function (d) {
+        var cands = Array.isArray(d.candidates) ? d.candidates : [];
+        var sug = d.suggested_new || {};
+        var sugName = sug.name || d.title || 'New situation';
+        var sugSphere = sug.sphere || 'sphere/home';
+        var h = '<div class="dump-item" data-dump-box="' + esc(d.id) + '">' +
+          '<div>' + badge('needs input') + ' <strong>' + esc(d.title || d.kind || 'Pasted text') + '</strong> <span class="muted">' + fmtTime(d.created) + ' &middot; ' + esc(String(d.text_len || 0)) + ' B</span></div>' +
+          (d.summary ? '<p>' + esc(d.summary) + '</p>' : '') +
+          '<p class="bad">' + esc(d.question || 'Where should this go?') + '</p>' +
+          (d.preview ? '<pre class="dump-preview">' + esc(d.preview) + '</pre>' : '');
+        if (cands.length) {
+          h += '<div class="dump-cands">' + cands.map(function (c) {
+            var label = (c.name || (byId[c.id] && byId[c.id].name) || c.id);
+            return '<button class="small" data-dump-assign-id="' + esc(d.id) + '" data-dump-target="' + esc(c.id) + '" title="' + esc(c.reason || '') + '">Attach: ' + esc(label) + '</button>';
+          }).join('') + '</div>';
+        }
+        h += '<p><label class="field">or pick body <select data-dump-select="' + esc(d.id) + '">' + targetOpts + '</select></label> ' +
+          '<button class="small" data-dump-pick-id="' + esc(d.id) + '">attach here</button></p>' +
+          '<p><label class="field">or new situation <input data-dump-new-name="' + esc(d.id) + '" value="' + esc(sugName) + '"></label> ' +
+          '<label class="field">sphere <select data-dump-new-sphere="' + esc(d.id) + '">' + sphereOpts.replace('value="' + esc(sugSphere) + '"', 'value="' + esc(sugSphere) + '" selected') + '</select></label> ' +
+          '<button class="small" data-dump-create-id="' + esc(d.id) + '">create &amp; file</button> ' +
+          '<button class="small danger" data-dump-drop="' + esc(d.id) + '">discard</button></p></div>';
+        return h;
+      }).join('') + '</div>';
+    }
+    out += '<div class="card" id="dump-recent"><h2>Recent dumps</h2>';
+    if (!rest.length) {
+      out += '<p class="muted">Nothing processed yet. Paste a meeting transcript, chat log, email thread, or notes above.</p>';
+    } else {
+      out += rest.map(function (d) {
+        var tgtLink = d.target ? '<a href="#body/' + esc(d.target) + '">' + esc((byId[d.target] && byId[d.target].name) || d.target) + '</a>' : '';
+        var stLabel = d.status === 'processing' ? 'processing\u2026' : (d.status || 'filed');
+        var counts = d.status === 'filed' ? ' &middot; ' + (d.filed_obs || 0) + ' facts, ' + (d.filed_acts || 0) + ' actions' : '';
+        return '<div class="dump-item">' +
+          '<div>' + badge(stLabel) + ' <strong>' + esc(d.title || d.kind || 'Pasted text') + '</strong>' +
+          (tgtLink ? ' &rarr; ' + tgtLink + (d.created_situation ? ' <span class="muted">(new situation)</span>' : '') : '') +
+          ' <span class="muted">' + fmtTime(d.created) + counts + '</span></div>' +
+          (d.summary ? '<p>' + esc(d.summary) + '</p>' : '') +
+          (d.error ? '<p class="bad">' + esc(d.error) + '</p>' : '') +
+          '<p><button class="small" data-dump-view="' + esc(d.id) + '">view text</button> ' +
+          '<button class="small danger" data-dump-drop="' + esc(d.id) + '">delete</button></p>' +
+          '<div id="dump-raw-' + esc(d.id) + '"></div></div>';
+      }).join('');
+    }
+    return out + '</div>';
+  }
+  function dumpView(dumps, state) {
+    var bodies = (state && Array.isArray(state.bodies)) ? state.bodies : [];
+    var sits = bodies.filter(function (b) { return b.kind === 'situation' || b.kind === 'activity'; })
+      .sort(function (a, b) { return String(a.name || a.id).localeCompare(String(b.name || b.id)); });
+    var optHtml = '<option value="">Auto-detect (or create new situation)</option>' + sits.map(function (b) {
+      return '<option value="' + esc(b.id) + '">' + esc((b.name || b.id) + ' (' + b.id + ')') + '</option>';
+    }).join('');
+    return '<h1>Dump text</h1>' +
+      '<div class="card" id="dump-form"><h2>Paste transcript, chat log, or notes</h2>' +
+      '<p class="muted">Drop raw text (up to 256 KB) here. Orrery routes it to the right situation, creates a new one if needed, or prompts you below when it is not sure.</p>' +
+      '<p><label class="field">kind <select name="kind"><option value="transcript">Meeting transcript</option><option value="chat-log">Chat log</option><option value="notes">Notes</option><option value="email">Email thread</option></select></label> ' +
+      '<label class="field">title <input name="title" placeholder="optional"></label> ' +
+      '<label class="field">target <select name="target">' + optHtml + '</select></label></p>' +
+      '<p><textarea id="dump-text" name="text" rows="10" placeholder="Paste text here, or drop a .txt / .md / .vtt file\u2026"></textarea></p>' +
+      '<p><button data-dump-send="1">process text</button> <input type="file" data-dump-file="1" accept=".txt,.md,.vtt,.srt,.log,text/plain" aria-label="load text file"></p></div>' +
+      '<div id="dump-lists">' + dumpLists(dumps, state) + '</div>';
+  }
   function settings(schema, policy, generator, last, reconcile, telegram, telegramLast, execLast, chat, chatLast, dms, channels, calLast, mail, mailLast, briefLast, read, readLast, reasons, tally, corrections, travel, travelLast, week) {
-    return '<h1>Settings</h1>' + prefsCard(schema, reasons) + correctionsCard(corrections) + '<div id="rules-slot">' + rulesCard(policy) + '</div><div id="templates-slot">' + templatesCard(week && week.templates) + '</div>' + armillaryCard(week && week.armillary) + generatorCard(generator, last) + qualityCard(tally) + reconcileCard(reconcile) + executorCard(execLast, calLast, policy) + travelCard(travel, travelLast) + weekCard(week) + telegramCard(telegram, telegramLast) + chatCard(chat, chatLast, dms, channels) + mailCard(mail, mailLast) + readCard(read, readLast) + browsingCard(week && week.browsing, week && week.browsingLast, week && week.browsingInterests) + briefCard(briefLast) + transferCard() +
+    return '<h1>Settings</h1>' + prefsCard(schema, reasons) + correctionsCard(corrections) + '<div id="rules-slot">' + rulesCard(policy) + '</div><div id="templates-slot">' + templatesCard(week && week.templates) + '</div><div id="reins-slot">' + reinsCard(week && week.reins) + '</div>' + armillaryCard(week && week.armillary) + generatorCard(generator, last) + qualityCard(tally) + reconcileCard(reconcile) + executorCard(execLast, calLast, policy) + travelCard(travel, travelLast) + weekCard(week) + telegramCard(telegram, telegramLast) + chatCard(chat, chatLast, dms, channels) + mailCard(mail, mailLast) + readCard(read, readLast) + browsingCard(week && week.browsing, week && week.browsingLast, week && week.browsingInterests) + briefCard(briefLast) + transferCard() +
       '<div class="card"><h2>schema.json</h2><textarea id="schema" aria-label="schema.json">' + esc(JSON.stringify(schema, null, 2)) + '</textarea>' +
       '<p><button data-save="schema">save schema</button></p></div>' +
       '<div class="card"><h2>policy.json</h2><textarea id="policy" aria-label="policy.json">' + esc(JSON.stringify(policy, null, 2)) + '</textarea>' +
@@ -1488,7 +1600,7 @@
     factsCard: factsCard, factsRows: factsRows, factsQuery: factsQuery,
     bodies: bodies, body: body, inbox: inbox, settings: settings, keys: keys, spheres: spheres, locationCard: locationCard, pairingCard: pairingCard, browsingCard: browsingCard, transferCard: transferCard, importPreview: importPreview, byWho: byWho, sharing: sharing, bodySharingCard: bodySharingCard, forWhom: forWhom, assignBox: assignBox,
     personPicker: personPicker, matchScore: matchScore, pickMatches: pickMatches, pickList: pickList, payloadLine: payloadLine, namedText: namedText, esc: esc, fmtValue: fmtValue,
-    seg: seg, route: route, sseEvent: sseEvent, graphOf: graphOf, nodePane: nodePane, edgePane: edgePane, dupesOf: dupesOf, tidyCard: tidyCard, prefsCard: prefsCard, rulesCard: rulesCard, templatesCard: templatesCard, qualityCard: qualityCard, correctionsCard: correctionsCard, instructBox: instructBox, notTrue: notTrue,
+    seg: seg, route: route, sseEvent: sseEvent, graphOf: graphOf, nodePane: nodePane, edgePane: edgePane, dupesOf: dupesOf, tidyCard: tidyCard, prefsCard: prefsCard, rulesCard: rulesCard, templatesCard: templatesCard, reinsCard: reinsCard, dumpView: dumpView, dumpLists: dumpLists, qualityCard: qualityCard, correctionsCard: correctionsCard, instructBox: instructBox, notTrue: notTrue,
   };
   if (typeof module !== 'undefined' && module.exports) { module.exports = render; }
   if (typeof document === 'undefined') { return; }
@@ -1789,6 +1901,8 @@
   var view = document.getElementById('view');
   var statusEl = document.getElementById('status');
   var countEl = document.getElementById('inbox-count');
+  var dumpCountEl = document.getElementById('dump-count');
+  var dumpPollTimer = null;
   var lastRev = null;
   var minted = null;
   var pendingImport = null;
@@ -1819,21 +1933,43 @@
   var refreshing = false, again = false, drawn = '', seen = Object.create(null), lastState = null;
   function viewNow() {
     var r = route(location.hash);
-    var name = r.name === 'body' || r.name === 'inbox' || r.name === 'settings' || r.name === 'keys' || r.name === 'spheres' || r.name === 'sharing' || r.name === 'explore' ? r.name : 'bodies';
-    return { r: r, name: name, here: name + ' ' + (r.id || ''), cached: name !== 'settings' && name !== 'keys' && name !== 'sharing' };
+    var name = r.name === 'body' || r.name === 'inbox' || r.name === 'dump' || r.name === 'settings' || r.name === 'keys' || r.name === 'spheres' || r.name === 'sharing' || r.name === 'explore' ? r.name : 'bodies';
+    return { r: r, name: name, here: name + ' ' + (r.id || ''), cached: name !== 'settings' && name !== 'keys' && name !== 'sharing' && name !== 'dump' };
+  }
+  function updateDumpBadge(dumps) {
+    if (!dumpCountEl || !Array.isArray(dumps)) return;
+    var n = dumps.filter(function (d) { return d.status === 'needs_target' || d.status === 'processing'; }).length;
+    dumpCountEl.textContent = n ? String(n) : '';
+  }
+  function scheduleDumpPoll(dumps) {
+    if (dumpPollTimer) { clearTimeout(dumpPollTimer); dumpPollTimer = null; }
+    if (!Array.isArray(dumps) || !dumps.some(function (d) { return d.status === 'processing'; })) return;
+    if (viewNow().name !== 'dump') return;
+    dumpPollTimer = setTimeout(function () {
+      dumpPollTimer = null;
+      if (viewNow().name !== 'dump') return;
+      api('/dumps').then(function (list) {
+        updateDumpBadge(list);
+        var slot = document.getElementById('dump-lists');
+        if (slot) slot.innerHTML = dumpLists(list, lastState);
+        scheduleDumpPoll(list);
+      }).catch(function () {});
+    }, 3000);
   }
   // one view drawn from its answer, through show, which may hold it
   function drawView(v, d, show) {
     if (v.name !== 'bodies') unmountGraph();
     if (v.name !== 'settings') pendingImport = null;
+    if (v.name !== 'dump' && dumpPollTimer) { clearTimeout(dumpPollTimer); dumpPollTimer = null; }
     if (v.name === 'body') { var drewBody = show(body(d[0], d[1])); if (drewBody) { fillBodySharing(); fillBodyPrep(); } return drewBody; }
     if (v.name === 'sharing') return show(sharing(d[0], d[1], d[2], d[3], d[4], d[5]));
     if (v.name === 'inbox') return show(inbox(openActions(d), d));
+    if (v.name === 'dump') { var drewD = show(dumpView(d[0], d[1])); if (drewD) { updateDumpBadge(d[0]); scheduleDumpPoll(d[0]); } return drewD; }
     if (v.name === 'settings') {
       var l = d.chat_lists || {};
       var drew = show(settings(d.schema, d.policy, d.generator, d.generator_last, d.reconcile_last, d.telegram, d.telegram_last, d.exec_last, d.chat, d.chat_last, l.dms, l.channels, d.calendar_last, d.mail, d.mail_last, d.brief_last, d.read, d.read_last, d.reasons, d.tally, d.corrections, d.travel, d.travel_last,
         { review: d.review_last, healthDays: d.health_days, health: d.health_last, work: d.work_last, nudge: d.nudge_last, rhythm: d.rhythm, outdoors: d.outdoors, weather: d.weather_last, parks: d.parks_last, search: d.search, searchLast: d.search_last, armillary: d.armillary, browsing: d.browsing, browsingLast: d.browsing_last, browsingInterests: d.browsing_interests }));
-      if (drew) { fillCalendars(); fillTemplates(); }
+      if (drew) { fillCalendars(); fillTemplates(); fillReins(); }
       return drew;
     }
     if (v.name === 'keys') return show(keys(d[0], d[1], minted));
@@ -1908,6 +2044,7 @@
     // its names from the last state read when there is one
     function fetchView() {
       if (v.name === 'body') return Promise.all([api('/body/' + seg(v.r.id)), lastState ? Promise.resolve(lastState) : api('/state')]);
+      if (v.name === 'dump') return Promise.all([api('/dumps'), lastState ? Promise.resolve(lastState) : api('/state')]);
       if (v.name === 'settings') return api('/settings');
       if (v.name === 'keys') return Promise.all([api('/clients'), api('/schema')]);
       if (v.name === 'sharing') return Promise.all([lastState ? Promise.resolve(lastState) : api('/state'), api('/shares'), api('/location'), api('/pairing'), api('/policy'), api('/private')]);
@@ -2220,6 +2357,22 @@
       }).join('') + '</ul>' : '<p class="muted">No rows of yours here.</p>';
     }
     return out + '</div>';
+  }
+  function fillReins() {
+    var slot = document.getElementById('reins-slot');
+    if (!slot) return;
+    api('/reins').then(function (r) {
+      var now = document.getElementById('reins-slot');
+      if (now) now.innerHTML = reinsCard(r);
+    }).catch(function () {});
+  }
+  function fillDumps() {
+    api('/dumps').then(function (list) {
+      updateDumpBadge(list);
+      var slot = document.getElementById('dump-lists');
+      if (slot) slot.innerHTML = dumpLists(list, lastState);
+      scheduleDumpPoll(list);
+    }).catch(oops);
   }
   function fillRules() {
     var slot = document.getElementById('rules-slot');
@@ -2778,6 +2931,84 @@
       var hex = Array.prototype.map.call(bytes, function (x) { return (x < 16 ? '0' : '') + x.toString(16); }).join('');
       var secretEl = view.querySelector('#telegram input[name="secret"]');
       if (secretEl) { secretEl.value = hex; dirty = true; edits += 1; say('a secret is in the field; save telegram to keep it'); }
+    } else if (b.dataset.saveReins) {
+      var rcard = document.getElementById('reins-card');
+      if (!rcard) return;
+      var payload = {
+        enabled: !!rcard.querySelector('input[name="enabled"]').checked,
+        fallback_openrouter: !!rcard.querySelector('input[name="fallback_openrouter"]').checked,
+        host: (rcard.querySelector('input[name="host"]').value || '').trim(),
+        agent: (rcard.querySelector('input[name="agent"]').value || '').trim(),
+        model: (rcard.querySelector('input[name="model"]').value || '').trim(),
+        account: (rcard.querySelector('input[name="account"]').value || '').trim(),
+      };
+      post('/reins', payload, 'PUT').then(function () { say('Reins settings saved'); fillReins(); }).catch(oops);
+    } else if (b.dataset.testReins) {
+      var outEl = document.getElementById('reins-test-out');
+      b.disabled = true;
+      if (outEl) outEl.textContent = 'testing Reins\u2026';
+      post('/reins/test', {}).then(function (d) {
+        b.disabled = false;
+        if (outEl) outEl.textContent = d && d.ok ? ('OK (' + (d.secs || 0) + 's): ' + (d.text || '')) : ('Failed: ' + ((d && d.error) || 'error'));
+        say(d && d.ok ? 'Reins test succeeded' : 'Reins test failed', !(d && d.ok));
+      }).catch(function (e) { b.disabled = false; if (outEl) outEl.textContent = String(e.message || e); oops(e); });
+    } else if (b.dataset.dumpSend) {
+      var df = document.getElementById('dump-form');
+      if (!df) return;
+      var txtEl = df.querySelector('#dump-text');
+      var txt = (txtEl && txtEl.value || '').trim();
+      if (!txt) { say('paste some text first', true); return; }
+      var titleEl = df.querySelector('input[name="title"]');
+      var kindEl = df.querySelector('select[name="kind"]');
+      var tgtEl = df.querySelector('select[name="target"]');
+      b.disabled = true;
+      say('submitting dump\u2026');
+      post('/dump', {
+        text: txt,
+        title: titleEl ? titleEl.value.trim() : '',
+        kind: kindEl ? kindEl.value : 'notes',
+        target: tgtEl ? tgtEl.value : '',
+      }).then(function () {
+        b.disabled = false;
+        if (txtEl) txtEl.value = '';
+        if (titleEl) titleEl.value = '';
+        dirty = false;
+        say('processing pasted text\u2026');
+        fillDumps();
+      }).catch(function (e) { b.disabled = false; oops(e); });
+    } else if (b.dataset.dumpAssignId) {
+      b.disabled = true;
+      post('/dumps/' + seg(b.dataset.dumpAssignId) + '/assign', { target: b.dataset.dumpTarget })
+        .then(function (d) { say('filed into ' + (d && d.target || 'situation') + ' (' + ((d && d.filed_obs) || 0) + ' facts, ' + ((d && d.filed_acts) || 0) + ' actions)'); fillDumps(); })
+        .catch(function (e) { b.disabled = false; oops(e); });
+    } else if (b.dataset.dumpPickId) {
+      var did = b.dataset.dumpPickId;
+      var sel = view.querySelector('[data-dump-select="' + did + '"]');
+      var val = sel ? sel.value : '';
+      if (!val) { say('pick a body first', true); return; }
+      b.disabled = true;
+      post('/dumps/' + seg(did) + '/assign', { target: val })
+        .then(function (d) { say('filed into ' + (d && d.target || val)); fillDumps(); })
+        .catch(function (e) { b.disabled = false; oops(e); });
+    } else if (b.dataset.dumpCreateId) {
+      var cid = b.dataset.dumpCreateId;
+      var nmEl = view.querySelector('[data-dump-new-name="' + cid + '"]');
+      var spEl = view.querySelector('[data-dump-new-sphere="' + cid + '"]');
+      var nm = nmEl ? nmEl.value.trim() : '';
+      if (!nm) { say('give the new situation a name', true); return; }
+      b.disabled = true;
+      post('/dumps/' + seg(cid) + '/assign', { create_new: true, name: nm, sphere: spEl ? spEl.value : 'sphere/home' })
+        .then(function (d) { say('created ' + (d && d.target || nm) + ' and filed'); fillDumps(); })
+        .catch(function (e) { b.disabled = false; oops(e); });
+    } else if (b.dataset.dumpView) {
+      var vid = b.dataset.dumpView;
+      var rawBox = document.getElementById('dump-raw-' + vid);
+      if (rawBox && rawBox.innerHTML) { rawBox.innerHTML = ''; return; }
+      api('/dumps/' + seg(vid)).then(function (d) {
+        if (rawBox) rawBox.innerHTML = '<pre class="dump-preview">' + esc((d && d.text) || '') + '</pre>';
+      }).catch(oops);
+    } else if (b.dataset.dumpDrop) {
+      api('/dumps/' + seg(b.dataset.dumpDrop), { method: 'DELETE' }).then(function () { say('dump removed'); fillDumps(); }).catch(oops);
     } else if (b.dataset.export) {
       say('downloading snapshot');
       location.href = API + '/export';
@@ -3067,7 +3298,37 @@
       await new Promise(function (r) { setTimeout(r, 3000); });
     }
   }
+  view.addEventListener('change', function (ev) {
+    var fin = ev.target;
+    if (!fin || !fin.dataset || !fin.dataset.dumpFile) return;
+    var f = fin.files && fin.files[0];
+    if (!f) return;
+    f.text().then(function (txt) {
+      var ta = document.getElementById('dump-text');
+      if (ta) { ta.value = txt.slice(0, 262144); dirty = true; edits += 1; }
+      var titleEl = view.querySelector('#dump-form input[name="title"]');
+      if (titleEl && !titleEl.value.trim()) titleEl.value = f.name.replace(/\.[^.]+$/, '');
+      say('loaded ' + f.name + ' (' + txt.length + ' chars)');
+    }).catch(oops);
+  });
+  view.addEventListener('dragover', function (ev) {
+    if (ev.target && ev.target.id === 'dump-text') ev.preventDefault();
+  });
+  view.addEventListener('drop', function (ev) {
+    if (!ev.target || ev.target.id !== 'dump-text') return;
+    var f = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+    if (!f) return;
+    ev.preventDefault();
+    f.text().then(function (txt) {
+      ev.target.value = txt.slice(0, 262144);
+      dirty = true; edits += 1;
+      var titleEl = view.querySelector('#dump-form input[name="title"]');
+      if (titleEl && !titleEl.value.trim()) titleEl.value = f.name.replace(/\.[^.]+$/, '');
+      say('loaded ' + f.name + ' (' + txt.length + ' chars)');
+    }).catch(oops);
+  });
   refresh(true);
+  api('/dumps').then(updateDumpBadge).catch(function () {});
   stream();
   setInterval(function () { if (!document.hidden) refresh(); }, 60000);
 })();

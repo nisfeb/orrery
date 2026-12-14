@@ -196,6 +196,11 @@
           [%fall %| /read-inbox empty-dir:loader]
           [%fall %& [/read-inbox %rev] [[/ %json] (numb:enjs:format 0)]]
           [%fall %& [/ %'read.sig'] [[/ %sig] ~]]
+          ::  %reins inference settings & pasted text dumps (version 158)
+          [%fall %& [/ %'reins.json'] [[/ %json] [%o ~]]]
+          [%fall %| /dumps empty-dir:loader]
+          [%fall %& [/dumps %rev] [[/ %json] (numb:enjs:format 0)]]
+          [%fall %& [/ %'dump.sig'] [[/ %sig] ~]]
           ::  the browsing reader (version 98): its settings, record and
           ::  window, what the extension sent waiting to be laid by day,
           ::  the days of visits and pages, and the fiber
@@ -467,6 +472,15 @@
         ;<  ~  bind:m  (cancel-timer:io /read-retry)
         ;<  ~  bind:m  ?.(again (pure:(fiber:fiber:nexus ,~) ~) (set-timer:io /read-retry (add now ~m5)))
         ;<  *  bind:m  (take-gen-in /rd)
+        $
+          ::  the dump fiber: routes and extracts pasted transcripts, chat logs,
+          ::  and notes into existing or new situations (or holds for owner input)
+          [~ %'dump.sig']
+        ;<  ~  bind:m  (rise-later prod "%orrery dump: failed")
+        ;<  *  bind:m  (keep:io /dmp (rf 0 /dumps %rev) ~)
+        |-
+        ;<  ~  bind:m  dump-drain
+        ;<  *  bind:m  (take-gen-in /dmp)
         $
           ::  the browsing reader (version 98): what the extension sends
           ::  is laid by day as it comes; each interval, or at once on a
@@ -1099,6 +1113,8 @@
   ?:  =('add-client' op)  (do-add-client jon)
   ?:  =('drop-client' op)  (do-drop-client jon)
   ?:  =('drop-read' op)  (do-drop-read jon)
+  ?:  =('set-reins' op)  (do-set-reins jon)
+  ?:  =('drop-dump' op)  (do-drop-dump jon)
   ?:  =('touch-client' op)  (do-touch-client jon)
   (refuse op 'unknown op')
 ::  +do-set-preferences: the owner's style and standing preferences laid
@@ -1686,6 +1702,14 @@
     %put-template           (serve-put-template eyre-id s2 jon)
     %delete-template        (serve-drop-template eyre-id s2)
     %post-template-apply    (serve-apply-template eyre-id s2 jon)
+    %get-reins              (serve-reins eyre-id)
+    %put-reins              (serve-set-reins eyre-id jon)
+    %post-reins-test        (serve-reins-test eyre-id)
+    %get-dumps              (serve-dumps eyre-id)
+    %get-dump               (serve-dump-one eyre-id s2)
+    %post-dump              (serve-post-dump eyre-id jon)
+    %post-dump-assign       (serve-dump-assign eyre-id s2 jon)
+    %delete-dump            (serve-dump-drop eyre-id s2)
     %post-share             (serve-share eyre-id jon)
     %delete-share           (serve-revoke eyre-id s2 s3 s4)
     %get-shares             (serve-shares eyre-id)
@@ -3181,7 +3205,8 @@
   =/  fail  |=([code=@ud msg=@t] ^-([code=@ud body=json] [code (err-json:orr msg)]))
   ;<  cfg-j=json  bind:m  (gen-doc 1)
   =/  cfg=config:orr  (de-config:orr cfg-j)
-  ?:  =('' api-key.cfg)  (pure:m (fail 503 'the generator has no key'))
+  ;<  ready=?  bind:m  (model-ready 1 cfg)
+  ?.  ready  (pure:m (fail 503 'no model configured (enable Reins or set an API key)'))
   ;<  schema=json  bind:m  (read-json (rf 1 / %'schema.json'))
   ;<  policy=json  bind:m  (read-json (rf 1 / %'policy.json'))
   ;<  all0=(list loaded:orr)  bind:m  (load-bodies 1)
@@ -3201,12 +3226,10 @@
   =/  calls=@ud  (day-count:orr gl 'calls_today' now)
   ?:  (gte calls max-daily.cfg)  (pure:m (fail 429 'the day\'s model calls are spent'))
   ;<  got=[status=@ud body=@t secs=@ud]  bind:m
-    %:  post-json
-      (cat 3 url.cfg '/chat/completions')
-      api-key.cfg
-      (chat-body-with:orr cfg refine-prompt:orr ~[(refine-user:orr shown id ctx text now tz)])
-      ~m2
-      %refine
+    %:  call-model
+      1  cfg  refine-prompt:orr
+      ~[(refine-user:orr shown id ctx text now tz)]
+      ~m2  %refine
     ==
   ;<  ~  bind:m  (count-call 1 now (gj:orr (fall (de:json:html body.got) ~) 'usage'))
   ?.  =(200 status.got)
@@ -6420,8 +6443,9 @@
   =/  cfg=config:orr  (de-config:orr cfg-json)
   ?.  enabled.cfg  (pure:m ~)
   ;<  rev=json  bind:m  (read-json (rf 0 /beacon %rev))
-  ?:  =('' api-key.cfg)
-    ;<  ~  bind:m  (gen-record ~ 0 0 ~['no api_key set'] ~ `'no api_key set' 0 | rev)
+  ;<  ready=?  bind:m  (model-ready 0 cfg)
+  ?.  ready
+    ;<  ~  bind:m  (gen-record ~ 0 0 ~['no model configured (enable Reins or set api_key)'] ~ `'no model configured' 0 | rev)
     (pure:m ~)
   ;<  now=@da  bind:m  get-time:io
   ;<  rhythm-j=json  bind:m  (read-json (rf 0 / %'rhythm.json'))
@@ -6628,7 +6652,7 @@
   |=  [cfg=config:orr parts=(list @t)]
   =/  m  (fiber:fiber:nexus ,[status=@ud body=@t secs=@ud])
   ^-  form:m
-  (post-json (cat 3 url.cfg '/chat/completions') api-key.cfg (chat-body:orr cfg parts) ~m10 %model)
+  (call-model 0 cfg system-prompt:orr parts ~m10 %model)
 ::  +ask-decider: one decisions call at the model host with the
 ::  generator's key and provider rule; ~ when it fails, so a decider that
 ::  cannot answer decides nothing
@@ -6637,6 +6661,7 @@
   |=  [cfg=config:orr body=json]
   =/  m  (fiber:fiber:nexus ,(unit json))
   ^-  form:m
+  ?:  =('' api-key.cfg)  (pure:m ~)
   ::  the vendor's decision model when Armillary names one (version 96)
   ;<  gen-j=json  bind:m  (read-json (rf 0 / %'generator.json'))
   =/  model=@t  =/(d=@t (gs:orr gen-j 'decider_model') ?:(=('' d) 'typesafe/jev-1.13' d))
@@ -7107,7 +7132,8 @@
   ;<  now=@da  bind:m  get-time:io
   ;<  cfg-j=json  bind:m  (gen-doc 1)
   =/  cfg=config:orr  (de-config:orr cfg-j)
-  ?:  =('' api-key.cfg)  (send-err eyre-id 503 'the generator has no key')
+  ;<  ready=?  bind:m  (model-ready 1 cfg)
+  ?.  ready  (send-err eyre-id 503 'no model configured (enable Reins or set an API key)')
   ;<  gl=json  bind:m  (read-json (rf 1 / %'generator-last.json'))
   ?:  (gte (day-count:orr gl 'calls_today' now) max-daily.cfg)  (send-err eyre-id 429 'the day\'s model calls are spent')
   ;<  schema=json  bind:m  (read-json (rf 1 / %'schema.json'))
@@ -7129,12 +7155,10 @@
   =/  focus=(list loaded:orr)  (instruct-focus:orr all.seen about text)
   =/  tz=@t  (owner-zone:orr all0 multi now timezone.cfg)
   ;<  got=[status=@ud body=@t secs=@ud]  bind:m
-    %:  post-json
-      (cat 3 url.cfg '/chat/completions')
-      api-key.cfg
-      (chat-body-with:orr cfg instruct-prompt:orr (instruct-user:orr ctx focus multi answering text now tz))
-      ~m2
-      %instruct
+    %:  call-model
+      1  cfg  instruct-prompt:orr
+      (instruct-user:orr ctx focus multi answering text now tz)
+      ~m2  %instruct
     ==
   ;<  ~  bind:m  (count-call 1 now (gj:orr (fall (de:json:html body.got) ~) 'usage'))
   ?.  =(200 status.got)
@@ -8265,15 +8289,14 @@
   ?~  visits  (pure:m ~)
   ;<  gen-j=json  bind:m  (gen-doc 0)
   =/  gen=config:orr  (de-config:orr gen-j)
-  ?:  =('' api-key.gen)  (pure:m ~)
+  ;<  ready=?  bind:m  (model-ready 0 gen)
+  ?.  ready  (pure:m ~)
   =/  small=config:orr  gen(model model.cfg, max-tokens 10.000, reasoning [%o (my ~[['enabled' b+|]])])
   ;<  got=[status=@ud body=@t secs=@ud]  bind:m
-    %:  post-json
-      (cat 3 url.gen '/chat/completions')
-      api-key.gen
-      (chat-body-with:orr small interests-prompt:orr ~[(interest-lines:orr visits)])
-      ~m5
-      %reader
+    %:  call-model
+      0  small  interests-prompt:orr
+      ~[(interest-lines:orr visits)]
+      ~m5  %reader
     ==
   =/  ans  (reader-answer:orr status.got body.got)
   ?:  ?=(%| -.ans)  (pure:m ~)
@@ -10132,16 +10155,15 @@
   =/  gen=config:orr  (de-config:orr gen-j)
   ;<  [suggestions=@t said-note=@t]  bind:m
     =/  n  (fiber:fiber:nexus ,[@t @t])
-    ?:  =('' api-key.gen)  (pure:n ['Nothing to add.' 'no api_key set on the generator'])
+    ;<  ready=?  bind:n  (model-ready 0 gen)
+    ?.  ready  (pure:n ['Nothing to add.' 'no model configured'])
     =/  user=@t
       (brief-user:orr all schema decided today lines.waiting (gs:orr last 'said') now tz)
     ;<  got=[status=@ud body=@t secs=@ud]  bind:n
-      %:  post-json
-        (cat 3 url.gen '/chat/completions')
-        api-key.gen
-        (chat-body-with:orr gen brief-prompt:orr ~[user])
-        ~m5
-        %brief
+      %:  call-model
+        0  gen  brief-prompt:orr
+        ~[user]
+        ~m5  %brief
       ==
     ?.  =(200 status.got)
       (pure:n ['Nothing to add.' (rap 3 'model: ' (crip (a-co:co status.got)) ' ' (cut-utf8:orr body.got 200) ~)])
@@ -11432,8 +11454,9 @@
   =/  gen=config:orr  (de-config:orr gen-j)
   ::  no key is a model that cannot be reached: the run waits, as for
   ::  one that is down, rather than being taken as read
-  ?:  =('' api-key.gen)
-    (pure:m [| & ~ ~ ~ ~['no api_key set on the generator: the reader has no model'] ~])
+  ;<  ready=?  bind:m  (model-ready 0 gen)
+  ?.  ready
+    (pure:m [| & ~ ~ ~ ~['no model configured: enable Reins or set api_key on the generator'] ~])
   ;<  recent=json  bind:m  (read-json (rf 0 / recent.kind))
   ;<  cs-j=json  bind:m  (read-json (rf 0 / %'corrections.json'))
   ;<  own-acts=(list [id=@ta a=action:orr])  bind:m  (load-actions 0)
@@ -11453,18 +11476,15 @@
   =/  small=config:orr
     gen(model model.cfg, max-tokens max-tokens.cfg, reasoning [%o (my ~[['enabled' b+|]])])
   ;<  got=[status=@ud body=@t secs=@ud]  bind:m
-    %:  post-json
-      (cat 3 url.gen '/chat/completions')
-      api-key.gen
-      %^    chat-body-with:orr  small
-          ?~(tags analyst-prompt:orr (rap 3 analyst-prompt:orr nl:orr nl:orr reader-move-rules:orr ~))
+    %:  call-model
+      0  small
+      ?~(tags analyst-prompt:orr (rap 3 analyst-prompt:orr nl:orr nl:orr reader-move-rules:orr ~))
       :_  ~
       %:  reader-prompt-with:orr  rows  ctx  tz  kind
         %+  weld  ?:(=('browsing' channel.kind) browsing-rules:orr ~)
         ?~(tags ~ (tag-lines:orr tags own-acts 'The ship\'s open actions, by tag (tag | kind | title | about | due | status):'))
       ==
-      ~m5
-      %reader
+      ~m5  %reader
     ==
   =/  answer  (reader-answer:orr status.got body.got)
   ?:  ?=(%| -.answer)  (pure:m [& down.p.answer ~ ~ ~ ~[gate-note why.p.answer] ~])
@@ -12950,6 +12970,7 @@
   ;<  ~  bind:m  (clear-inbox-dir /telegram-inbox)
   ;<  ~  bind:m  (clear-inbox-dir /read-inbox)
   ;<  ~  bind:m  (clear-inbox-dir /browsing-inbox)
+  ;<  *  bind:m  (make-soft:io (rf 0 /dumps %rev) |+[[[/ %json] (numb:enjs:format 0)] ~])
   ;<  ~  bind:m  (put-export-docs docs.b)
   ;<  ~  bind:m  clear-share-docs
   ;<  ~  bind:m  upgrade-schema
@@ -12969,4 +12990,500 @@
     ==
   ;<  ~  bind:m  (note 'import' & msg)
   (pure:m &)
+::  ==  %reins inference backend (subscription-first AI routing)
+::
+++  model-ready
+  |=  [up=@ud cfg=config:orr]
+  =/  m  (fiber:fiber:nexus ,?)
+  ^-  form:m
+  ?.  =('' api-key.cfg)  (pure:m &)
+  ;<  rj=json  bind:m  (read-json (rf up / %'reins.json'))
+  (pure:m enabled:(de-reins-config:orr rj))
+++  call-model
+  |=  [up=@ud cfg=config:orr sys=@t parts=(list @t) dur=@dr wire=@tas]
+  =/  m  (fiber:fiber:nexus ,[status=@ud body=@t secs=@ud])
+  ^-  form:m
+  ;<  rj=json  bind:m  (read-json (rf up / %'reins.json'))
+  =/  rc=reins-config:orr  (de-reins-config:orr rj)
+  ?.  enabled.rc
+    (post-json (cat 3 url.cfg '/chat/completions') api-key.cfg (chat-body-with:orr cfg sys parts) dur wire)
+  ;<  got=[status=@ud body=@t secs=@ud]  bind:m  (reins-complete up rc sys parts (min dur ~m4))
+  ?:  =(200 status.got)  (pure:m got)
+  ?:  &(fallback-openrouter.rc !=('' api-key.cfg))
+    (post-json (cat 3 url.cfg '/chat/completions') api-key.cfg (chat-body-with:orr cfg sys parts) dur wire)
+  (pure:m got)
+++  reins-live
+  =/  m  (fiber:fiber:nexus ,(unit ?))
+  ^-  form:m
+  (scry-loob /gu/reins/$)
+++  reins-resolve
+  |=  cfg=reins-config:orr
+  =/  m  (fiber:fiber:nexus ,(each [host=@p agent=@ta] @t))
+  ^-  form:m
+  ;<  live=(unit ?)  bind:m  reins-live
+  ?~  live  (pure:m [%| 'the /sys/scry/ road is refused'])
+  ?.  u.live  (pure:m [%| '%reins is not installed on this ship'])
+  ;<  disp=(each json @t)  bind:m  (scry-json /gx/reins/dispatch/json)
+  ;<  devs=(each json @t)  bind:m  (scry-json /gx/reins/devices/json)
+  =/  dj=json  ?:(?=(%& -.disp) p.disp [%o ~])
+  =/  dv=json  ?:(?=(%& -.devs) p.devs [%o ~])
+  =/  cands=(list @p)  (reins-candidate-hosts:orr cfg dj dv)
+  ?:  =(~ cands)  (pure:m [%| 'no online %reins host available'])
+  |-  ^-  form:m
+  ?~  cands  (pure:m [%| 'no online %reins host with a running harness'])
+  ;<  inv=(each json @t)  bind:m  (scry-json /gx/reins/inventory/(scot %p i.cands)/json)
+  ?:  ?=(%| -.inv)  $(cands t.cands)
+  =/  ag=(unit @ta)  (reins-pick-agent:orr agent.cfg p.inv)
+  ?~  ag  $(cands t.cands)
+  (pure:m [%& i.cands u.ag])
+++  reins-complete
+  |=  [up=@ud cfg=reins-config:orr sys=@t parts=(list @t) dur=@dr]
+  =/  m  (fiber:fiber:nexus ,[status=@ud body=@t secs=@ud])
+  ^-  form:m
+  ;<  t0=@da  bind:m  get-time:io
+  ;<  our=@p  bind:m  get-our:io
+  ;<  tgt=(each [host=@p agent=@ta] @t)  bind:m  (reins-resolve cfg)
+  ?:  ?=(%| -.tgt)  (pure:m [0 (cat 3 'reins: ' p.tgt) 0])
+  =/  host=@p  host.p.tgt
+  =/  agent=@ta  agent.p.tgt
+  ;<  eny=@uvJ  bind:m  get-entropy:io
+  =/  raw-k=@  (end [3 8] eny)
+  =/  key=@uv  ?:(=(0 raw-k) 0v1 `@uv`raw-k)
+  =/  sid=[@p @uv]  [our key]
+  =/  opts=@t  (reins-start-opts:orr cfg)
+  ;<  e1=(unit @t)  bind:m  (gall-poke-wait our %reins %reins-do [host [%start-session sid agent '' opts]])
+  ?^  e1
+    ;<  t1=@da  bind:m  get-time:io
+    (pure:m [0 (cat 3 'reins start-session failed: ' u.e1) (div (sub t1 t0) ~s1)])
+  =/  prompt=@t  (reins-prompt-text:orr sys parts)
+  ;<  e2=(unit @t)  bind:m  (gall-poke-wait our %reins %reins-do [host [%send-turn sid prompt ~]])
+  ?^  e2
+    ;<  *  bind:m  (gall-poke-wait our %reins %reins-do [host [%end-session sid]])
+    ;<  t1=@da  bind:m  get-time:io
+    ;<  ~  bind:m  (wait:io (add t1 ~s2))
+    ;<  *  bind:m  (gall-poke-wait our %reins %reins-do [host [%forget-session sid]])
+    (pure:m [0 (cat 3 'reins send-turn failed: ' u.e2) (div (sub t1 t0) ~s1)])
+  =/  deadline=@da  (add t0 (max ~s30 dur))
+  =/  seq=@ud  0
+  =/  txt=@t  ''
+  =/  work=?  |
+  =/  usg=(unit json)  ~
+  =/  err=(unit @t)  ~
+  ;<  res=[txt=@t usg=(unit json) err=(unit @t)]  bind:m
+    =/  n  (fiber:fiber:nexus ,[txt=@t usg=(unit json) err=(unit @t)])
+    |-  ^-  form:n
+    ;<  now=@da  bind:n  get-time:io
+    ?:  (gte now deadline)
+      (pure:n [txt usg `'reins turn timed out'])
+    ;<  ~  bind:n  (wait:io (add now ~s2))
+    ;<  lg=(each json @t)  bind:n
+      (scry-json /gx/reins/session/(scot %p our)/(scot %uv key)/log/(scot %ud seq)/json)
+    ?.  ?=(%& -.lg)  $
+    =/  f  (reins-fold-log:orr p.lg seq txt work usg)
+    ;<  ~  bind:n
+      =/  p  (fiber:fiber:nexus ,~)
+      =/  ps=(list @t)  perm-ids.f
+      |-  ^-  form:p
+      ?~  ps  (pure:p ~)
+      ;<  *  bind:p
+        (gall-poke-wait our %reins %reins-do [host [%answer-permission sid i.ps %deny]])
+      $(ps t.ps)
+    ?^  failed.f  (pure:n [text.f usage.f failed.f])
+    ?:  done.f    (pure:n [text.f usage.f ~])
+    $(seq next-seq.f, txt text.f, work saw-work.f, usg usage.f)
+  ::  always tear down the ephemeral session cleanly so Reins stays tidy
+  ;<  *  bind:m  (gall-poke-wait our %reins %reins-do [host [%end-session sid]])
+  ;<  td=@da  bind:m  get-time:io
+  ;<  ~  bind:m  (wait:io (add td ~s2))
+  ;<  *  bind:m  (gall-poke-wait our %reins %reins-do [host [%forget-session sid]])
+  ;<  t1=@da  bind:m  get-time:io
+  =/  secs=@ud  (div (sub t1 t0) ~s1)
+  ?^  err.res  (pure:m [0 (cat 3 'reins: ' u.err.res) secs])
+  ?:  =('' (trim-cord:orr txt.res))  (pure:m [0 'reins returned an empty answer' secs])
+  (pure:m [200 (reins-wrap-chat-resp:orr txt.res usg.res) secs])
+++  do-set-reins
+  |=  jon=json
+  =/  m  (fiber:fiber:nexus ,?)
+  ^-  form:m
+  =/  doc=json  (gj:orr jon 'doc')
+  ?.  ?=([%o *] doc)  (refuse 'set-reins' 'doc: expected an object')
+  =/  cfg=reins-config:orr  (de-reins-config:orr doc)
+  ?:  &(!=('' host.cfg) ?=(~ (slaw %p host.cfg)))
+    (refuse 'set-reins' 'host: expected a @p ship name or blank')
+  ;<  ~  bind:m  (over:io (rf 0 / %'reins.json') [[/ %json] (en-reins-config:orr cfg)])
+  ;<  ~  bind:m  (note 'set-reins' & ?:(enabled.cfg 'enabled' 'disabled'))
+  (pure:m |)
+++  serve-reins
+  |=  eyre-id=@ta
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ;<  rj=json  bind:m  (read-json (rf 1 / %'reins.json'))
+  =/  cfg=reins-config:orr  (de-reins-config:orr rj)
+  ;<  live=(unit ?)  bind:m  reins-live
+  =/  avail=?  =(`& live)
+  ;<  [hosts=(list json) active=json note=@t]  bind:m
+    =/  n  (fiber:fiber:nexus ,[(list json) json @t])
+    ?~  live  (pure:n [~ ~ 'the /sys/scry/ road is refused'])
+    ?.  u.live  (pure:n [~ ~ '%reins is not installed on this ship'])
+    ;<  disp=(each json @t)  bind:n  (scry-json /gx/reins/dispatch/json)
+    ;<  devs=(each json @t)  bind:n  (scry-json /gx/reins/devices/json)
+    =/  dj=json  ?:(?=(%& -.disp) p.disp [%o ~])
+    =/  dv=json  ?:(?=(%& -.devs) p.devs [%o ~])
+    =/  cands=(list @p)  (reins-candidate-hosts:orr cfg(host '') dj dv)
+    ;<  rows=(list json)  bind:n
+      =/  rn  (fiber:fiber:nexus ,(list json))
+      =/  xs=(list @p)  cands
+      =|  out=(list json)
+      |-  ^-  form:rn
+      ?~  xs  (pure:rn (flop out))
+      ;<  inv=(each json @t)  bind:rn  (scry-json /gx/reins/inventory/(scot %p i.xs)/json)
+      =/  ij=json  ?:(?=(%& -.inv) p.inv [%o ~])
+      =/  ags=(list json)  (murn (ga:orr ij 'agents') |=(a=json =/(id (gs:orr a 'id') ?:(=('' id) ~ `s+id))))
+      =/  row=json
+        %-  pairs:enjs:format
+        :~  ['ship' s+(scot %p i.xs)]
+            ['harness' s+(gs:orr ij 'harness')]
+            ['agents' a+ags]
+        ==
+      $(xs t.xs, out [row out])
+    ;<  tgt=(each [host=@p agent=@ta] @t)  bind:n  (reins-resolve cfg)
+    =/  act-j=json
+      ?:  ?=(%| -.tgt)  ~
+      (pairs:enjs:format ~[['host' s+(scot %p host.p.tgt)] ['agent' s+agent.p.tgt]])
+    (pure:n [rows act-j ?:(?=(%| -.tgt) p.tgt '')])
+  %^  send-json  eyre-id  200
+  %-  pairs:enjs:format
+  :~  ['config' (en-reins-config:orr cfg)]
+      ['available' b+avail]
+      ['hosts' a+hosts]
+      ['active_target' active]
+      ['note' s+note]
+  ==
+++  serve-set-reins
+  |=  [eyre-id=@ta jon=json]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ?.  ?=([%o *] jon)  (send-err eyre-id 400 'a JSON object is required')
+  =/  cfg=reins-config:orr  (de-reins-config:orr jon)
+  ?:  &(!=('' host.cfg) ?=(~ (slaw %p host.cfg)))
+    (send-err eyre-id 400 'host: expected a @p ship name or blank')
+  %^  write-then  eyre-id  (pairs:enjs:format ~[['op' s+'set-reins'] ['doc' (en-reins-config:orr cfg)]])
+  (send-json eyre-id 200 (pairs:enjs:format ~[['ok' b+&] ['config' (en-reins-config:orr cfg)]]))
+++  serve-reins-test
+  |=  eyre-id=@ta
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ;<  rj=json  bind:m  (read-json (rf 1 / %'reins.json'))
+  =/  cfg=reins-config:orr  (de-reins-config:orr rj)
+  ;<  got=[status=@ud body=@t secs=@ud]  bind:m
+    (reins-complete 1 cfg 'You are testing connectivity.' ~['Reply with exactly: OK'] ~m2)
+  ?.  =(200 status.got)
+    %^  send-json  eyre-id  200
+    (pairs:enjs:format ~[['ok' b+|] ['error' s+body.got] ['secs' (numb:enjs:format secs.got)]])
+  =/  ans  (answer-of:orr (fall (de:json:html body.got) [%o ~]))
+  =/  txt=@t  ?:(?=(%& -.ans) text.p.ans '')
+  %^  send-json  eyre-id  200
+  (pairs:enjs:format ~[['ok' b+&] ['text' s+(cut-utf8:orr txt 200)] ['secs' (numb:enjs:format secs.got)]])
+::  ==  text dump auto-routing & clarification pipeline
+::
+++  do-drop-dump
+  |=  jon=json
+  =/  m  (fiber:fiber:nexus ,?)
+  ^-  form:m
+  =/  id=@t  (gs:orr jon 'id')
+  ?:  |(=('' id) =('rev' id) !((sane %ta) id))  (refuse 'drop-dump' 'bad dump id')
+  ;<  ex=?  bind:m  (peek-exists:io (rf 0 /dumps `@ta`id))
+  ?.  ex  (refuse 'drop-dump' 'no such dump')
+  ;<  *  bind:m  (cull-soft:io (rf 0 /dumps `@ta`id))
+  ;<  ~  bind:m  (note 'drop-dump' & id)
+  (pure:m |)
+++  serve-dumps
+  |=  eyre-id=@ta
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ;<  docs=(map @ta json)  bind:m  (read-json-dir 1 /dumps)
+  =/  names=(list @ta)
+    (sort (skip ~(tap in ~(key by docs)) |=(n=@ta =(%rev n))) |=([a=@ta b=@ta] (aor b a)))
+  =/  items=(list json)
+    %+  murn  (scag 50 names)
+    |=  n=@ta
+    ^-  (unit json)
+    =/  j=(unit json)  (~(get by docs) n)
+    ?~  j  ~
+    `(dump-list-item:orr u.j)
+  (send-json eyre-id 200 a+items)
+++  serve-dump-one
+  |=  [eyre-id=@ta id=@ta]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ?:  |(=('' id) =(%rev id))  (send-err eyre-id 400 'bad dump id')
+  ;<  ex=?  bind:m  (peek-exists:io (rf 1 /dumps id))
+  ?.  ex  (send-err eyre-id 404 'no such dump')
+  ;<  doc=json  bind:m  (read-json (rf 1 /dumps id))
+  (send-json eyre-id 200 doc)
+++  serve-post-dump
+  |=  [eyre-id=@ta jon=json]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ?.  ?=([%o *] jon)  (send-err eyre-id 400 'a JSON object is required')
+  =/  text=@t  (trim-cord:orr (gs:orr jon 'text'))
+  ?:  =('' text)  (send-err eyre-id 400 'text: required')
+  ?:  (gth (met 3 text) 262.144)  (send-err eyre-id 413 'text: over 256 KB')
+  =/  title=@t  (cut-utf8:orr (trim-cord:orr (gs:orr jon 'title')) 140)
+  =/  kind=@t
+    =/  k=@t  (trim-cord:orr (gs:orr jon 'kind'))
+    ?:(|(=('transcript' k) =('chat-log' k) =('notes' k) =('email' k)) k 'notes')
+  =/  target=@t  (trim-cord:orr (gs:orr jon 'target'))
+  ;<  tok=?  bind:m
+    ?:  =('' target)  (pure:(fiber:fiber:nexus ,?) &)
+    =/  pk  (parse-bid:orr target)
+    ?~  pk  (pure:(fiber:fiber:nexus ,?) |)
+    (peek-exists:io (rf 1 (body-dir kind.u.pk slug.u.pk) %body))
+  ?.  tok  (send-err eyre-id 404 (cat 3 'no such target body ' target))
+  ;<  now=@da  bind:m  get-time:io
+  =/  id=@ta  `@ta`(rap 3 (crip ((d-co:co 13) (ms-of:orr now))) '-' (scot %ux (end [3 4] (sham text now))) ~)
+  =/  doc=json
+    %-  pairs:enjs:format
+    :~  ['id' s+id]
+        ['created' s+(en-iso:orr now)]
+        ['updated' s+(en-iso:orr now)]
+        ['title' s+title]
+        ['kind' s+kind]
+        ['text' s+text]
+        ['target_hint' s+target]
+        ['status' s+'processing']
+        ['target' s+'']
+        ['created_situation' b+|]
+        ['summary' s+'']
+        ['question' s+'']
+        ['candidates' [%a ~]]
+        ['suggested_new' [%o ~]]
+        ['pending_obs' [%a ~]]
+        ['pending_acts' [%a ~]]
+        ['filed_obs' (numb:enjs:format 0)]
+        ['filed_acts' (numb:enjs:format 0)]
+        ['error' s+'']
+    ==
+  ;<  *  bind:m  (make-soft:io (rf 1 /dumps id) |+[[[/ %json] doc] ~])
+  ;<  ~  bind:m  (over:io (rf 1 /dumps %rev) [[/ %json] (numb:enjs:format (ms-of:orr now))])
+  (send-json eyre-id 202 (pairs:enjs:format ~[['ok' b+&] ['id' s+id] ['status' s+'processing']]))
+++  dump-commit
+  |=  $:  up=@ud
+          target=bid:orr
+          dump-id=@ta
+          kind=@t
+          title=@t
+          summary=@t
+          new-body=(unit [body=json obs=(list json)])
+          obs=(list json)
+          acts=(list json)
+          now=@da
+      ==
+  =/  m  (fiber:fiber:nexus ,[n-obs=@ud n-acts=@ud])
+  ^-  form:m
+  =/  re  (rebind-dump-ops:orr target dump-id kind title summary obs acts now)
+  =/  bs=(list json)  ?~(new-body ~ ~[body.u.new-body])
+  =/  all-obs=(list json)  ?~(new-body obs.re (weld obs.u.new-body obs.re))
+  =/  op1=json  (pairs:enjs:format ~[['op' s+'observe'] ['bodies' a+bs] ['observations' a+all-obs]])
+  ;<  *  bind:m  (poke-soft:io (rf up / %'main.sig') [[/ %json] op1])
+  ;<  *  bind:m
+    ?~  acts.re  (pure:(fiber:fiber:nexus ,*) ~)
+    (poke-soft:io (rf up / %'main.sig') [[/ %json] (pairs:enjs:format ~[['op' s+'acts'] ['actions' a+acts.re]])])
+  ;<  ~  bind:m  (writer-sync up)
+  (pure:m [(lent all-obs) (lent acts.re)])
+++  serve-dump-assign
+  |=  [eyre-id=@ta id=@ta jon=json]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ?.  ?=([%o *] jon)  (send-err eyre-id 400 'a JSON object is required')
+  ?:  |(=('' id) =(%rev id))  (send-err eyre-id 400 'bad dump id')
+  ;<  ex=?  bind:m  (peek-exists:io (rf 1 /dumps id))
+  ?.  ex  (send-err eyre-id 404 'no such dump')
+  ;<  doc=json  bind:m  (read-json (rf 1 /dumps id))
+  ;<  now=@da  bind:m  get-time:io
+  =/  create-new=?  ?=([%b %.y] (gj:orr jon 'create_new'))
+  =/  kind=@t  (gs:orr doc 'kind')
+  =/  title=@t  (gs:orr doc 'title')
+  =/  summary=@t  (gs:orr doc 'summary')
+  =/  p-obs=(list json)  (ga:orr doc 'pending_obs')
+  =/  p-acts=(list json)  (ga:orr doc 'pending_acts')
+  ;<  resolved=(each [target=bid:orr new-body=(unit [body=json obs=(list json)])] @t)  bind:m
+    =/  n  (fiber:fiber:nexus ,(each [target=bid:orr new-body=(unit [body=json obs=(list json)])] @t))
+    ?.  create-new
+      =/  tgt=@t  (trim-cord:orr (gs:orr jon 'target'))
+      =/  pk  (parse-bid:orr tgt)
+      ?~  pk  (pure:n [%| 'target: expected a valid body id'])
+      ;<  bex=?  bind:n  (peek-exists:io (rf 1 (body-dir kind.u.pk slug.u.pk) %body))
+      ?.  bex  (pure:n [%| (cat 3 'no such body ' tgt)])
+      (pure:n [%& tgt ~])
+    =/  nm=@t  (cut-utf8:orr (trim-cord:orr (gs:orr jon 'name')) 120)
+    ?:  =('' nm)  (pure:n [%| 'name: required to create a new situation'])
+    =/  sp-in=@t  (trim-cord:orr (gs:orr jon 'sphere'))
+    =/  sp=(unit @t)  ?:(=('' sp-in) ~ (sphere-of:orr s+sp-in))
+    ?:  &(!=('' sp-in) ?=(~ sp))  (pure:n [%| 'sphere: bad sphere'])
+    =/  base=@t  (slug:orr nm)
+    =/  slg0=@t  ?:(&(!=('' base) (ok-slug:orr base)) base (cat 3 'dump-' (crip (hex8:orr [nm now]))))
+    ;<  col=?  bind:n  (peek-exists:io (rf 1 (body-dir %situation `@ta`slg0) %body))
+    =/  slg=@t  ?.(col slg0 (rap 3 slg0 '-' (crip (scag 4 (hex8:orr [nm now]))) ~))
+    =/  sid=bid:orr  (cat 3 'situation/' slg)
+    =/  bjson=json  (pairs:enjs:format ~[['id' s+sid] ['name' s+nm]])
+    =/  bobs=(list json)  ~[(obs-row:orr sid 'status' s+'open' now ~ 100 ['dump' id] 'owner')]
+    =?  bobs  ?=(^ sp)  (snoc bobs (obs-row:orr sid 'sphere' (pairs:enjs:format ~[['ref' s+u.sp]]) now ~ 100 ['dump' id] 'owner'))
+    (pure:n [%& sid `[bjson bobs]])
+  ?:  ?=(%| -.resolved)  (send-err eyre-id 400 p.resolved)
+  ;<  cnt=[n-obs=@ud n-acts=@ud]  bind:m
+    (dump-commit 1 target.p.resolved id kind title summary new-body.p.resolved p-obs p-acts now)
+  =/  upd=json
+    =.  doc  (set-key:orr doc 'status' s+'filed')
+    =.  doc  (set-key:orr doc 'target' s+target.p.resolved)
+    =.  doc  (set-key:orr doc 'created_situation' b+?=(^ new-body.p.resolved))
+    =.  doc  (set-key:orr doc 'updated' s+(en-iso:orr now))
+    =.  doc  (set-key:orr doc 'filed_obs' (numb:enjs:format n-obs.cnt))
+    =.  doc  (set-key:orr doc 'filed_acts' (numb:enjs:format n-acts.cnt))
+    =.  doc  (set-key:orr doc 'pending_obs' [%a ~])
+    =.  doc  (set-key:orr doc 'pending_acts' [%a ~])
+    (set-key:orr doc 'error' s+'')
+  ;<  ~  bind:m  (over:io (rf 1 /dumps id) [[/ %json] upd])
+  %^  send-json  eyre-id  200
+  %-  pairs:enjs:format
+  :~  ['ok' b+&]
+      ['id' s+id]
+      ['target' s+target.p.resolved]
+      ['created_situation' b+?=(^ new-body.p.resolved)]
+      ['filed_obs' (numb:enjs:format n-obs.cnt)]
+      ['filed_acts' (numb:enjs:format n-acts.cnt)]
+  ==
+++  serve-dump-drop
+  |=  [eyre-id=@ta id=@ta]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ?:  |(=('' id) =(%rev id))  (send-err eyre-id 400 'bad dump id')
+  ;<  ex=?  bind:m  (peek-exists:io (rf 1 /dumps id))
+  ?.  ex  (send-err eyre-id 404 'no such dump')
+  %^  write-then  eyre-id  (pairs:enjs:format ~[['op' s+'drop-dump'] ['id' s+id]])
+  (send-json eyre-id 200 (pairs:enjs:format ~[['ok' b+&] ['id' s+id]]))
+++  dump-drain
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ;<  vw=view:nexus  bind:m  (peek:io (rv 0 /dumps) ~)
+  ?.  ?=([%ball *] vw)  (pure:m ~)
+  ?~  fil.ball.vw  (pure:m ~)
+  =/  names=(list @ta)
+    (sort (skip (turn ~(tap by contents.u.fil.ball.vw) head) |=(n=@ta =(%rev n))) aor)
+  ?~  names  (pure:m ~)
+  ;<  now=@da  bind:m  get-time:io
+  =/  todo=(list @ta)  names
+  |-  ^-  form:m
+  ?~  todo  (pure:m ~)
+  ;<  doc=json  bind:m  (read-json (rf 0 /dumps i.todo))
+  =/  st=@t  (gs:orr doc 'status')
+  ::  prune filed or errored dumps older than 30 days
+  =/  cr=(unit @da)  (de-iso:orr (gs:orr doc 'created'))
+  ?:  &(|(=('filed' st) =('error' st)) ?=(^ cr) (gth now (add u.cr ~d30)))
+    ;<  *  bind:m  (cull-soft:io (rf 0 /dumps i.todo))
+    $(todo t.todo)
+  ?.  =('processing' st)  $(todo t.todo)
+  ;<  ~  bind:m  (dump-one i.todo doc)
+  $(todo t.todo)
+++  dump-one
+  |=  [id=@ta doc=json]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ;<  now=@da  bind:m  get-time:io
+  =/  fail-dump
+    |=  why=@t
+    =/  n  (fiber:fiber:nexus ,~)
+    =/  upd=json
+      (set-key:orr (set-key:orr (set-key:orr doc 'status' s+'error') 'error' s+why) 'updated' s+(en-iso:orr now))
+    (over:io (rf 0 /dumps id) [[/ %json] upd])
+  ;<  cfg-j=json  bind:m  (gen-doc 0)
+  =/  cfg=config:orr  (de-config:orr cfg-j)
+  ;<  ready=?  bind:m  (model-ready 0 cfg)
+  ?.  ready  (fail-dump 'no model configured (enable Reins or set api_key)')
+  ;<  schema=json  bind:m  (read-json (rf 0 / %'schema.json'))
+  ;<  all=(list loaded:orr)  bind:m  (load-current 0 (multi-of:orr schema))
+  ;<  rules=(list @t)  bind:m  lattice-rules
+  =/  ctx=reader-ctx:orr  (reader-context:orr all (with-rules:orr schema rules) now)
+  =/  tz=@t  (owner-zone:orr all (multi-of:orr schema) now timezone.cfg)
+  =/  title=@t  (gs:orr doc 'title')
+  =/  kind=@t  (gs:orr doc 'kind')
+  =/  hint=@t  (gs:orr doc 'target_hint')
+  =/  text=@t  (gs:orr doc 'text')
+  =/  user=@t  (dump-user:orr ctx title kind hint text now tz)
+  ;<  got=[status=@ud body=@t secs=@ud]  bind:m
+    (call-model 0 cfg dump-prompt:orr ~[user] ~m4 %dump)
+  ?.  =(200 status.got)
+    (fail-dump ?:(=(0 status.got) (cat 3 'model error: ' (cut-utf8:orr body.got 240)) (rap 3 'model answered ' (crip (a-co:co status.got)) ~)))
+  =/  ans  (answer-of:orr (fall (de:json:html body.got) [%o ~]))
+  ?:  ?=(%| -.ans)  (fail-dump p.ans)
+  =/  parsed=(unit json)  (parse-answer:orr text.p.ans)
+  ?~  parsed  (fail-dump 'model answered without valid JSON')
+  =/  plan=dump-plan:orr  (de-dump-answer:orr u.parsed)
+  =/  known=(set @t)  (sy (turn all |=(l=loaded:orr id.l)))
+  ;<  now2=@da  bind:m  get-time:io
+  ::  case 1: explicit target hint, or confident match to existing body
+  =/  auto-existing=(unit bid:orr)
+    ?:  &(!=('' hint) (~(has in known) hint))  `hint
+    ?:  &(?=(%existing decision.plan) (gte conf.plan 75) (~(has in known) target.plan))
+      `target.plan
+    ~
+  ?^  auto-existing
+    ;<  cnt=[n-obs=@ud n-acts=@ud]  bind:m
+      (dump-commit 0 u.auto-existing id kind title summary.plan ~ obs.plan acts.plan now2)
+    =/  upd=json
+      =.  doc  (set-key:orr doc 'status' s+'filed')
+      =.  doc  (set-key:orr doc 'target' s+u.auto-existing)
+      =.  doc  (set-key:orr doc 'created_situation' b+|)
+      =.  doc  (set-key:orr doc 'summary' s+summary.plan)
+      =.  doc  (set-key:orr doc 'updated' s+(en-iso:orr now2))
+      =.  doc  (set-key:orr doc 'filed_obs' (numb:enjs:format n-obs.cnt))
+      (set-key:orr doc 'filed_acts' (numb:enjs:format n-acts.cnt))
+    (over:io (rf 0 /dumps id) [[/ %json] upd])
+  ::  case 2: confident new situation creation
+  ?:  &(?=(%new decision.plan) (gte conf.plan 75) !=('' new-name.plan))
+    =/  base=@t  (slug:orr new-name.plan)
+    =/  slg0=@t  ?:(&(!=('' base) (ok-slug:orr base)) base (cat 3 'dump-' (crip (hex8:orr [new-name.plan now2]))))
+    =/  sid0=bid:orr  (cat 3 'situation/' slg0)
+    =/  sid=bid:orr
+      ?.  (~(has in known) sid0)  sid0
+      (rap 3 'situation/' slg0 '-' (crip (scag 4 (hex8:orr [new-name.plan now2]))) ~)
+    =/  bjson=json  (pairs:enjs:format ~[['id' s+sid] ['name' s+new-name.plan]])
+    =/  sp=(unit @t)  ?:(=('' new-sphere.plan) ~ (sphere-of:orr s+new-sphere.plan))
+    =/  bobs=(list json)  ~[(obs-row:orr sid 'status' s+'open' now2 ~ 90 ['dump' id] 'dump')]
+    =?  bobs  ?=(^ sp)  (snoc bobs (obs-row:orr sid 'sphere' (pairs:enjs:format ~[['ref' s+u.sp]]) now2 ~ 90 ['dump' id] 'dump'))
+    =?  bobs  !=('' new-starts.plan)  (snoc bobs (obs-row:orr sid 'starts' s+new-starts.plan now2 ~ 85 ['dump' id] 'dump'))
+    =.  bobs
+      %+  roll  new-parts.plan
+      |=  [p=@t acc=_bobs]
+      (snoc acc (obs-row:orr sid 'participants' (pairs:enjs:format ~[['ref' s+p]]) now2 ~ 85 ['dump' id] 'dump'))
+    ;<  cnt=[n-obs=@ud n-acts=@ud]  bind:m
+      (dump-commit 0 sid id kind title summary.plan `[bjson bobs] obs.plan acts.plan now2)
+    =/  upd=json
+      =.  doc  (set-key:orr doc 'status' s+'filed')
+      =.  doc  (set-key:orr doc 'target' s+sid)
+      =.  doc  (set-key:orr doc 'created_situation' b+&)
+      =.  doc  (set-key:orr doc 'summary' s+summary.plan)
+      =.  doc  (set-key:orr doc 'updated' s+(en-iso:orr now2))
+      =.  doc  (set-key:orr doc 'filed_obs' (numb:enjs:format n-obs.cnt))
+      (set-key:orr doc 'filed_acts' (numb:enjs:format n-acts.cnt))
+    (over:io (rf 0 /dumps id) [[/ %json] upd])
+  ::  case 3: ambiguous or low confidence -> ask the owner in the UI
+  =/  sug=json
+    %-  pairs:enjs:format
+    :~  ['name' s+?:(=('' new-name.plan) ?:(=('' title) 'New situation' title) new-name.plan)]
+        ['sphere' s+?:(=('' new-sphere.plan) 'sphere/home' new-sphere.plan)]
+        ['starts' s+new-starts.plan]
+    ==
+  =/  q=@t  ?:(=('' question.plan) 'Where should Orrery file this text?' question.plan)
+  =/  upd=json
+    =.  doc  (set-key:orr doc 'status' s+'needs_target')
+    =.  doc  (set-key:orr doc 'summary' s+summary.plan)
+    =.  doc  (set-key:orr doc 'question' s+q)
+    =.  doc  (set-key:orr doc 'candidates' a+candidates.plan)
+    =.  doc  (set-key:orr doc 'suggested_new' sug)
+    =.  doc  (set-key:orr doc 'pending_obs' a+obs.plan)
+    =.  doc  (set-key:orr doc 'pending_acts' a+acts.plan)
+    (set-key:orr doc 'updated' s+(en-iso:orr now2))
+  ;<  ~  bind:m  (over:io (rf 0 /dumps id) [[/ %json] upd])
+  (notify-owner (cat 3 'orrery-dump-' id) 'Orrery needs a target' (cut-utf8:orr q 140))
 --
