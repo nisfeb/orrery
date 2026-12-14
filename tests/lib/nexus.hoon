@@ -45,6 +45,7 @@
     ['GET' `path`~[%api %state] %get-state %any]
     ['GET' `path`~[%api %body 'x0' 'x1'] %get-body %any]
     ['DELETE' `path`~[%api %body 'x0' 'x1'] %delete-body %own]
+    ['GET' `path`~[%api %query] %get-query %any]
     ['GET' `path`~[%api %resolve] %get-resolve %any]
     ['POST' `path`~[%api %observe] %post-observe %any]
     ['POST' `path`~[%api %retract] %post-retract %any]

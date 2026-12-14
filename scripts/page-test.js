@@ -666,4 +666,12 @@ ok('KIND_COLORS includes sphere and settings wake timers respect editing()',
   && !src.includes('setTimeout(function () { refresh(true); }, 15000)')
   && src.includes("post('/preferences', { style: style.trim(), preferences: lines }, 'PUT')")
   && src.includes('isFilterControl(el)'));
+const srHtml = render.searchCard({
+  query: 'acme', total_bodies: 1, total_actions: 1,
+  bodies: [{ id: 'person/alice', kind: 'person', name: 'Alice', match_in: ['employer'] }],
+  actions: [{ id: 'a1', kind: 'task', title: 'Call Acme', status: 'proposed' }],
+}, 'acme');
+ok('searchCard renders body and action matches and explorer includes search box',
+  srHtml.includes('#body/person/alice') && srHtml.includes('(employer)')
+  && srHtml.includes('Call Acme') && xHtml.includes('id="explore-search"'));
 console.log('ALL OK (' + n + ' checks)');

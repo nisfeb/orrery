@@ -1376,8 +1376,32 @@
       sel('kind', 'of a', kinds, f.kind) + sel('status', 'status', STATUSES, f.status) + sel('since', 'recorded since', [['1', 'a day ago'], ['7', 'a week ago'], ['30', 'a month ago']], f.since) +
       '<button data-facts-show="1">show</button></p><div id="facts-rows">' + factsRows(ans, state) + '</div></div>';
   }
+  function searchResults(ans) {
+    if (!ans) return '';
+    if (ans.error) return '<p class="bad">' + esc(ans.error) + '</p>';
+    var bs = ans.bodies || [], as = ans.actions || [];
+    if (!bs.length && !as.length) return '<p class="muted">Nothing matched "' + esc(ans.query || '') + '".</p>';
+    var out = '';
+    if (bs.length) {
+      out += '<p class="muted">' + bs.length + ' of ' + (ans.total_bodies || bs.length) + ' bodies</p><ul>' + bs.map(function (b) {
+        var where = (b.match_in || []).length ? ' <span class="muted">(' + esc(b.match_in.join(', ')) + ')</span>' : '';
+        return '<li><a href="#body/' + esc(b.id) + '">' + esc(b.name || b.id) + '</a> <span class="muted">' + esc(b.kind || '') + '</span>' + where + '</li>';
+      }).join('') + '</ul>';
+    }
+    if (as.length) {
+      out += '<p class="muted">' + as.length + ' of ' + (ans.total_actions || as.length) + ' actions</p><ul>' + as.map(function (a) {
+        return '<li>' + badge(a.status || '') + ' <strong>' + esc(a.title || '') + '</strong> <span class="muted">' + esc(a.kind || '') + '</span></li>';
+      }).join('') + '</ul>';
+    }
+    return out;
+  }
+  function searchCard(ans, q) {
+    return '<div id="explore-search"><p><input data-search="q" value="' + esc(q || '') + '" placeholder="search bodies, facts, actions\u2026" aria-label="search orrery"> ' +
+      '<button data-search-go="1">search</button></p><div id="search-results">' + searchResults(ans) + '</div></div>';
+  }
   function explore(state, acts, rec, verdicts, now, facts) {
     return '<h1>Explore</h1>' +
+      '<div class="card"><h2>Search</h2>' + searchCard(null, '') + '</div>' +
       '<div class="card"><h2>Needs a look</h2><div id="look">' + needsLook(state, acts, rec, verdicts, now) + '</div></div>' +
       '<div class="card"><h2>What the ship knows</h2>' + exploreTable(state, exploreFilter, now) + '</div>' +
       '<div class="card"><h2>Facts, where they came from</h2>' + factsCard(state, facts, factsFilter) + '</div>' +
@@ -1386,7 +1410,7 @@
 
   var render = {
     phase: phase,
-    explore: explore, needsLook: needsLook, exploreTable: exploreTable, exploreRows: exploreRows, partsCard: partsCard, exploreFilter: exploreFilter,
+    explore: explore, searchCard: searchCard, searchResults: searchResults, needsLook: needsLook, exploreTable: exploreTable, exploreRows: exploreRows, partsCard: partsCard, exploreFilter: exploreFilter,
     factsCard: factsCard, factsRows: factsRows, factsQuery: factsQuery,
     bodies: bodies, body: body, inbox: inbox, settings: settings, keys: keys, spheres: spheres, locationCard: locationCard, pairingCard: pairingCard, browsingCard: browsingCard, transferCard: transferCard, importPreview: importPreview, byWho: byWho, sharing: sharing, bodySharingCard: bodySharingCard, forWhom: forWhom, assignBox: assignBox,
     personPicker: personPicker, matchScore: matchScore, pickMatches: pickMatches, pickList: pickList, payloadLine: payloadLine, namedText: namedText, esc: esc, fmtValue: fmtValue,
@@ -2770,7 +2794,7 @@
   function isFilterControl(el) {
     if (!el) return false;
     if (el.id === 'graph-find' || el.id === 'graph-past') return true;
-    return !!(el.dataset && (el.dataset.explore !== undefined || el.dataset.facts !== undefined || el.dataset.kind !== undefined));
+    return !!(el.dataset && (el.dataset.explore !== undefined || el.dataset.facts !== undefined || el.dataset.kind !== undefined || el.dataset.search !== undefined));
   }
   view.addEventListener('input', function (e) {
     var el = e.target;
@@ -2792,6 +2816,32 @@
       var el = e.target;
       if (el && el.dataset && el.dataset.facts !== undefined) factsFilter[el.dataset.facts] = el.value;
     });
+  });
+  function runSearch() {
+    var inp = view.querySelector('[data-search="q"]'), slot = document.getElementById('search-results');
+    if (!inp || !slot) return;
+    var q = inp.value.trim();
+    if (!q) { slot.innerHTML = ''; return; }
+    slot.innerHTML = '<p class="muted">Searching\u2026</p>';
+    api('/query?q=' + encodeURIComponent(q)).then(function (a) {
+      var el = document.getElementById('search-results');
+      if (el) el.innerHTML = searchResults(a);
+    }).catch(function (e) {
+      var el = document.getElementById('search-results');
+      if (el) el.innerHTML = searchResults({ error: String(e.message || e) });
+    });
+  }
+  view.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.target && e.target.dataset && e.target.dataset.search === 'q') {
+      e.preventDefault();
+      runSearch();
+    }
+  });
+  view.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-search-go]');
+    if (!b) return;
+    e.preventDefault();
+    runSearch();
   });
   view.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('[data-facts-show],[data-facts-page],[data-facts-source]');

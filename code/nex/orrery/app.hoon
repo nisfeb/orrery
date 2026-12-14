@@ -1648,6 +1648,7 @@
     %get-state              (serve-state eyre-id args act)
     %get-body               (serve-body eyre-id s2 s3 args act)
     %delete-body            (serve-delete-body eyre-id s2 s3)
+    %get-query              (serve-query eyre-id args act)
     %get-resolve            (serve-resolve eyre-id args act)
     %post-observe           (serve-observe eyre-id jon act)
     %post-retract           (serve-retract eyre-id jon act)
@@ -2735,6 +2736,24 @@
 ::    not see a sensitive attribute must not be able to confirm one by
 ::    asking for it: the hidden set is the actor's.
 ::
+::  +serve-query: GET /api/query?q=...&kind=&sphere=&since=&limit=:
+::  full-text search over bodies and actions in this actor's scope
+::
+++  serve-query
+  |=  [eyre-id=@ta args=quay:eyre act=actor]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  =/  q=(map @t @t)  (~(gas by *(map @t @t)) args)
+  =/  since-s=@t  (~(gut by q) 'since' '')
+  ?:  &(!=('' since-s) ?=(~ (de-iso:orr since-s)))
+    (send-err eyre-id 400 'since: expected an ISO 8601 UTC time')
+  ;<  now=@da  bind:m  get-time:io
+  ;<  schema=json  bind:m  (read-json (rf 1 / %'schema.json'))
+  ;<  policy=json  bind:m  (read-json (rf 1 / %'policy.json'))
+  ;<  all0=(list loaded:orr)  bind:m  (load-bodies 1)
+  ;<  acts0=(list [id=@ta a=action:orr])  bind:m  (load-actions 1)
+  =/  seen  (view-of act all0 acts0 (hidden-for act policy))
+  (send-json eyre-id 200 (search-query:orr all.seen acts.seen (multi-of:orr schema) now q))
 ++  serve-resolve
   |=  [eyre-id=@ta args=quay:eyre act=actor]
   =/  m  (fiber:fiber:nexus ,~)

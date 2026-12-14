@@ -949,6 +949,155 @@
 ::  500 at most) from offset, with counts over all the filters keep:
 ::  by source kind and status, and by writer
 ::
+::  +search-query: full-text token search across scoped bodies (name,
+::  aliases, id, live folded values) and actions (title, kind, note,
+::  about, payload). All whitespace tokens in q must match; kind,
+::  sphere, since and limit narrow the result.
+::
+++  search-query
+  |=  [all=(list loaded) acts=(list [id=@ta a=action]) multi=(set @t) now=@da q=(map @t @t)]
+  ^-  json
+  =/  want  |=(k=@t (~(gut by q) k ''))
+  =/  raw-q=@t  (trim-cord (want 'q'))
+  =/  toks=(list tape)
+    (skip (split-ws (cass (trip raw-q))) |=(t=tape =(0 (lent t))))
+  =/  has-all
+    |=  hay=tape
+    ^-  ?
+    (levy toks |=(tk=tape ?=(^ (find tk hay))))
+  =/  w-kind=@t  (want 'kind')
+  =/  w-sphere=(unit @t)
+    =/  sp=@t  (trim-cord (want 'sphere'))
+    ?:(=('' sp) ~ (sphere-of s+sp))
+  =/  since=(unit @da)  (de-iso (want 'since'))
+  =/  limit=@ud  (min 200 (max 1 (fall (rush (want 'limit') dem) 50)))
+  =/  val-text
+    |=  v=json
+    ^-  tape
+    ?+  v  (cass (trip (en:json:html v)))
+      ~       ""
+      [%s *]  (cass (trip p.v))
+      [%o *]
+        =/  r=@t  (gs v 'ref')
+        ?:(!=('' r) (cass (trip r)) (cass (trip (en:json:html v))))
+    ==
+  =/  in-sphere
+    |=  [l=loaded winners=(map @t (list row))]
+    ^-  ?
+    ?~  w-sphere  &
+    ?:  =(u.w-sphere id.l)  &
+    =/  srows=(list row)  (~(gut by winners) 'sphere' ~)
+    ?~  srows  =(u.w-sphere 'sphere/home')
+    (lien `(list row)`srows |=(r=row =(u.w-sphere (ref-or-text value.obs.r))))
+  =/  body-hits=(list [score=@ud latest=@da l=loaded winners=(map @t (list row)) where=(list @t)])
+    %+  murn  all
+    |=  l=loaded
+    ^-  (unit [score=@ud latest=@da l=loaded winners=(map @t (list row)) where=(list @t)])
+    ?:  &(!=('' w-kind) !=(w-kind kind.body.l))  ~
+    =/  winners=(map @t (list row))  (fold rows.l multi now)
+    ?.  (in-sphere l winners)  ~
+    =/  live=(list row)  (zing ~(val by winners))
+    =/  latest=@da
+      (roll live |=([r=row best=@da] (max seen.obs.r best)))
+    =?  latest  =(*@da latest)  created.body.l
+    ?:  &(?=(^ since) (lth latest u.since))  ~
+    =/  al-tape=tape
+      (roll ~(tap in aliases.body.l) |=([a=@t acc=tape] (weld acc [' ' (cass (trip a))])))
+    =/  attr-pairs=(list [@t tape])
+      %+  turn  ~(tap by winners)
+      |=  [k=@t rs=(list row)]
+      :-  k
+      (roll rs |=([r=row acc=tape] (weld acc [' ' (val-text value.obs.r)])))
+    =/  hay=tape
+      ;:  weld
+        (cass (trip name.body.l))  " "
+        (cass (trip id.l))  " "
+        al-tape
+        (roll attr-pairs |=([[k=@t t=tape] acc=tape] (weld acc (weld " " (weld (cass (trip k)) (weld " " t))))))
+      ==
+    ?.  (has-all hay)  ~
+    =/  where=(list @t)
+      ?:  =(~ toks)  ~
+      =/  w=(list @t)  ~
+      =?  w  (lien toks |=(tk=tape ?=(^ (find tk (cass (trip name.body.l))))))  ['name' w]
+      =?  w  (lien toks |=(tk=tape ?=(^ (find tk al-tape))))  ['alias' w]
+      =?  w  (lien toks |=(tk=tape ?=(^ (find tk (cass (trip id.l))))))  ['id' w]
+      %+  roll  attr-pairs
+      |=  [[k=@t t=tape] acc=_w]
+      ?.  (lien toks |=(tk=tape |(?=(^ (find tk t)) ?=(^ (find tk (cass (trip k)))))))  acc
+      [k acc]
+    =/  name-hit=?  (lien where |=(k=@t |(=('name' k) =('alias' k))))
+    `[?:(name-hit 1 0) latest l winners (flop where)]
+  =/  body-sorted
+    %+  sort  body-hits
+    |=  [a=[score=@ud latest=@da *] b=[score=@ud latest=@da *]]
+    ?.  =(score.a score.b)  (gth score.a score.b)
+    (gth latest.a latest.b)
+  =/  sphere-ids=(set bid)
+    ?~  w-sphere  ~
+    %-  sy
+    %+  murn  all
+    |=  l=loaded
+    =/  w=(map @t (list row))  (fold rows.l multi now)
+    ?.((in-sphere l w) ~ `id.l)
+  =/  act-hits=(list [at=@da id=@ta a=action])
+    %+  murn  acts
+    |=  [id=@ta a=action]
+    ^-  (unit [at=@da id=@ta a=action])
+    =/  chg=@da  (last-change a)
+    ?:  &(?=(^ since) (lth chg u.since))  ~
+    ?:  &(!=('' w-kind) !=(w-kind kind.a) !(lien ~(tap in about.a) |=(b=bid =(`w-kind (bind (parse-bid b) head)))))  ~
+    ?:  &(?=(^ w-sphere) !(lien ~(tap in about.a) |=(b=bid (~(has in sphere-ids) b))))  ~
+    =/  about-t=tape
+      (roll ~(tap in about.a) |=([b=bid acc=tape] (weld acc [' ' (cass (trip b))])))
+    =/  hay=tape
+      ;:  weld
+        (cass (trip title.a))  " "
+        (cass (trip kind.a))  " "
+        (cass (trip note.a))  " "
+        (cass (trip by.a))  " "
+        about-t  " "
+        (cass (trip (en:json:html payload.a)))
+      ==
+    ?.  (has-all hay)  ~
+    `[chg id a]
+  =/  act-sorted
+    (sort act-hits |=([x=[at=@da *] y=[at=@da *]] (gth at.x at.y)))
+  =/  num  |=(n=@ud (numb:enjs:format n))
+  %-  pairs:enjs:format
+  :~  ['query' s+raw-q]
+      ['total_bodies' (num (lent body-sorted))]
+      ['total_actions' (num (lent act-sorted))]
+      :-  'bodies'
+      :-  %a
+      %+  turn  (scag limit body-sorted)
+      |=  [* * l=loaded winners=(map @t (list row)) where=(list @t)]
+      ^-  json
+      =/  attrs=json
+        :-  %o
+        %+  roll  ~(tap by winners)
+        |=  [[k=@t rs=(list row)] acc=(map @t json)]
+        ?:  (~(has in multi) k)
+          (~(put by acc) k a+(turn rs |=(r=row value.obs.r)))
+        ?~(rs acc (~(put by acc) k value.obs.i.rs))
+      %-  pairs:enjs:format
+      :~  ['id' s+id.l]
+          ['kind' s+kind.body.l]
+          ['name' s+name.body.l]
+          ['aliases' a+(turn (sort ~(tap in aliases.body.l) aor) |=(t=@t `json`s+t))]
+          ['match_in' a+(turn where |=(t=@t `json`s+t))]
+          ['attrs' attrs]
+      ==
+      :-  'actions'
+      :-  %a
+      %+  turn  (scag limit act-sorted)
+      |=  [* id=@ta a=action]
+      (en-action id a)
+  ==
+::  +rows-query: every observation across all bodies that matches the
+::  filters, newest recorded first, paged, with totals by source and
+::  status and by writer.
+::
 ++  rows-query
   |=  [all=(list loaded) multi=(set @t) now=@da q=(map @t @t)]
   ^-  json
@@ -12918,6 +13067,7 @@
   ?:  &(=('GET' meth) ?=([%api %state ~] suffix))               `[%get-state %any]
   ?:  &(=('GET' meth) ?=([%api %body @ @ ~] suffix))            `[%get-body %any]
   ?:  &(=('DELETE' meth) ?=([%api %body @ @ ~] suffix))         `[%delete-body %own]
+  ?:  &(=('GET' meth) ?=([%api %query ~] suffix))               `[%get-query %any]
   ?:  &(=('GET' meth) ?=([%api %resolve ~] suffix))             `[%get-resolve %any]
   ?:  &(=('POST' meth) ?=([%api %observe ~] suffix))            `[%post-observe %any]
   ?:  &(=('POST' meth) ?=([%api %retract ~] suffix))            `[%post-retract %any]

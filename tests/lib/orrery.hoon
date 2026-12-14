@@ -2018,4 +2018,55 @@
     (expect !>(?=(%| -.v-dup)))
     (expect !>(?=(%| -.v-knot)))
   ==
+++  test-search-query
+  =/  at=@da  t0
+  =/  ob
+    |=  [id=@t attr=@t v=json seen=@da]
+    ^-  row:orr
+    [(rap 3 id '-' attr '-' (scot %da seen) ~) [id attr v seen ~ 90 ['user' ''] 'owner' seen | '']]
+  =/  alice=loaded:orr
+    :+  'person/alice'  [%person 'Alice Smith' (sy ~['Ali']) at ~]
+    :~  (ob 'person/alice' 'employer' s+'Acme Robotics' (add at ~h1))
+        (ob 'person/alice' 'health' s+'migraine' (add at ~h2))
+        (ob 'person/alice' 'sphere' (pairs:enjs:format ~[['ref' s+'sphere/work']]) (add at ~h1))
+    ==
+  =/  bob=loaded:orr
+    :+  'person/bob'  [%person 'Bob Jones' ~ at ~]
+    ~[(ob 'person/bob' 'note' s+'loves sailing' (add at ~m10))]
+  =/  trip=loaded:orr
+    :+  'situation/barcelona'  [%situation 'Barcelona Trip' ~ at ~]
+    :~  (ob 'situation/barcelona' 'status' s+'open' (add at ~h2))
+        (ob 'situation/barcelona' 'needs' s+'book robotics museum tickets' (add at ~h3))
+    ==
+  =/  act1=[id=@ta a=action:orr]
+    ['a1' [%task 'Call Acme about invoice' (pairs:enjs:format ~[['to' s+'person/alice']]) (sy ~['person/alice']) ~ 'owner' (add at ~h2) %proposed '' ~]]
+  =/  act2=[id=@ta a=action:orr]
+    ['a2' [%note 'Sailing gear check' [%o ~] (sy ~['person/bob']) ~ 'owner' (add at ~m5) %proposed '' ~]]
+  =/  all=(list loaded:orr)  ~[alice bob trip]
+  =/  acts=(list [id=@ta a=action:orr])  ~[act1 act2]
+  ::  multi-token query matches across name/attr and action title
+  =/  r1=json  (search-query:orr all acts ~ (add at ~h4) (malt `(list [@t @t])`~[['q' 'acme robotics']]))
+  =/  r1-bs=(list @t)  (turn (ga:orr r1 'bodies') |=(j=json (gs:orr j 'id')))
+  ::  alias match ranks alice
+  =/  r2=json  (search-query:orr all acts ~ (add at ~h4) (malt `(list [@t @t])`~[['q' 'ali']]))
+  =/  r2-bs=(list @t)  (turn (ga:orr r2 'bodies') |=(j=json (gs:orr j 'id')))
+  ::  sphere filter narrows to sphere/work
+  =/  r3=json  (search-query:orr all acts ~ (add at ~h4) (malt `(list [@t @t])`~[['sphere' 'work']]))
+  =/  r3-bs=(list @t)  (turn (ga:orr r3 'bodies') |=(j=json (gs:orr j 'id')))
+  =/  r3-as=(list @t)  (turn (ga:orr r3 'actions') |=(j=json (gs:orr j 'id')))
+  ::  since filter excludes older bob/act2
+  =/  r4=json  (search-query:orr all acts ~ (add at ~h4) (malt `(list [@t @t])`~[['since' (en-iso:orr (add at ~h1))]]))
+  =/  r4-as=(list @t)  (turn (ga:orr r4 'actions') |=(j=json (gs:orr j 'id')))
+  ::  scoped view-of hides sensitive health attribute from search
+  =/  sc=actor:orr  [| 'k' `[(sy ~[%person]) (sy ~[%task]) | |]]
+  =/  seen  (view-of:orr sc all acts (sy ~['health']))
+  =/  r5=json  (search-query:orr all.seen acts.seen ~ (add at ~h4) (malt `(list [@t @t])`~[['q' 'migraine']]))
+  ;:  weld
+    (expect-eq !>(`(list @t)`~['person/alice']) !>(r1-bs))
+    (expect-eq !>(`(list @t)`~['person/alice']) !>(r2-bs))
+    (expect-eq !>(`(list @t)`~['person/alice']) !>(r3-bs))
+    (expect-eq !>(`(list @t)`~['a1']) !>(r3-as))
+    (expect-eq !>(`(list @t)`~['a1']) !>(r4-as))
+    (expect-eq !>(0) !>((lent (ga:orr r5 'bodies'))))
+  ==
 --
