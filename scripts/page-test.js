@@ -649,4 +649,21 @@ const trEmpty = render.importPreview({
 }, 'fresh.jam');
 ok('import preview omits overwrite warning when target ship is empty',
   !trEmpty.includes('existing bodies') && trEmpty.includes('Active shares will be cleared on import.'));
+// hardening regressions
+const crlfEv = render.sseEvent('event: new /rev\r\ndata: 123\r\ndata: 456\r\n');
+ok('sseEvent handles CRLF and multi-line data', crlfEv.name === 'new /rev' && crlfEv.data === '123\n456');
+const locAlwaysAndAsk = render.locationCard({
+  out: [{ ship: '~sampel', always: true, exact: true }],
+  asks: [{ ship: '~bus', asked: '2026-10-08T20:00:00Z' }],
+  peers: [{ ship: '~sampel', name: 'Sampel' }],
+});
+ok('locationCard renders always grants and incoming asks with accept/decline',
+  locAlwaysAndAsk.includes('until stopped')
+  && locAlwaysAndAsk.includes('data-loc-accept="~bus"')
+  && locAlwaysAndAsk.includes('data-loc-decline="~bus"'));
+ok('KIND_COLORS includes sphere and settings wake timers respect editing()',
+  src.includes("sphere: '#0f766e'")
+  && !src.includes('setTimeout(function () { refresh(true); }, 15000)')
+  && src.includes("post('/preferences', { style: style.trim(), preferences: lines }, 'PUT')")
+  && src.includes('isFilterControl(el)'));
 console.log('ALL OK (' + n + ' checks)');

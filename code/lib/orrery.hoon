@@ -319,7 +319,7 @@
   ::  zones add the offset, west zones subtract it); the EU/UK rule
   ::  switches at 01:00 UTC, the same instant whatever the offset
   =/  shift=@dr  (mul std.z ~m1)
-  =/  t=@da  ?:(?=(%uk rule.z) when ?:(west.z (sub when shift) (add when shift)))
+  =/  t=@da  ?:(?=(%uk rule.z) when ?:(west.z (sub when (min when shift)) (add when shift)))
   =/  [[* y=@ud] *]  (yore t)
   ?:  ?=(%us rule.z)
     =/  start=@da  (year [[& y] 3 (add 7 (first-sunday y 3)) 2 0 0 ~])
@@ -330,14 +330,15 @@
     =/  end=@da  (year [[& y] 10 (last-sunday y 10 31) 1 0 0 ~])
     &((gte t start) (lth t end))
   ::  southern hemisphere: summer wraps the new year, so DST holds before
-  ::  the autumn end (first Sunday of April) or after the spring start
+  ::  the autumn end (first Sunday of April, 03:00 daylight = 02:00 std)
+  ::  or after the spring start (02:00 std)
   ?:  ?=(%au rule.z)
     =/  spring=@da  (year [[& y] 10 (first-sunday y 10) 2 0 0 ~])
-    =/  autumn=@da  (year [[& y] 4 (first-sunday y 4) 3 0 0 ~])
+    =/  autumn=@da  (year [[& y] 4 (first-sunday y 4) 2 0 0 ~])
     |((gte t spring) (lth t autumn))
-  ::  %nz: last Sunday of September to the first Sunday of April
+  ::  %nz: last Sunday of September to the first Sunday of April (02:00 std)
   =/  spring=@da  (year [[& y] 9 (last-sunday y 9 30) 2 0 0 ~])
-  =/  autumn=@da  (year [[& y] 4 (first-sunday y 4) 3 0 0 ~])
+  =/  autumn=@da  (year [[& y] 4 (first-sunday y 4) 2 0 0 ~])
   |((gte t spring) (lth t autumn))
 ::  +local-iso: an ISO UTC time as a named zone's clock reads it, with
 ::  its offset: 2026-09-17T16:00:00Z in America/New_York is
@@ -869,7 +870,13 @@
   =/  r=row  i.live
   =/  k=[@t json]  [attr.obs.r ?:((~(has in multi) attr.obs.r) value.obs.r ~)]
   =/  n=@ud  (fall (~(get by count) k) 0)
-  =?  out  =(1 n)  (~(put in out) id.r)
+  ::  +fold-next picks the soonest future next, not the newest at, so
+  ::  keep all future next rows rather than culling them as superseded
+  =/  keep-next=?
+    ?.  =('next' attr.obs.r)  |
+    =/  t=(unit @da)  ?.(?=([%s *] value.obs.r) ~ (de-iso-any p.value.obs.r))
+    &(?=(^ t) (gth u.t when))
+  =?  out  |(=(1 n) keep-next)  (~(put in out) id.r)
   $(live t.live, count (~(put by count) k +(n)))
 ::  +current-rows: the rows that can still matter at when or later, until
 ::  the next write to the body (version 119): none retracted, none
@@ -1199,7 +1206,7 @@
   |=  [r=row into=bid now=@da]
   ^-  row
   =/  o=obs  obs.r
-  =/  v=json  (pairs:enjs:format ~[['ref' s+into]])
+  =/  v=json  (set-key value.obs.r 'ref' s+into)
   =/  next=obs  o(value v, seen now, retracted |, note '')
   [(obs-id next) next]
 ::  +absorb: into with from's aliases unioned in and from's name added
@@ -1931,12 +1938,13 @@
   %-  ~(gas by *(map @t json))
   %+  murn
     %+  sort  (fall (~(get by (fold rows.l (sy ~['twin']) now)) 'twin') ~)
-    |=([a=row b=row] (lth at.obs.a at.obs.b))
+    |=([a=row b=row] (later b a))
   |=  r=row
   ^-  (unit [@t json])
   =/  s=@t  (gs value.obs.r 'ship')
-  ?~  (slaw %p s)  ~
-  `[s s+(gs value.obs.r 'id')]
+  =/  i=@t  (gs value.obs.r 'id')
+  ?:  |(?=(~ (slaw %p s)) ?=(~ (parse-bid i)))  ~
+  `[s s+i]
 ++  en-feed-row
   |=  [seq=@ud l=loaded r=row as=json]
   ^-  json
@@ -1960,8 +1968,26 @@
 ++  land-subject
   |=  [subject=bid as=json src=@p our=@p twins=(map [@p bid] bid) ships=(map @p bid)]
   ^-  bid
+  =/  tw=(unit bid)  (~(get by twins) [src subject])
+  ?^  tw  u.tw
   =/  said=@t  (gs as (scot %p our))
   ?^  (parse-bid said)  said
+  (translate-ref subject src our twins ships)
+::  +land-subject-safe: +land-subject with the D1 trust anchor: an
+::  existing local twin wins first, and the sender's as[our] is only
+::  trusted for a body we do not hold yet or one we vouched for to src
+::
+++  land-subject-safe
+  |=  $:  subject=bid  as=json  src=@p  our=@p
+          twins=(map [@p bid] bid)  ships=(map @p bid)
+          held=(set bid)  vouched=(set bid)
+      ==
+  ^-  bid
+  =/  tw=(unit bid)  (~(get by twins) [src subject])
+  ?^  tw  u.tw
+  =/  said=@t  (gs as (scot %p our))
+  ?:  &(?=(^ (parse-bid said)) |(!(~(has in held) said) (~(has in vouched) said)))
+    said
   (translate-ref subject src our twins ships)
 ::  +feed-takes: whether an entry lands: about a body this ship does not
 ::  hold yet, it does (the body is new to the sphere); about one it
@@ -2034,7 +2060,9 @@
   =/  ships  (ship-index all)
   =/  idx  (index-events all)
   =/  held=(set bid)  (silt (turn all |=(l=loaded id.l)))
-  =/  taken=(set bid)  (silt ~(val by twins))
+  =/  taken=(set bid)
+    %-  silt
+    (murn ~(tap by twins) |=([[s=@p *] h=bid] ?:(=(s src) `h ~)))
   =|  out=(list [there=bid here=bid why=@t sure=?])
   |-
   ?~  ros  (flop out)
@@ -2047,9 +2075,15 @@
   ?:  (~(has by twins) [src id.r])  $(ros t.ros)
   ::  the sender's word for which body it is here is sure only for a body
   ::  this ship gave it: sure, it would let a peer pair itself with any
-  ::  body here (security audit, D1)
+  ::  body here (security audit, D1). When as[our] is stale or unusable,
+  ::  fall through to ship, event and name matching
   =/  said=(unit bid)  (~(get by as.r) our)
-  ?^  said  $(ros t.ros, out (take u.said 'twin' (~(has in vouched) u.said)))
+  =/  said-ok=?
+    ?~  said  |
+    ?&  (~(has in held) u.said)
+        |((~(has in vouched) u.said) !(~(has in used) u.said))
+    ==
+  ?:  said-ok  $(ros t.ros, out (take (need said) 'twin' (~(has in vouched) (need said))))
   ?:  =(ship.r `our)  $(ros t.ros, out (take 'person/me' 'ship' &))
   =/  by-ship=(unit bid)  ?~(ship.r ~ (~(get by ships) u.ship.r))
   ?^  by-ship  $(ros t.ros, out (take u.by-ship 'ship' &))
@@ -2060,12 +2094,15 @@
     ?^  h  `id.u.h
     $(uids.r t.uids.r)
   ?^  by-event  $(ros t.ros, out (take u.by-event 'event' &))
-  =/  names=(set @t)  (silt (turn [name.r aliases.r] lower))
+  =/  names=(set @t)
+    (silt (skip (turn [name.r aliases.r] lower) |=(t=@t =('' t))))
+  ?:  =(~ names)  $(ros t.ros)
   =/  hits=(list loaded)
     %+  skim  all
     |=  l=loaded
     ?&  =(kind.r kind.body.l)
         !(~(has in used) id.l)
+        !=('' name.body.l)
         (~(has in names) (lower name.body.l))
     ==
   ?.  ?=([* ~] hits)  $(ros t.ros)
@@ -2241,12 +2278,15 @@
   =/  loc=(list row)  (fall (~(get by w) 'location') ~)
   =/  where=@t
     ?~  loc  ''
+    ?~  value.obs.i.loc  ''
     =/  ref=@t  (gs value.obs.i.loc 'ref')
     ?:  =('' ref)  (ref-or-text value.obs.i.loc)
     =/  name=@t  (fall (bind (loaded-of all ref) |=(p=loaded name.body.p)) ref)
     =/  addr=@t  (attr-text all multi now ref 'address')
     ?:(=('' addr) name (rap 3 name ', ' addr ~))
-  =/  needs=(list @t)  (turn (fall (~(get by (fold rows.l (~(put in multi) 'needs') now)) 'needs') ~) |=(r=row (ref-or-text value.obs.r)))
+  =/  needs=(list @t)
+    %+  murn  (fall (~(get by w) 'needs') ~)
+    |=(r=row ?~(value.obs.r ~ `(ref-or-text value.obs.r)))
   %+  rap  3
   :~  name.body.l
       ?:(=('' when-text) '' (cat 3 ', ' when-text))
@@ -2261,9 +2301,17 @@
 ++  thin-of
   |=  [l=loaded all=(list loaded) multi=(set @t) now=@da]
   ^-  json
+  =/  m=(set @t)  (~(gas in multi) `(list @t)`~['participants' 'shared-with'])
+  =/  w=(map @t (list row))  (fold rows.l m now)
+  =/  live=(list row)
+    %-  zing
+    %+  murn  ~(tap by w)
+    |=  [a=@t rs=(list row)]
+    ?:  |(=('twin' a) =('sphere' a))  ~
+    `rs
   =/  refs=(set @t)
     %-  silt
-    %+  murn  rows.l
+    %+  murn  live
     |=  r=row
     =/  ref=@t  (gs value.obs.r 'ref')
     ?:  |(=('' ref) =('person/me' ref) retracted.obs.r)  ~
@@ -2673,7 +2721,11 @@
     ^-  (unit [@t json])
     ?.  (~(has in kinds.s) `@tas`k)  ~
     ?.  ?=([%o *] v)  `[k v]
-    `[k [%o (~(put by p.v) 'attrs' (drop-names (gj v 'attrs') hide))]]
+    =/  kv=(map @t json)  (~(put by p.v) 'attrs' (drop-names (gj v 'attrs') hide))
+    =/  ns=json  (gj v 'notes')
+    =?  kv  ?=([%o *] ns)
+      (~(put by kv) 'notes' [%o (~(gas by *(map @t json)) (skip ~(tap by p.ns) |=([nk=@t *] (~(has in hide) nk))))])
+    `[k [%o kv]]
   =/  out=(map @t json)  (~(put by p.schema) 'kinds' kept)
   =?  out  (~(has by out) 'multi')
     (~(put by out) 'multi' (drop-names (gj schema 'multi') hide))
@@ -2683,6 +2735,10 @@
     :-  %a
     %+  skim  ?:(?=([%a *] acts) p.acts ~)
     |=(j=json ?:(?=([%s *] j) (~(has in actions.s) `@tas`p.j) |))
+  =/  ps=json  (gj schema 'payloads')
+  =?  out  ?=([%o *] ps)
+    %+  ~(put by out)  'payloads'
+    [%o (~(gas by *(map @t json)) (skim ~(tap by p.ps) |=([pk=@t *] (~(has in actions.s) `@tas`pk))))]
   [%o out]
 ::  +drop-names: a JSON list of names without the hidden ones
 ::
@@ -2932,7 +2988,11 @@
     |=  [id=bid winners=(map @t (list row))]
     ^-  json
     =/  l=(unit loaded)  (loaded-of all id)
-    =/  waiting=@t  (winner-text winners 'waiting-on')
+    =/  wo=(list row)  (fall (~(get by winners) 'waiting-on') ~)
+    =/  waiting=@t
+      ?~  wo  ''
+      ?~  value.obs.i.wo  ''
+      (ref-or-text value.obs.i.wo)
     %-  pairs:enjs:format
     :~  ['id' s+id]
         ['name' s+?~(l '' name.body.u.l)]
@@ -3166,7 +3226,11 @@
   =/  v=json  (gj jon 'value')
   =/  value=@t
     ?:  &(?=([%o *] v) (only-ref v))  (ref-or-text v)
-    ?:(?=([%s *] v) (trim-cord p.v) '')
+    ?.  ?=([%s *] v)  ''
+    =/  tv=@t  (trim-cord p.v)
+    ?.  (~(has in time-attrs) attr)  tv
+    =/  d=(unit @da)  (de-iso-any tv)
+    ?~(d tv (en-iso u.d))
   ?:  |(=('' value) (gth (met 3 value) 300))  [%| 'value: a string or a ref, 1 to 300 bytes']
   =/  why=@t  (trim-cord (gs jon 'why'))
   ?:  (gth (met 3 why) 500)  [%| 'why: over 500 bytes']
@@ -3209,7 +3273,7 @@
   ?&  !retracted.obs.r
       =(subject.c subject.obs.r)
       =(attr.c attr.obs.r)
-      =((lower value.c) (lower (ref-or-text value.obs.r)))
+      =((lower (trim-cord value.c)) (lower (trim-cord (ref-or-text value.obs.r))))
   ==
 ::  +strike-obs: a batch of observations less the ones a correction
 ::  struck, each a refusal naming it, so the writer writes none of them
@@ -3224,8 +3288,8 @@
   ^-  (each obs @t)
   ?:  ?=(%| -.e)  e
   =/  o=obs  p.e
-  =/  v=@t  (lower (ref-or-text value.o))
-  ?.  (lien `(list correction)`cs |=(c=correction &(=(subject.o subject.c) =(attr.o attr.c) =(v (lower value.c)))))  e
+  =/  v=@t  (lower (trim-cord (ref-or-text value.o)))
+  ?.  (lien `(list correction)`cs |=(c=correction &(=(subject.o subject.c) =(attr.o attr.c) =(v (lower (trim-cord value.c))))))  e
   [%| (rap 3 'struck by the owner: ' subject.o ' ' attr.o ' ' (ref-or-text value.o) ~)]
 ::  +lesson-lines: what a reader is told of the owner's feedback on it: the
 ::  facts the owner struck, and the reader's own proposals the owner
@@ -3360,7 +3424,16 @@
 ++  rule-of-entry
   |=  body=@t
   ^-  (unit @t)
-  =/  t=tape  (trip body)
+  ::  strip CR so CRLF front-matter cannot bypass source/superseded checks
+  =/  t=tape  (skip (trip body) |=(c=@tD =('\0d' c)))
+  =/  unquote
+    |=  s=@t
+    ^-  @t
+    =/  q=tape  (trip (trim-cord s))
+    ?~  q  ''
+    ?.  &((gte (lent q) 2) |(&(=('"' i.q) =('"' (rear q))) &(=('\'' i.q) =('\'' (rear q)))))
+      (crip q)
+    (trim-cord (crip (scag (sub (lent q) 2) t.q)))
   =/  split=[meta=(map @t @t) rest=tape]
     ?.  =("---\0a" (scag 4 t))  [~ t]
     =/  after=tape  (slag 4 t)
@@ -3373,8 +3446,8 @@
     ^-  (unit [@t @t])
     =/  c=(unit @ud)  (find ":" (trip l))
     ?~  c  ~
-    `[(lower (trim-cord (end [3 u.c] l))) (trim-cord (rsh [3 +(u.c)] l))]
-  ?:  =('agent' (~(gut by meta.split) 'source' ''))  ~
+    `[(lower (trim-cord (end [3 u.c] l))) (unquote (rsh [3 +(u.c)] l))]
+  ?:  =('agent' (lower (~(gut by meta.split) 'source' '')))  ~
   ?.  =('' (~(gut by meta.split) 'superseded-by' ''))  ~
   =/  txt=@t  (cut-utf8 (trim-cord (squeeze (crip rest.split))) 300)
   ?:(=('' txt) ~ `txt)
@@ -3686,8 +3759,11 @@
 ++  micro-of
   |=  n=@ta
   ^-  @ud
-  =/  t=tape  (trip n)
-  =/  parts  (split-char 'e' (turn t |=(c=@ ?:(=(c 'E') 'e' c))))
+  =/  t=tape  (trim-tape (trip n))
+  ?~  t  0
+  ?:  =('-' i.t)  0
+  =/  s=tape  ?:(=('+' i.t) t.t t)
+  =/  parts  (split-char 'e' (turn s |=(c=@ ?:(=(c 'E') 'e' c))))
   =/  mant=tape  ?~(parts "0" i.parts)
   =/  expo=@sd
     ?~  parts  --0
@@ -3696,9 +3772,12 @@
     ?~  e  --0
     ?:  =('-' i.e)  (new:si | (fall (rush (crip t.e) dem) 0))
     (new:si & (fall (rush (crip ?:(=('+' i.e) t.e e)) dem) 0))
-  =/  halves  (split-char '.' mant)
-  =/  whole=@ud  ?~(halves 0 (fall (rush (crip i.halves) dem) 0))
-  =/  frac=tape  ?~(halves "" ?~(t.halves "" i.t.halves))
+  =/  dot=(unit @ud)  (find "." mant)
+  =/  whole=@ud
+    ?~  dot  (fall (rush (crip mant) dem) 0)
+    ?:  =(0 u.dot)  0
+    (fall (rush (crip (scag u.dot mant)) dem) 0)
+  =/  frac=tape  ?~(dot "" (slag +(u.dot) mant))
   ::  six decimals of the fraction, padded
   =/  six=tape  (scag 6 (weld frac "000000"))
   =/  micro=@ud  (add (mul whole 1.000.000) (fall (rush (crip six) dem) 0))
@@ -3916,10 +3995,12 @@
   =/  kind=@t  =/(k (lower (gs a 'kind')) ?:(=('' k) 'task' k))
   =/  title=@t  (cut-utf8 (gs a 'title') 200)
   ?:  |(!(~(has in kinds) kind) =('' title))
-    $(todo t.todo, notes [(rap 3 'dropped: kind ' kind ' or no title (' (end [3 40] title) ')' ~) notes])
+    $(todo t.todo, notes [(rap 3 'dropped: kind ' kind ' or no title (' (cut-utf8 title 40) ')' ~) notes])
   ?:  (lien taken |=(t=@t (same-title title t)))
     $(todo t.todo, notes [(cat 3 'dropped as already open or decided: ' title) notes])
-  =/  restated=(unit @t)  (find-first events |=(e=@t (restates title e)))
+  =/  restated=(unit @t)
+    ?.  |(=('task' kind) =('note' kind))  ~
+    (find-first events |=(e=@t (restates title e)))
   ?^  restated
     $(todo t.todo, notes [(rap 3 'dropped as a todo for an event on the calendar: ' title ' (' u.restated ')' ~) notes])
   =/  about=(list @t)  (turn (strings (ga a 'about')) lower)
@@ -3954,7 +4035,7 @@
   ::  a why that names facts and dates runs longer, and may carry names
   ::  with accents: cut whole characters only
   =/  why=@t  (cut-utf8 (gs a 'why') 400)
-  =?  payload  !=('' why)  (~(put by payload) 'why' s+why)
+  =?  payload  &(!=('' why) !(~(has by payload) 'why'))  (~(put by payload) 'why' s+why)
   =/  due=(unit @da)  (de-iso-any (gs a 'due'))
   =/  row=json
     %-  pairs:enjs:format
@@ -3998,7 +4079,8 @@
 ++  plan-retire
   |=  [all=(list loaded) multi=(set @t) now=@da stale=@dr]
   ^-  (list [id=bid at=@da why=@t])
-  =/  cutoff=@da  (sub now stale)
+  =/  cutoff=@da  (sub now (min now stale))
+  =/  is-bare-day  |=(t=@t ^-(? &(=(10 (met 3 t)) (is-iso-date (trip t)))))
   %+  murn  all
   |=  l=loaded
   ^-  (unit [id=bid at=@da why=@t])
@@ -4014,13 +4096,22 @@
     ?~  status-at  at
     ?:((gte u.status-at at) (add u.status-at ~s1) at)
   =/  started=@t  (winner-text winners 'started')
-  =/  start=(unit @da)
-    (de-iso-any ?:(=('' started) (winner-text winners 'starts') started))
+  =/  starts=@t  (winner-text winners 'starts')
+  =/  started-da=(unit @da)  (de-iso-any started)
+  =/  starts-da=(unit @da)  (de-iso-any starts)
+  =/  start=(unit @da)  ?^(started-da started-da starts-da)
+  =/  start-bare=?  ?^(started-da | (is-bare-day starts))
   ::  a plan moved later has a start past its old end: that end is not
-  ::  the situation's any more
+  ::  the situation's any more. A bare-date ends closes at end of day
   =/  end=(unit @da)
-    =/  e=@t  (winner-text winners 'ended')
-    =/  got=(unit @da)  (de-iso-any ?:(=('' e) (winner-text winners 'ends') e))
+    =/  e1=@t  (winner-text winners 'ended')
+    =/  e2=@t  (winner-text winners 'ends')
+    =/  d1=(unit @da)  (de-iso-any e1)
+    =/  d2=(unit @da)  (de-iso-any e2)
+    =/  got=(unit @da)
+      ?^  d1  ?:((is-bare-day e1) `(add u.d1 ~d1) d1)
+      ?~  d2  ~
+      ?:((is-bare-day e2) `(add u.d2 ~d1) d2)
     ?:  &(?=(^ got) ?=(^ start) (gth u.start u.got))  ~
     got
   ?^  end
@@ -4041,9 +4132,9 @@
   ?:  &((is-trip id.l) (lth (add u.start retire-trip) now))
     =/  e=@da  (add u.start retire-trip)
     `[id.l (after e) (rap 3 'a trip started ' (en-iso u.start) ' with no end' ~)]
-  ?:  &(=('' started) (lth (add u.start retire-scheduled) now))
-    =/  e=@da  (add u.start retire-scheduled)
-    `[id.l (after e) (rap 3 'scheduled for ' (en-iso u.start) ' with no end' ~)]
+  =/  sched-end=@da  (add u.start ?:(start-bare ~d1 retire-scheduled))
+  ?:  &(?=(~ started-da) (lth sched-end now))
+    `[id.l (after sched-end) (rap 3 'scheduled for ' (en-iso u.start) ' with no end' ~)]
   =.  latest  (max latest u.start)
   ?.  &((lth u.start cutoff) (lth latest cutoff))  ~
   `[id.l (after latest) (rap 3 'started ' (en-iso u.start) ', nothing since ' (en-iso latest) ~)]
@@ -4149,8 +4240,8 @@
   ^-  [min=@ud stale=@ud prune=@ud]
   =/  r=json  (gj policy 'reconcile')
   :+  (fall (gn r 'min_occurrences') 3)
-    (fall (gn r 'stale_days') 30)
-  (fall (gn r 'prune_days') 0)
+    (min 36.500 (fall (gn r 'stale_days') 30))
+  (min 36.500 (fall (gn r 'prune_days') 0))
 ::  tapes
 ::
 ++  is-letter  |=(c=@ ^-(? |(&((gte c 'a') (lte c 'z')) &((gte c 'A') (lte c 'Z')))))
@@ -4205,7 +4296,8 @@
   ^-  tape
   =/  r=tape  (flop t)
   |-
-  ?:  &(?=(^ r) |(=(',' i.r) =('.' i.r) =(';' i.r)))  $(r t.r)
+  ?:  &(?=(^ r) ?|(=(',' i.r) =('.' i.r) =(';' i.r) =('?' i.r) =('!' i.r) =(')' i.r) =('"' i.r) =('\'' i.r)))
+    $(r t.r)
   (flop r)
 ++  weekday-heads  ^-((list tape) ~["mon" "tue" "wed" "thu" "fri" "sat" "sun"])
 ::  +is-weekday: a weekday's name or its short forms, a plural too:
@@ -4218,6 +4310,11 @@
   =?  w  &((gth (lent w) 3) =("s" (scag 1 (flop w))))  (scag (dec (lent w)) w)
   %-  ~(has in (sy `(list tape)`~["mon" "monday" "tue" "tues" "tuesday" "wed" "weds" "wednesday" "thu" "thur" "thurs" "thursday" "fri" "friday" "sat" "saturday" "sun" "sunday"]))
   w
+++  is-month
+  |=  t=tape
+  ^-  ?
+  %-  ~(has in (sy `(list tape)`~["jan" "january" "feb" "february" "mar" "march" "apr" "april" "may" "jun" "june" "jul" "july" "aug" "august" "sep" "sept" "september" "oct" "october" "nov" "november" "dec" "december"]))
+  t
 ++  month-heads    ^-((list tape) ~["jan" "feb" "mar" "apr" "may" "jun" "jul" "aug" "sep" "oct" "nov" "dec"])
 ++  has-head
   |=  [t=tape heads=(list tape)]
@@ -4423,6 +4520,15 @@
 ::  Birthday" of Felix; "Felix Chess Club" only says Felix if the
 ::  ship already has a Felix.
 ::
+++  non-person-words
+  ^-  (set @t)
+  %-  sy
+  ^-  (list @t)
+  :~  'happy'  'merry'  'early'  'late'  'new'  'old'  'annual'  'weekly'  'monthly'  'daily'
+      'work'  'family'  'team'  'office'  'home'  'school'  'church'  'club'  'group'
+      'dinner'  'lunch'  'breakfast'  'meeting'  'call'  'flight'  'trip'  'party'  'dentist'  'doctor'
+      'monday'  'tuesday'  'wednesday'  'thursday'  'friday'  'saturday'  'sunday'
+  ==
 ++  names-in
   |=  title=@t
   ^-  [sure=(list @t) lead=(unit @t)]
@@ -4430,6 +4536,15 @@
   =/  first=(unit [word=tape rest=tape])  (capword t)
   ?~  first  [~ ~]
   =/  w1=@t  (crip word.u.first)
+  =/  ok-sure
+    |=  w=@t
+    ^-  ?
+    =/  lw=@t  (lower w)
+    ?&  !(~(has in non-person-words) lw)
+        !(~(has in role-words) lw)
+        !(is-weekday (trip lw))
+        !(is-month (trip lw))
+    ==
   =/  rest=tape  rest.u.first
   =/  dash=(unit (list @t))
     =/  r2=tape  ?:(&(?=(^ rest) =(',' i.rest)) t.rest rest)
@@ -4444,7 +4559,8 @@
     =/  r4=tape  t.r3
     ?.  &(?=(^ r4) |(=(' ' i.r4) =(9 i.r4)))  ~
     ?~  (skip-spaces r4)  ~
-    `names
+    =/  kept=(list @t)  (skim names ok-sure)
+    ?~(kept ~ `kept)
   ?^  dash  [u.dash ~]
   =/  bday=?
     =/  r=tape  ?:(=("'s" (scag 2 rest)) (slag 2 rest) rest)
@@ -4453,7 +4569,7 @@
     ?.  =("birthday" (cass (scag 8 r2)))  |
     =/  r3=tape  (slag 8 r2)
     |(?=(~ r3) !(is-alnum i.r3))
-  ?:  bday  [~[w1] ~]
+  ?:  bday  ?:((ok-sure w1) [~[w1] ~] [~ ~])
   [~ `w1]
 ::  +cal-uid: the calendar uid an occurrence id carries
 ::  (situation/cal-<...><uuid>[-suffix]), or ~
@@ -4629,16 +4745,19 @@
     (~(put by acc) t (weld (fall (~(get by acc) t) ~) members))
   =/  titles=(list [t=@t members=(list loaded)])
     (sort ~(tap by by-title) |=([a=[t=@t *] b=[t=@t *]] (aor t.a t.b)))
-  %+  roll  titles
-  |=  [[t=@t members=(list loaded)] acc=[ops=(list json) made=(list bid)]]
-  ?:  =('' t)  acc
-  =/  have=(unit loaded)  (~(get by held) t)
-  ?:  ?&  (lth (lent members) (max 1 min))
-          |(?=(~ have) !(late-joins u.have members multi now))
-      ==
-    acc
-  =/  plan  (activity-plan t members ids multi now (bind have |=(l=loaded id.l)))
-  [(weld ops.acc ops.plan) (snoc made.acc aid.plan)]
+  =/  res=[ops=(list json) made=(list bid) ids=(set @t)]
+    %+  roll  titles
+    |=  [[t=@t members=(list loaded)] acc=[ops=(list json) made=(list bid) ids=_ids]]
+    ?:  =('' t)  acc
+    =/  have=(unit loaded)  (~(get by held) t)
+    ?:  &(?=(^ have) (is-closed (fold rows.u.have multi now)))  acc
+    ?:  ?&  (lth (lent members) (max 1 min))
+            |(?=(~ have) !(late-joins u.have members multi now))
+        ==
+      acc
+    =/  plan  (activity-plan t members ids.acc multi now (bind have |=(l=loaded id.l)))
+    [(weld ops.acc ops.plan) (snoc made.acc aid.plan) (~(put in ids.acc) aid.plan)]
+  [ops.res made.res]
 ::  +late-joins: whether a group too small to be an activity of its own
 ::  joins the one held under its title (version 136): that activity is
 ::  not cancelled or closed, since the status the join writes would
@@ -4688,16 +4807,25 @@
   =/  src0=source  ['reconcile' ?~(members '' id.i.members)]
   =/  last-rows=(list json)
     %+  murn  occ
-    |=  o=[l=loaded start=(unit @da) end=(unit @da) w=*]
+    |=  o=[l=loaded start=(unit @da) end=(unit @da) w=(map @t (list row))]
     ^-  (unit json)
     ?~  start.o  ~
+    ?:  =('cancelled' (lower (winner-text w.o 'status')))  ~
     `(obs-row aid 'last' s+(en-iso u.start.o) u.start.o ~ 90 ['reconcile' (cat 3 'reconcile/' id.l.o)] 'reconcile')
+  =/  skipped-rows=(list json)
+    %+  murn  occ
+    |=  o=[l=loaded start=(unit @da) end=(unit @da) w=(map @t (list row))]
+    ^-  (unit json)
+    ?~  start.o  ~
+    ?.  =('cancelled' (lower (winner-text w.o 'status')))  ~
+    `(obs-row aid 'skipped' s+(en-iso u.start.o) now ~ 90 ['reconcile' (cat 3 'reconcile/' id.l.o)] 'reconcile')
   =/  ahead=(list [at=@da end=(unit @da) src=@t])
     %+  sort
       %+  murn  occ
-      |=  o=[l=loaded start=(unit @da) end=(unit @da) w=*]
+      |=  o=[l=loaded start=(unit @da) end=(unit @da) w=(map @t (list row))]
       ^-  (unit [at=@da end=(unit @da) src=@t])
       ?~  start.o  ~
+      ?:  =('cancelled' (lower (winner-text w.o 'status')))  ~
       ?.  (gth u.start.o now)  ~
       `[u.start.o end.o (cat 3 'reconcile/' id.l.o)]
     |=([a=[at=@da *] b=[at=@da *]] (lth at.a at.b))
@@ -4718,6 +4846,13 @@
       %+  skip  (turn occ |=(o=[* * * w=(map @t (list row))] (winner-text w.o 'location')))
       |=(x=@t =('' x))
     ?~(ls '' i.ls)
+  =/  organizer=(unit json)
+    =/  os=(list json)
+      %+  murn  occ
+      |=  o=[* * * w=(map @t (list row))]
+      =/  rs=(list row)  (fall (~(get by w.o) 'organizer') ~)
+      ?~(rs ~ ?~(value.obs.i.rs ~ `value.obs.i.rs))
+    ?~(os ~ `i.os)
   =/  parts=(list bid)
     %-  dedupe
     %-  zing
@@ -4727,8 +4862,10 @@
     %-  zing
     :~  ~[(obs-row aid 'status' s+'active' base ~ 90 src0 'reconcile')]
         last-rows
+        skipped-rows
         next-rows
         ?:(=('' location) ~ ~[(obs-row aid 'location' s+location base ~ 90 src0 'reconcile')])
+        ?~(organizer ~ ~[(obs-row aid 'organizer' u.organizer base ~ 90 src0 'reconcile')])
         %+  turn  parts
         |=(p=bid (obs-row aid 'participants' (pairs:enjs:format ~[['ref' s+p]]) base ~ 90 src0 'reconcile'))
     ==
@@ -4926,6 +5063,14 @@
   |=  [props=(list [from=bid into=bid why=@t]) acts=(list [id=@ta a=action]) now=@da]
   ^-  [ops=(list json) proposed=@ud]
   =/  past=(map (set @t) @t)  (merge-decided acts)
+  ::  auto-merging a previously done pair requires the exact same direction
+  ::  (from -> into) so an old A -> B approval never auto-executes B -> A
+  =/  done-dir=(set [bid bid])
+    %-  silt
+    %+  murn  acts
+    |=  [* a=action]
+    ?.  &(=(%merge kind.a) =(%done status.a))  ~
+    `[(gs payload.a 'from') (gs payload.a 'into')]
   =/  open=(list [id=@ta a=action])  (skim acts |=([* a=action] &(=(%merge kind.a) (is-open a))))
   =/  dismiss-open
     |=  [key=(set @t) why=@t]
@@ -4941,7 +5086,7 @@
   =/  was=@t  (fall (~(get by past) key) '')
   ?:  =('dismissed' was)
     [(weld ops.acc (dismiss-open key 'reconcile: dismissed before')) proposed.acc]
-  ?:  =('done' was)
+  ?:  &(=('done' was) (~(has in done-dir) [from into]))
     :_  proposed.acc
     (weld ops.acc [(merge-op from into) (dismiss-open key 'reconcile: merged again as approved before')])
   ?:  =('open' was)  acc
@@ -4987,13 +5132,14 @@
   |=  [all=(list loaded) multi=(set @t) now=@da days=@ud]
   ^-  (list bid)
   ?:  =(0 days)  ~
-  =/  cut=@da  (sub now (mul days ~d1))
+  =/  cut=@da  (sub now (min now (mul days ~d1)))
   %+  murn  all
   |=  l=loaded
   ^-  (unit bid)
   ?.  =(%situation kind.body.l)  ~
   =/  w=(map @t (list row))  (fold rows.l multi now)
-  ?.  =('closed' (winner-text w 'status'))  ~
+  =/  st=@t  (lower (winner-text w 'status'))
+  ?.  |(=('closed' st) =('cancelled' st))  ~
   =/  end=(unit @da)
     =/  e=(unit @da)  (timed l w 'ended')
     ?^(e e (timed l w 'ends'))
@@ -5703,7 +5849,7 @@
   ^-  (unit @t)
   ?.  ?=([%s *] a)  ~
   =/  t=@t  (trim-cord p.a)
-  ?:(=('' t) ~ `(end [3 max-alias] t))
+  ?:(=('' t) ~ `(cut-utf8 t max-alias))
 ++  sink-attrs       `(set @t)`(sy `(list @t)`~['mood' 'feeling' 'feelings' 'emotion'])
 ++  sensitive-attrs  `(set @t)`(sy `(list @t)`~['health' 'income'])
 ++  body-kinds       `(set @t)`(sy `(list @t)`~['person' 'place' 'thing' 'org' 'situation' 'note' 'activity' 'sphere'])
@@ -5854,7 +6000,7 @@
         "sun"  "sunday"
     ==
   ?:  (lien clean |=(t=tape (lien days |=(d=tape =(d t)))))  &
-  ?:  (lien clean |=(t=tape |((is-time-token t) (is-slash-date t))))  &
+  ?:  (lien clean |=(t=tape ?|((is-time-token t) (is-slash-date t) (is-iso-date t))))  &
   ?:  (lien clean |=(t=tape &((gte (lent t) 4) (is-clock t))))  &
   =/  ordinal
     |=  t=tape
@@ -5870,7 +6016,7 @@
   =/  a=tape  i.rest
   =/  b=tape  i.t.rest
   ?:  &(=("at" a) (is-clock b))  &
-  ?:  &((has-head a month-heads) (is-digits b) (lte (lent b) 2))  &
+  ?:  &((is-month a) (is-digits b) (lte (lent b) 2))  &
   ?:  &((is-clock a) |(=("am" b) =("pm" b)))  &
   $(rest t.rest)
 ::  +plan-problem: analyze.plan_problem: why a calendar action does not
@@ -6061,6 +6207,8 @@
           ': a situation is open, closed or cancelled; the times say the rest'
       ==
     $(raw t.raw, notes [why notes])
+  =?  value  &(=('situation/' (end [3 10] subject)) =('status' attr) ?=([%s *] value))
+    s+(lower (trim-cord p.value))
   ?:  (~(has in sink-attrs) attr)  $(raw t.raw)
   =/  msg-raw=@t  (gs o 'message')
   ?:  (~(has in context-ids) msg-raw)  $(raw t.raw)
@@ -6221,14 +6369,16 @@
     $(raw t.raw, notes [(rap 3 'dropped action ' title ': ' p.got ~) notes])
   =/  payload=(map @t json)  p.got
   =/  text=@t  (fall (~(get by text-of) msg) '')
+  =/  cal-cancel=?
+    &(=('calendar' kind) =('cancel' (lower (ref-or-text (~(gut by payload) 'mode' s+'')))))
   =/  cal-why=@t
-    ?.  =('calendar' kind)  ''
+    ?.  &(=('calendar' kind) !cal-cancel)  ''
     =/  why=(unit @t)  (plan-problem payload text (fall (~(get by at-of) msg) ''))
     ?^  why  u.why
     ?:((~(has in planned) msg) 'a second plan from one message' '')
   ?.  =('' cal-why)
     $(raw t.raw, notes [(rap 3 'dropped action ' title ': ' cal-why ~) notes])
-  =.  payload  ?.(=('calendar' kind) payload (hold-plan payload text))
+  =.  payload  ?.(&(=('calendar' kind) !cal-cancel) payload (hold-plan payload text))
   =/  row=json
     %-  pairs:enjs:format
     %-  zing
@@ -6505,7 +6655,9 @@
       %+  roll  acts.facts
       |=  [a=json acc=(list @t)]
       ^-  (list @t)
-      (weld acc `(list @t)`(strings (ga a 'about')))
+      =/  to=@t  (gs (gj a 'payload') 'to')
+      =/  more=(list @t)  ?:(=('' to) ~ ~[to])
+      :(weld acc `(list @t)`(strings (ga a 'about')) more)
     =/  used=(set @t)  (~(gas in *(set @t)) subjects)
     =.  used  (~(gas in used) refs)
     =.  used  (~(gas in used) abouts)
@@ -6582,13 +6734,31 @@
   =/  value=json  (gj o 'value')
   =/  vtext=@t  (ref-or-text value)
   =/  medical=?
-    ?.  =('status' attr)  |
+    ?.  &(=('person' (kind-of subject)) =('status' attr))  |
     ?.  ?=([%s *] value)  |
     (lien `(list @t)`(word-list p.value) |=(w=@t (~(has in medical-words) w)))
   =/  listed=(list @t)  (fall (~(get by attrs.ctx) (kind-of subject)) `(list @t)`~)
+  ::  drop only when every non-empty sentence in the message is a question:
+  ::  "Car broke down on Route 9. Can you come get me?" still states facts
+  =/  only-questions=?
+    =/  s0=tape  (trim-tape (trip text))
+    ?~  s0  |
+    =/  s=tape  s0
+    =|  has-sent=?
+    =|  cur=tape
+    |-  ^-  ?
+    ?~  s
+      =/  last=tape  (trim-tape (flop cur))
+      ?~  last  has-sent
+      =('?' (rear last))
+    ?:  ?|(=('.' i.s) =('!' i.s) =('?' i.s) =('\0a' i.s))
+      =/  seg=tape  (trim-tape (flop [i.s cur]))
+      ?~  seg  $(s t.s, cur ~)
+      ?.  =('?' (rear seg))  |
+      $(s t.s, cur ~, has-sent &)
+    $(s t.s, cur [i.s cur])
   =/  why=@t
-    =/  tt=@t  (trim-cord text)
-    ?:  &(!=('' tt) =('?' (rsh [3 (dec (met 3 tt))] tt)))
+    ?:  only-questions
       'a question states nothing'
     ?:  &(!=(subject who.m) !(~(has in named) subject))
       'not the author and not named in the message'
@@ -6602,6 +6772,7 @@
       'a medical fact goes under health, which this key may not write'
     ?:  ?&  !(~(has in paraphrased) attr)
             ?=([%o *] value)
+            !=('' (gs value 'ref'))
             !(~(has in named) (gs value 'ref'))
             !=(who.m (gs value 'ref'))
         ==
@@ -6704,14 +6875,21 @@
 ++  instruct-focus
   |=  [all=(list loaded) about=(set @t) text=@t]
   ^-  (list loaded)
-  =/  said=tape  (cass (trip text))
+  =/  said=(set @t)  (sy (tokens text))
+  =/  raw=tape  (cass (trip text))
   =/  named
     |=  l=loaded
     ^-  ?
     %+  lien  `(list @t)`[name.body.l ~(tap in aliases.body.l)]
     |=  n=@t
-    =/  t=tape  (cass (trip (trim-cord n)))
-    &((gte (lent t) 3) ?=(^ (find t said)))
+    =/  trimmed=@t  (trim-cord n)
+    ?:  (lth (met 3 trimmed) 3)  |
+    =/  ws=(list @t)  (tokens trimmed)
+    ?~  ws  |
+    ::  match whole multi-word name/alias, or a person's first name token (>=3)
+    ?:  (levy `(list @t)`ws |=(w=@t (~(has in said) w)))  &
+    ?:  &(=(%person kind.body.l) (gte (met 3 i.ws) 3) (~(has in said) i.ws))  &
+    &(?=(^ t.ws) ?=(^ (find (cass (trip trimmed)) raw)))
   %+  scag  8
   %+  weld  (skim all |=(l=loaded (~(has in about) id.l)))
   (skim all |=(l=loaded &(!(~(has in about) id.l) (named l))))
@@ -6771,7 +6949,7 @@
 ++  de-instruct
   |=  [ans=json known=(set @t) now=@da who=@t]
   ^-  [reply=@t acts=(list json) notes=(list @t)]
-  =/  reply=@t  (end [3 500] (trim-cord (gs ans 'reply')))
+  =/  reply=@t  (cut-utf8 (trim-cord (gs ans 'reply')) 500)
   =/  raw=(list json)  (scag 10 (ga ans 'actions'))
   =|  acts=(list json)
   =|  notes=(list @t)
@@ -6781,17 +6959,41 @@
   =/  kind=@t  (gs e 'kind')
   ?.  (lien instruct-kinds |=(k=@t =(k kind)))
     $(raw t.raw, notes [(cat 3 'dropped an action of kind ' kind) notes])
+  =/  p=json  (gj e 'payload')
   =/  ids=(list @t)
-    =/  p=json  (gj e 'payload')
-    (skip `(list @t)`~[(gs p 'subject') (gs p 'from') (gs p 'into')] |=(t=@t =('' t)))
+    =/  vref=@t  (gs (gj p 'value') 'ref')
+    %+  skip
+      `(list @t)`~[(gs p 'subject') (gs p 'from') (gs p 'into') (gs p 'to') (gs p 'situation') vref]
+    |=(t=@t =('' t))
   ?:  (lien ids |=(t=@t !(~(has in known) t)))
     $(raw t.raw, notes [(cat 3 'dropped an action about a body the ship does not know: ' (gs e 'title')) notes])
   =/  about=(list json)
     (skim (ga e 'about') |=(j=json &(?=([%s *] j) (~(has in known) p.j))))
   =/  fields=(map @t json)  ?:(?=([%o *] e) p.e ~)
-  =/  j=json  (fill-act-as (with-default [%o (~(put by fields) 'about' a+about)] 'title' s+kind) now who)
+  ::  normalise local-offset due / starts / ends to UTC Z so de-action and
+  ::  calendar execution never choke on offset timestamps
+  =?  fields  (~(has by fields) 'due')
+    =/  nd=(unit @t)  (iso-or-none (~(got by fields) 'due'))
+    ?~(nd fields (~(put by fields) 'due' s+u.nd))
+  =/  pmap=(map @t json)  ?:(?=([%o *] p) p.p ~)
+  =?  pmap  (~(has by pmap) 'starts')
+    =/  ns=(unit @t)  (iso-or-none (~(got by pmap) 'starts'))
+    ?~(ns pmap (~(put by pmap) 'starts' s+u.ns))
+  =?  pmap  (~(has by pmap) 'ends')
+    =/  ne=(unit @t)  (iso-or-none (~(got by pmap) 'ends'))
+    ?~(ne pmap (~(put by pmap) 'ends' s+u.ne))
+  =?  fields  ?=([%o *] p)  (~(put by fields) 'payload' [%o pmap])
+  =/  raw-title=@t  (cut-utf8 (trim-cord (gs e 'title')) 200)
+  =.  fields  (~(put by (~(put by fields) 'about' a+about)) 'title' s+?:(=('' raw-title) kind raw-title))
+  =/  j=json  (fill-act-as [%o fields] now who)
   =/  d  (de-action j now who)
   ?:  ?=(%| -.d)  $(raw t.raw, notes [(cat 3 'dropped an action: ' p.d) notes])
+  ::  calendar add must have a valid UTC starts time or execution stalls
+  ?:  ?&  =(%calendar kind.p.d)
+          !=('cancel' (lower (gs payload.p.d 'mode')))
+          ?=(~ (gt payload.p.d 'starts'))
+      ==
+    $(raw t.raw, notes [(rap 3 'dropped ' title.p.d ': starts is not a time' ~) notes])
   =/  why=(each json @t)
     ?.  ?=(?(%correct %fact %merge %preference %resolve) kind.p.d)  [%& ~]
     (writer-op-of 'x' p.d now)
@@ -6889,9 +7091,10 @@
     ?.  (in-scope bid)  ~
     ?.  ?=(?(%person %place %thing %org) kind.u.pk)  ~
     ?.  (~(has by attrs.ctx) `@t`kind.u.pk)  ~
-    =/  name=@t  (end [3 120] (trim-cord (gs b 'name')))
+    =/  name=@t  (cut-utf8 (trim-cord (gs b 'name')) 120)
     ?:  =('' name)  ~
-    =/  aliases=(list @t)  (clean-aliases (ga b 'aliases'))
+    ::  a ~ alias names a ship: identity, the owner's (security audit 3.3)
+    =/  aliases=(list @t)  (skip (clean-aliases (ga b 'aliases')) ship-alias)
     :-  ~
     %-  pairs:enjs:format
     :~  ['id' s+bid]
@@ -6923,7 +7126,7 @@
   =/  act=json  (gj answer 'action')
   ?.  ?=([%o *] act)  [%| 'the model answered no action']
   =/  title=@t
-    =/  t=@t  (end [3 200] (trim-cord (gs act 'title')))
+    =/  t=@t  (cut-utf8 (trim-cord (gs act 'title')) 200)
     ?:(=('' t) title.a t)
   =/  about-raw=(list @t)
     ?.  (has-key act 'about')  ~(tap in about.a)
@@ -6934,7 +7137,12 @@
   =/  pay=(map @t json)
     =/  p=json  (gj act 'payload')
     ?:(?=([%o *] p) p.p ~)
-  =/  held  (hold-payload pay (fall (~(get by payloads.ctx) kind.a) `json`~) known alias)
+  =/  held0  (hold-payload pay (fall (~(get by payloads.ctx) kind.a) `json`~) known alias)
+  ?:  ?=([%| *] held0)  [%| p.held0]
+  =/  held=(each (map @t json) @t)
+    ?.  &(=('calendar' kind.a) !=('cancel' (lower (ref-or-text (~(gut by p.held0) 'mode' s+'')))))
+      held0
+    (hold-extra-plan p.held0 now)
   ?:  ?=([%| *] held)  [%| p.held]
   =/  due-s=@t  (gs act 'due')
   =/  due=(unit @da)
@@ -6950,7 +7158,7 @@
     =/  kind=@t  (lower (trim-cord (gs e 'kind')))
     ?.  (lien kinds.ctx |=(k=@t =(k kind)))
       [%| (cat 3 'an extra may not be a ' ?:(=('' kind) '(no kind)' kind))]
-    =/  et=@t  (end [3 200] (trim-cord (gs e 'title')))
+    =/  et=@t  (cut-utf8 (trim-cord (gs e 'title')) 200)
     ?:  =('' et)  [%| 'no title']
     =/  eabout=(list @t)
       (skim (turn (ga e 'about') resolve) |=(x=@t (~(has in known) x)))
@@ -7212,7 +7420,7 @@
   |=  t=@da
   ^-  @ud
   ?:  (lth t ~1970.1.1)  0
-  (div (mul 1.000 (sub t ~1970.1.1)) ~s1)
+  (div (add (mul 1.000 (sub t ~1970.1.1)) (div ~s1 2)) ~s1)
 ++  da-of-ms  |=(ms=@ud ^-(@da (add ~1970.1.1 (div (mul ms ~s1) 1.000))))
 ::  one action's way out: for telegram, to is the chat id and body the
 ::  sendMessage JSON; for mail, to is the ship and body holds subject
@@ -7383,10 +7591,16 @@
     =/  subject=@t  (gs p 'subject')
     ?:  =(~ (parse-bid subject))  [%| 'subject: expected <kind>/<slug>']
     =/  attr=@t  (trim-cord (gs p 'attr'))
-    ?:  |(=('' attr) (gth (met 3 attr) 48))  [%| 'attr: 1 to 48 bytes']
+    ?.  (ok-attr attr)  [%| 'attr: 1 to 48 lowercase letters, digits or hyphens']
     =/  v=json  (gj p 'value')
-    ?:  |(?=(~ v) ?=([%a *] v) &(?=([%o *] v) !(only-ref v)))
+    =/  ref-ok=?
+      ?.  ?=([%o *] v)  &
+      =/  r=@t  (gs v 'ref')
+      &(?=(^ (parse-bid r)) !=(r subject))
+    ?:  |(?=(~ v) ?=([%a *] v) !ref-ok)
       [%| 'value: a string, a number, true or false, or a ref']
+    ?:  (gth (met 3 (en:json:html v)) max-value)
+      [%| 'value: over 2000 bytes']
     [%& (snag 0 (observe-ops ~ ~[(obs-row subject attr v now ~ 100 ['owner' id] 'owner')]))]
       %merge
     =/  from=@t  (gs p 'from')
@@ -7533,7 +7747,7 @@
     =/  who=@t  (gs payload.a 'to')
     =/  text=@t  (gs payload.a 'text')
     ?:  =('telegram' via)
-      =/  chat=@t  (attr-text all multi now who 'telegram')
+      =/  chat=@t  (trim-cord (attr-text all multi now who 'telegram'))
       =?  chat  =('' chat)  (chat-of-people people who)
       =/  note=@t  ?.(=('' chat) '' (rap 3 who ' has no telegram attribute and is not in people' ~))
       :-  ~
@@ -7545,12 +7759,12 @@
       ::  the ship attribute, else the ship on the body's record (which
       ::  is where the page and the chat reader keep it)
       =/  ship=@t
-        =/  a=@t  (attr-text all multi now who 'ship')
-        ?.  =('' a)  a
+        =/  a=@t  (trim-cord (attr-text all multi now who 'ship'))
+        ?.  =('' a)  (ship-key a)
         =/  hit=(unit loaded)  (loaded-of all who)
         ?~  hit  ''
         ?~(ship.body.u.hit '' (scot %p u.ship.body.u.hit))
-      =/  to=@t  ?:(|(=('' ship) =('~' (end [3 1] ship))) ship (cat 3 '~' ship))
+      =/  to=@t  ship
       ::  a chat message with a channel is a post there, not a DM, and
       ::  needs no ship
       =/  nest=@t  ?:(=('chat' via) (trim-cord (gs payload.a 'channel')) '')
@@ -7639,12 +7853,13 @@
   ::  the em dash is the three bytes e2 80 94; the accumulator is
   ::  reversed, so the comma and its space go on backwards
   ?.  ?=([%226 %128 %148 *] s)  $(s t.s, out [i.s out])
-  =/  rest=tape  t.t.t.s
-  =.  rest  ?:(?=([%' ' *] rest) t.rest rest)
-  ::  a second dash right after the first adds nothing: the comma is
-  ::  already there
+  =/  rest=tape  (skip-spaces t.t.t.s)
   =/  trimmed=tape  (skip-trailing-space out)
+  ?~  trimmed  $(s rest, out ~)
+  ?~  rest  $(s ~, out trimmed)
   ?:  ?=([%',' *] trimmed)  $(s rest, out (weld cs t.trimmed))
+  ?:  ?|(=('.' i.rest) =('?' i.rest) =('!' i.rest) =('\0a' i.rest))
+    $(s rest, out trimmed)
   $(s rest, out (weld cs trimmed))
 ::  ==  time to leave (version 69)
 ::
@@ -7772,13 +7987,17 @@
     ::  keeps it (version 146)
     =/  going=(list [start=@da ends=(unit @da)])
       ?:  sit  ~
+      =/  skips=(list @da)
+        (murn (fall (~(get by w) 'skipped') ~) |=(r=row (de-iso-any (ref-or-text value.obs.r))))
       =/  on=(list row)
         %+  sort
           %+  skim  rows.l
           |=  r=row
+          =/  s=(unit @da)  (da-of r)
           ?&  =('next' attr.obs.r)  =('calendar' kind.source.obs.r)  !retracted.obs.r
               ?=(^ until.obs.r)  (gth u.until.obs.r now)
-              (lte (fall (da-of r) +(now)) now)
+              ?=(^ s)  (lte u.s now)
+              !(lien skips |=(k=@da =(k u.s)))
           ==
         |=([a=row b=row] (gth at.obs.a at.obs.b))
       ?~  on  ~
@@ -8501,7 +8720,7 @@
   :*  [(at 'quiet_from' 1.260) (at 'quiet_to' 420)]
       (span 'family_from' 'family_to')
       [(at 'evening_from' 1.080) (at 'evening_to' 1.260)]
-      ?:(&(=('' (gs j 'weekend_from')) =('' (gs j 'weekend_to'))) `[540 720] (span 'weekend_from' 'weekend_to'))
+      ?.(|((has-key j 'weekend_from') (has-key j 'weekend_to')) `[540 720] (span 'weekend_from' 'weekend_to'))
       (max 1 (min 4 (fall (gn j 'per_window') 2)))
       ?.(&(?=(^ age) (gth u.age 0) (lth share 100)) ~ `[(min 18 u.age) share])
       ::  the evening review's push (version 130): 20:00 unless set, off
@@ -8648,7 +8867,7 @@
     ?:  (lth late ~d1)  (hhmm due tz)
     =/  day=@t  (cut 3 [0 10] (local-iso (en-iso due) tz))
     (rap 3 (end [3 3] (snag (dow-of day) weekday-names)) ' ' (hhmm due tz) ~)
-  =/  notes=@t  (end [3 200] (gs payload.a 'notes'))
+  =/  notes=@t  (cut-utf8 (gs payload.a 'notes') 200)
   :-  (cat 3 'Late: ' title.a)
   (rap 3 'Due ' when ', ' (hours (div late ~m1)) ' late.' ?:(=('' notes) '' (cat 3 ' ' notes)) ~)
 ::  ==  the world digest (version 116): what an agent should know as a
@@ -8799,7 +9018,7 @@
   ^-  @t
   =/  w=@ud  (dow-of day)
   =/  back=@ud  (mod (add w 6) 7)
-  (end [3 10] (en-iso (sub (fall (day-da day) *@da) (mul back ~d1))))
+  (end [3 10] (en-iso (sub (fall (day-da day) ~2000.1.1) (mul back ~d1))))
 ::  +habit: an activity the owner said they want to do so many times a
 ::  week, how long a time takes, and how many times this week so far
 ::
@@ -8943,7 +9162,7 @@
   =/  days=(list json)
     %+  murn  (gulf 1 28)
     |=  n=@ud
-    =/  d=json  (gj store (end [3 10] (en-iso (sub (fall (day-da today) *@da) (mul n ~d1)))))
+    =/  d=json  (gj store (end [3 10] (en-iso (sub (fall (day-da today) ~2000.1.1) (mul n ~d1)))))
     ?:  |(=(~ d) =([%b &] (gj d 'partial')))  ~
     `d
   ?:  (lth (lent days) 14)  ~
@@ -9173,7 +9392,8 @@
   ^-  (unit @ud)
   =/  m  (micro t)
   ?~  m  ~
-  ?:  neg.u.m  ?:((gth n.u.m (mul edge 1.000.000)) ~ `(sub (mul edge 1.000.000) n.u.m))
+  ?:  (gth n.u.m (mul edge 1.000.000))  ~
+  ?:  neg.u.m  `(sub (mul edge 1.000.000) n.u.m)
   `(add (mul edge 1.000.000) n.u.m)
 ::  +cos-of: the cosine of a latitude in millionths of a degree, as
 ::  millionths; a polynomial to the sixth power, under a thousandth off
@@ -10216,7 +10436,12 @@
   =/  r  ;~(plug (punt hep) dem (punt ;~(pfix dot (plus nud))))
   =/  got  (rush t r)
   ?~  got  |
-  (lte +<.u.got bound)
+  =/  int=@ud  +<.u.got
+  ?:  (lth int bound)  &
+  ?.  =(int bound)  |
+  =/  frac=(unit tape)  +>.u.got
+  ?~  frac  &
+  (levy u.frac |=(d=@tD =('0' d)))
 ::  +directions-url, +directions-body: Mapbox's driving-traffic route
 ::  between two points, as a POST: the token in the URL, the rest a
 ::  form body, lon before lat as Mapbox writes them, no geometry,
@@ -10527,21 +10752,25 @@
   =/  rows=(list json)  (ga moves 'moves')
   =/  cur=@t  page
   =/  hops=@ud  0
+  =/  seen=(set @t)  (sy ~[page])
+  =/  used=(set @ud)  ~
   |-  ^-  (unit @t)
-  =/  next=(unit @t)
+  =/  next=(unit [idx=@ud to=@t])
     =/  rs=(list json)  rows
-    |-  ^-  (unit @t)
+    =/  i=@ud  0
+    |-  ^-  (unit [idx=@ud to=@t])
     ?~  rs  ~
+    ?:  (~(has in used) i)  $(rs t.rs, i +(i))
     =/  from=@t  (gs i.rs 'from')
     =/  to=@t  (gs i.rs 'to')
-    ?:  =(from cur)  `to
+    ?:  =(from cur)  `[i to]
     =/  dir=@t  (cat 3 from '/')
     ?:  =(dir (end [3 (met 3 dir)] cur))
-      `(cat 3 to (rsh [3 (met 3 from)] cur))
-    $(rs t.rs)
+      `[i (cat 3 to (rsh [3 (met 3 from)] cur))]
+    $(rs t.rs, i +(i))
   ?~  next  ?:(=(cur page) ~ `cur)
-  ?:  (gte hops 10)  `cur
-  $(cur u.next, hops +(hops))
+  ?:  |((gte hops 10) (~(has in seen) to.u.next))  ?:(=(cur page) ~ `cur)
+  $(cur to.u.next, hops +(hops), seen (~(put in seen) to.u.next), used (~(put in used) idx.u.next))
 ::  +facts-situation: the situation a page's read made or moved on, the
 ::  first the urgent pass would look at; ~ when the read made none
 ::
@@ -10979,7 +11208,7 @@
   :-  ~
   %-  pairs:enjs:format
   :~  ['kind' s+'calendar']
-      ['title' s+(rap 3 'Take the duplicate ' name.ev ' off the calendar, ' (end [3 10] (en-iso at)) ~)]
+      ['title' s+(cut-utf8 (rap 3 'Take the duplicate ' name.ev ' off the calendar, ' (end [3 10] (en-iso at)) ~) max-title)]
       ['about' a+about]
       :-  'payload'
       %-  pairs:enjs:format
@@ -11307,7 +11536,9 @@
       =/  occ=[idx=@ud l=@da r=@da]  ?~(occs [0 now now] i.occs)
       =/  id=bid
         ?^  hit  id.u.hit
-        (rap 3 'situation/' (end [3 10] (local-iso (en-iso l.occ) tz)) '-' (slug name.ev) ~)
+        =/  day=@t  (end [3 10] (local-iso (en-iso l.occ) tz))
+        =/  tail=@t  (slug (end [3 53] (slug name.ev)))
+        (rap 3 'situation/' day '-' tail ~)
       =/  key=@t  (rap 3 'occ/' cal.ev '/' id.ev '/' (crip (a-co:co (ms-of l.occ))) ~)
       =/  mark=@t  (fall (~(get by seen) key) '')
       =/  behind=?  (lte r.occ now)
@@ -11371,7 +11602,7 @@
       =/  tag=@t  ?~(tags.ev '' i.tags.ev)
       ?:(=('' tag) kind.ev (rap 3 kind.ev ', ' tag ~))
     =/  digest=@t
-      (scot %ux (mug [kind.ev schedule location.ev ids.people cal.ev]))
+      (scot %ux (mug [kind.ev schedule location.ev ids.people with-me cal.ev]))
     =/  ckey=@t  (rap 3 'act/' cal.ev '/' id.ev '/' digest ~)
     =?  bodies  ?=(~ hit)
       (snoc bodies (pairs:enjs:format ~[['id' s+id] ['name' s+name.ev]]))
@@ -11495,10 +11726,7 @@
 ++  utc-of
   |=  [wall=@da tz=@t]
   ^-  @da
-  =/  z=(unit zone)  (~(get by zones) tz)
-  ?~  z  wall
-  =/  shift=@dr  (mul ?:((in-dst u.z wall) dst.u.z std.u.z) ~m1)
-  ?:(west.u.z (add wall shift) (sub wall shift))
+  (unwall wall tz)
 ++  local-day  |=([now=@da tz=@t] ^-(@t (end [3 10] (local-iso (en-iso now) tz))))
 ++  day-bounds
   |=  [day=@t tz=@t]
@@ -11583,11 +11811,11 @@
     |=  l=loaded
     ^-  (unit [all=? at=@da text=@t])
     ?:  (~(has in titled) (normalize-title name.body.l))  ~
-    =/  w=(map @t (list row))  (fold rows.l multi to)
+    ::  fold at start of day (from), not to: +fold-next drops every next <= when
+    =/  w=(map @t (list row))  (fold rows.l multi from)
+    ?:  (is-closed w)  ~
     =/  at=(unit @da)
       ?:  =(%situation kind.body.l)
-        =/  st=@t  (winner-text w 'status')
-        ?:  |(=('closed' st) =('cancelled' st))  ~
         (de-iso-any (winner-text w 'starts'))
       ?.  =(%activity kind.body.l)  ~
       =/  next=(unit @da)  (de-iso-any (winner-text w 'next'))
@@ -12214,7 +12442,12 @@
     &(?=([%s *] u.v) !=('' p.u.v) !=(u.v (~(gut by shown) k ~)))
   =/  merged=(map @t json)  (settings-merge (cat 3 'set-' name) shown new)
   ?.  &((~(has by shown) 'armillary_rev') !(creds-own name shown) |((typed ua.at) (typed ka.at)))
-    [%o (creds-strip name merged)]
+    ::  never persist an injected Armillary vendor url/key to disk, even if
+    ::  new attempted to flip own_key / follow_armillary without typing creds
+    =/  safe=(map @t json)
+      ?.  vendor  merged
+      (~(del by (~(del by merged) ua.at)) ka.at)
+    [%o (creds-strip name safe)]
   ::  the owner's own from now on
   =/  new-of  |=(k=@t ^-(json =/(v (~(gut by new) k ~) ?~(v s+'' v))))
   =/  url=json  ?:((typed ua.at) (new-of ua.at) ?:(vendor s+default.at (~(gut by merged) ua.at s+default.at)))
@@ -12254,13 +12487,27 @@
 ++  cred-url-ok
   |=  u=@t
   ^-  ?
-  =/  l=tape  (cass (trip u))
-  ?:  |(=(~ l) =("https://" (scag 8 l)))  &
+  =/  l=tape  (cass (trim-tape (trip u)))
+  ?:  =(~ l)  &
+  ?:  =("https://" (scag 8 l))
+    =/  rest=tape  (slag 8 l)
+    =/  auth=tape
+      =/  ends=(list @ud)  (murn "/?#" |=(c=@tD (find ~[c] rest)))
+      ?~(ends rest (scag (roll t.ends |=([a=@ud b=_i.ends] (min a b))) rest))
+    ?=(~ (find "@" auth))
   ?.  =("http://" (scag 7 l))  |
   =/  rest=tape  (slag 7 l)
-  =/  stop  |=(c=tape (fall (find c rest) (lent rest)))
-  =/  host=tape  (scag (min (stop "/") (stop ":")) rest)
-  ?|(=("localhost" host) =("127.0.0.1" host) =("[::1]" (scag 5 rest)))
+  =/  auth=tape
+    =/  ends=(list @ud)  (murn "/?#" |=(c=@tD (find ~[c] rest)))
+    ?~(ends rest (scag (roll t.ends |=([a=@ud b=_i.ends] (min a b))) rest))
+  ?:  ?=(^ (find "@" auth))  |
+  ?:  =("[" (scag 1 auth))
+    ?.  =("[::1]" (scag 5 auth))  |
+    =/  after=tape  (slag 5 auth)
+    ?~  after  &
+    =(':' i.after)
+  =/  host=tape  (scag (fall (find ":" auth) (lent auth)) auth)
+  |(=("localhost" host) =("127.0.0.1" host))
 ::  +cred-pairs: per settings op, each address a stored secret is sent
 ::  to, its default, and the secrets that go there
 ::
@@ -12512,8 +12759,19 @@
   %+  turn
     %+  skim  acts
     |=  [* a=action]
+    =/  ref-ok
+      |=  id=@t
+      ^-  ?
+      =/  pk  (parse-bid id)
+      ?~(pk & (kind-in-scope s kind.u.pk))
     ?&  (action-in-scope s kind.a)
         !(~(has in hide) (trim-cord (gs payload.a 'attr')))
+        (ref-ok (gs payload.a 'subject'))
+        (ref-ok (gs payload.a 'to'))
+        (ref-ok (gs payload.a 'from'))
+        (ref-ok (gs payload.a 'into'))
+        (ref-ok (gs payload.a 'situation'))
+        (ref-ok (gs (gj payload.a 'value') 'ref'))
     ==
   |=([id=@ta a=action] [id (scope-about a kinds.s)])
 ::  +deny-observe: why a key may not send this batch, or ~. The owner is
@@ -12874,6 +13132,8 @@
   =/  out=(unit @t)  (beyond ~(tap in about.a))
   ?^  out  `[400 (cat 3 'about: no such body ' u.out)]
   ?:  =(%merge kind.a)  `[403 'a key may not propose a merge']
+  ?:  &(?=(?(%fact %correct %resolve) kind.a) !write.s)
+    `[403 'read only key']
   (payload-refusal s kind.a payload.a (key-hide s policy))
 ::  +payload-refusal: why a key's action payload reaches beyond its
 ::  scope, or ~: a body it names (a message's to, a merge's pair)
@@ -13004,7 +13264,7 @@
 ::
 ++  browsing-skip-hosts
   ^-  (list @t)
-  :~  'localhost'  '127.0.0.1'
+  :~  'localhost'  '127.0.0.1'  '[::1]'
       'bank'  'chase.com'  'wellsfargo'  'citi.com'  'capitalone'  'americanexpress'  'discover.com'
       'paypal.com'  'venmo.com'  'schwab'  'fidelity'  'vanguard'  'etrade'  'robinhood'  'creditkarma'
       'usaa.com'  'navyfederal'  'ally.com'  'sofi.com'  'synchrony'  'coinbase'  'mint.intuit'
@@ -13030,9 +13290,20 @@
   |=  url=@t
   ^-  @t
   =/  t=tape  (trip (url-bare url))
-  =/  ends=(list @ud)  (murn "/?#:" |=(c=@tD (find ~[c] t)))
-  ?~  ends  (crip t)
-  (crip (scag (roll t.ends |=([a=@ud b=_i.ends] (min a b))) t))
+  =/  a-ends=(list @ud)  (murn "/?#" |=(c=@tD (find ~[c] t)))
+  =/  auth=tape
+    ?~  a-ends  t
+    (scag (roll t.a-ends |=([a=@ud b=_i.a-ends] (min a b))) t)
+  ::  strip userinfo up to the last '@' so user:pass@bank.com resolves to bank.com
+  =/  at=(unit @ud)
+    =/  rev=(unit @ud)  (find "@" (flop auth))
+    ?~(rev ~ `(sub (lent auth) +(u.rev)))
+  =/  hp=tape  ?~(at auth (slag +(u.at) auth))
+  ::  bracketed IPv6 literal [::1]:8080 -> [::1]
+  ?:  =("[" (scag 1 hp))
+    =/  rb=(unit @ud)  (find "]" hp)
+    ?~(rb '' (crip (scag +(u.rb) hp)))
+  (crip (scag (fall (find ":" hp) (lent hp)) hp))
 ++  browsing-skip
   |=  [url=@t exclude=(list @t)]
   ^-  ?
@@ -13405,6 +13676,7 @@
   ?~  ts  ~
   =/  ymd=(unit [y=@ud m=@ud d=@ud])  (rush day ;~((glue hep) dem dem dem))
   ?~  ymd  ~
+  ?.  &((gth y.u.ymd 0) (gte m.u.ymd 1) (lte m.u.ymd 12) (gte d.u.ymd 1) (lte d.u.ymd 31))  ~
   ?.  =(1 (dow y.u.ymd m.u.ymd d.u.ymd))  ~
   ~[(cat 3 'This week you have been into ' (join-cords ', ' ts))]
 ::  +like-acts: each topic not already a like of the owner's, and not
@@ -13469,7 +13741,7 @@
   ^-  json
   %-  pairs:enjs:format
   :~  ['kind' s+'task']
-      ['title' s+(rap 3 'Finish ' ?:(=('' title.p) (url-host url.p) title.p) '?' ~)]
+      ['title' s+(cut-utf8 (rap 3 'Finish ' ?:(=('' title.p) (url-host url.p) title.p) '?' ~) max-title)]
       ['about' a+(turn (skim hits.p |=(h=@t ?=(^ (find "/" (trip h))))) |=(h=@t `json`s+h))]
       ['payload' (pairs:enjs:format ~[['text' s+(cat 3 'Left unfinished: ' url.p)]])]
   ==
@@ -14200,7 +14472,7 @@
       [%'watches.json' [%o ~]]
       [%'search.json' [%o ~]]
       [%'search-last.json' [%o ~]]
-      [%'situation-shares.json' [%o ~]]
+      [%'sphere-trust.json' [%o ~]]
       [%'world.json' [%o ~]]
       [%'map.json' [%o ~]]
   ==
@@ -14220,7 +14492,7 @@
       %'sphere-shares.json'
       %'sphere-offers.json'
       %'sphere-follows.json'
-      %'sphere-trust.json'
+      %'situation-shares.json'
       %'peer-actions.json'
       %'feed-state.json'
       %'location.json'
@@ -14240,6 +14512,7 @@
 ++  validate-bundle
   |=  b=bundle
   ^-  (each bundle @t)
+  =/  ok-knot  |=(k=@ta ^-(? &(!=(%$ k) ((sane %ta) k))))
   =/  bchk=(unit @t)
     =|  seen=(set bid)
     =/  xs=(list loaded)  bodies.b
@@ -14251,8 +14524,19 @@
       `(cat 3 'import: body kind mismatch ' id.i.xs)
     ?:  (~(has in seen) id.i.xs)
       `(cat 3 'import: duplicate body ' id.i.xs)
-    ?:  (lien rows.i.xs |=(r=row =(%$ id.r)))
-      `(cat 3 'import: blank observation id on ' id.i.xs)
+    =/  rchk=(unit @t)
+      =|  rseen=(set @ta)
+      =/  rs=(list row)  rows.i.xs
+      |-
+      ?~  rs  ~
+      ?.  (ok-knot id.i.rs)
+        `(cat 3 'import: bad observation id on ' id.i.xs)
+      ?:  (~(has in rseen) id.i.rs)
+        `(cat 3 'import: duplicate observation id on ' id.i.xs)
+      ?.  =(subject.obs.i.rs id.i.xs)
+        `(cat 3 'import: observation subject mismatch on ' id.i.xs)
+      $(rs t.rs, rseen (~(put in rseen) id.i.rs))
+    ?^  rchk  rchk
     $(xs t.xs, seen (~(put in seen) id.i.xs))
   ?^  bchk  [%| u.bchk]
   =/  achk=(unit @t)
@@ -14260,11 +14544,26 @@
     =/  xs=(list [id=@ta a=action])  actions.b
     |-
     ?~  xs  ~
-    ?:  =(%$ id.i.xs)  `'import: blank action id'
+    ?.  (ok-knot id.i.xs)  `'import: bad action id'
     ?:  (~(has in seen) id.i.xs)
       `(cat 3 'import: duplicate action ' id.i.xs)
     $(xs t.xs, seen (~(put in seen) id.i.xs))
   ?^  achk  [%| u.achk]
+  =/  sub-ok
+    |=  [label=@t m=(map @ta (map @ta json))]
+    ^-  (unit @t)
+    =/  ks=(list [@ta (map @ta json)])  ~(tap by m)
+    |-
+    ?~  ks  ~
+    ?.  (levy ~(tap in ~(key by +.i.ks)) ok-knot)
+      `(cat 3 'import: bad filename in ' label)
+    $(ks t.ks)
+  =/  dchk=(unit @t)  (sub-ok 'dirs' dirs.b)
+  ?^  dchk  [%| u.dchk]
+  =/  vchk=(unit @t)  (sub-ok 'verdicts' verdicts.b)
+  ?^  vchk  [%| u.vchk]
+  =/  brchk=(unit @t)  (sub-ok 'browsing' browsing.b)
+  ?^  brchk  [%| u.brchk]
   [%& b(log ?:(?=([%a *] log.b) log.b [%a ~]))]
 ::  +rewrite-chat-people: when moving to a new ship whose chat.json
 ::  maps the old ship to person/me, also map our ship to person/me so
@@ -14284,12 +14583,10 @@
     |=  [k=@t v=json]
     &(=(old (ship-key k)) =([%s 'person/me'] v))
   ?.  has-old  doc
-  =/  has-neo=?
-    %+  lien  ~(tap by p.u.pj)
-    |=  [k=@t v=json]
-    =(neo (ship-key k))
-  ?:  has-neo  doc
-  [%o (~(put by p.doc) 'people' [%o (~(put by p.u.pj) neo s+'person/me')])]
+  =/  cleaned=(map @t json)
+    %-  ~(gas by *(map @t json))
+    (skip ~(tap by p.u.pj) |=([k=@t *] =(neo (ship-key k))))
+  [%o (~(put by p.doc) 'people' [%o (~(put by cleaned) neo s+'person/me')])]
 ::  +rewrite-bundle: prepare a decoded bundle for landing on our ship.
 ::  Rewrites person/me's ship to our, clears any conflicting claim of our
 ::  ship on another body, ensures person/me exists, restricts docs/dirs
@@ -14299,15 +14596,26 @@
 ++  rewrite-bundle
   |=  [b=bundle our=@p now=@da]
   ^-  bundle
+  =/  neo=@t  (scot %p our)
+  =/  moved=?  !=(from.b our)
   =/  bs=(list loaded)
     %+  turn  bodies.b
     |=  l=loaded
     ^-  loaded
     ?:  =('person/me' id.l)
       l(ship.body `our)
-    ?:  =(`our ship.body.l)
-      l(ship.body ~)
-    l
+    =?  ship.body.l  =(`our ship.body.l)  ~
+    ?.  moved  l
+    =/  als=(set @t)
+      %-  silt
+      (skip ~(tap in aliases.body.l) |=(a=@t =(neo (ship-key a))))
+    =/  rs=(list row)
+      %+  turn  rows.l
+      |=  r=row
+      ?.  &(=('ship' attr.obs.r) !retracted.obs.r =(neo (ship-key (ref-or-text value.obs.r))))
+        r
+      r(retracted.obs &, note.obs 'retracted on ship transfer')
+    l(aliases.body als, rows rs)
   =?  bs  !(lien bs |=(l=loaded =('person/me' id.l)))
     [['person/me' [%person 'me' (sy `(list @t)`~['me' 'I']) now `our] ~] bs]
   =/  allow-docs=(set @ta)  (sy (turn export-docs |=([k=@ta *] k)))

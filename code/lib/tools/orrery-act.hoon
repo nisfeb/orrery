@@ -28,7 +28,7 @@
   ::  an action about person/me on a fresh instance needs it laid first
   ;<  ok=?  bind:m  ensure-me:om
   ?.  ok  (pure:m (fail:om 'orrery: peek refused'))
-  =/  who=@t  (fall (arg:om args.st 'by') 'mcp')
+  =/  who=@t  (fall (arg-nonempty:om args.st 'by') 'mcp')
   =/  jon=json
     :-  %o
     %-  ~(gas by *(map @t json))
@@ -45,13 +45,25 @@
   ?:  ?=(%| -.missing)  (pure:m (fail:om p.missing))
   ?^  p.missing  (pure:m (fail:om (cat 3 'about: no such body ' u.p.missing)))
   ;<  policy=json  bind:m  (read-json:om / %'policy.json')
+  ;<  peer-j=json  bind:m  (read-json:om / %'peer-actions.json')
+  =/  peer=(map @t json)  ?:(?=([%o *] peer-j) p.peer-j ~)
   ;<  all=(list [id=@ta a=action:orr])  bind:m  load-actions:om
   =/  twin=(unit [id=@ta a=action:orr])  (open-twin:om all kind.p.got title.p.got)
   ?^  twin
     %-  pure:m
     %-  text:om
     (pairs:enjs:format ~[['id' s+id.u.twin] ['status' s+status.a.u.twin] ['existing' b+&]])
-  =/  a=action:orr  p.got(status (initial-status:orr kind.p.got (auto-of:orr policy)))
+  =/  crossing=?  ?=(^ (act-twin:orr p.got))
+  ?:  ?&  !crossing
+          %+  lien  ~(val by peer)
+          |=(v=json &(=(`@t`kind.p.got (gs:orr v 'kind')) =(title.p.got (gs:orr v 'title'))))
+      ==
+    (pure:m (fail:om 'an open action with this kind and title exists on the other ship'))
+  =/  own=?  (own-todo:orr p.got)
+  =/  foreign=?  =(foreign-todo-by:orr by.p.got)
+  =/  shipped=?  ?=(^ (slaw %p by.p.got))
+  =/  auto=?  &(!crossing !foreign !shipped |(own =(%approved (initial-status:orr kind.p.got (auto-of:orr policy)))))
+  =/  a=action:orr  p.got(status ?:(auto %approved %proposed))
   ::  the writer runs the channel rule before it stores the action, and
   ::  a rewritten via changes the id: the answer names the one it stores
   ;<  bodies=(list loaded:orr)  bind:m  load-bodies:om

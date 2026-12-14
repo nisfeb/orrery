@@ -116,7 +116,7 @@
   // canvas; a click picks a node or an edge and the pane beside it
   // says what the ship knows. The list a hundred bodies made was not
   // something to read; the shape of the connections is.
-  var KIND_COLORS = { person: '#f9a804', place: '#3b82f6', thing: '#10b981', org: '#8b5cf6', situation: '#ef4444', activity: '#f97316', note: '#6b7280' };
+  var KIND_COLORS = { person: '#f9a804', place: '#3b82f6', thing: '#10b981', org: '#8b5cf6', situation: '#ef4444', activity: '#f97316', note: '#6b7280', sphere: '#0f766e' };
   var EVENT_KINDS = { situation: true, activity: true };
   // hidden: the kinds the owner turned off (version 68), each a
   // checkbox above the diagram. A hidden event kind (situation,
@@ -1098,12 +1098,16 @@
   // one block of the raw beacon stream: only its "event:" and "data:"
   // lines carry anything
   function sseEvent(block) {
-    var name = '', data = '';
-    String(block).split('\n').forEach(function (ln) {
-      if (ln.indexOf('event: ') === 0) name = ln.slice(7).trim();
-      else if (ln.indexOf('data: ') === 0) data = ln.slice(6).trim();
+    var name = '', data = [];
+    String(block).replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').forEach(function (ln) {
+      if (ln.indexOf('event:') === 0) name = ln.slice(6).trim();
+      else if (ln.indexOf('data:') === 0) {
+        var v = ln.slice(5);
+        if (v.charAt(0) === ' ') v = v.slice(1);
+        data.push(v);
+      }
     });
-    return { name: name, data: data };
+    return { name: name, data: data.join('\n').trim() };
   }
 
   // ---- the explorer (version 132): what the ship knows, where each
@@ -1404,7 +1408,7 @@
   // ponytail: the repulsion is every pair, fine to a thousand bodies;
   // a grid when it shows.
   var coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-  var graphPos = Object.create(null), graphView = { zoom: 1, px: 0, py: 0, picked: null, focus: null, past: false, hidden: Object.assign({}, DEFAULT_HIDDEN), touching: 0 }, graphTimer = null, graphState = null;
+  var graphPos = Object.create(null), graphView = { zoom: 1, px: 0, py: 0, picked: null, focus: null, past: false, hidden: Object.assign({}, DEFAULT_HIDDEN), touching: 0 }, graphTimer = null, graphState = null, graphResize = null;
   function palette() {
     var cs = getComputedStyle(document.documentElement);
     function v(name, dflt) { return (cs.getPropertyValue(name) || '').trim() || dflt; }
@@ -1672,11 +1676,18 @@
       };
     });
     unmountGraph();
+    var resizeTimer = null;
+    graphResize = function () { clearTimeout(resizeTimer); resizeTimer = setTimeout(wake, 80); };
+    window.addEventListener('resize', graphResize);
     if (graphView.picked) { var again = graphView.picked.attr ? null : full.byId[graphView.picked.id]; pick(again || null); }
     else pick(null);
     wake();
   }
-  function unmountGraph() { if (graphTimer) cancelAnimationFrame(graphTimer); graphTimer = null; }
+  function unmountGraph() {
+    if (graphTimer) cancelAnimationFrame(graphTimer);
+    graphTimer = null;
+    if (graphResize) { window.removeEventListener('resize', graphResize); graphResize = null; }
+  }
   var view = document.getElementById('view');
   var statusEl = document.getElementById('status');
   var countEl = document.getElementById('inbox-count');
@@ -1811,7 +1822,7 @@
       // the very answer drawn already needs no drawing again; asked before
       // the answer is kept below, or every answer would look drawn
       var again = seen[v.here] === d && drawn === v.here;
-      var s = v.name === 'body' ? d[1] : v.name === 'explore' ? d[0] : (v.name === 'bodies' || v.name === 'inbox') ? d : null;
+      var s = v.name === 'body' ? d[1] : (v.name === 'explore' || v.name === 'sharing') ? d[0] : (v.name === 'bodies' || v.name === 'inbox' || v.name === 'spheres') ? d : null;
       if (awaitMove > 0 && s) {
         var still = awaitGone ? (s.bodies || []).some(function (x) { return awaitGone.indexOf(x.id) >= 0; }) : s.rev === before;
         if (still) { awaitMove -= 1; if (awaitMove > 0) setTimeout(function () { refresh(!dirty); }, 1000); }
@@ -1822,8 +1833,8 @@
         if (typeof s.rev === 'number') lastRev = String(s.rev);
         var n = (s.actions || []).filter(function (a) { return a.status === 'proposed'; }).length;
         countEl.textContent = n ? String(n) : '';
-        // the state answers the bodies view and the inbox alike
-        seen['bodies '] = s; seen['inbox '] = s;
+        // the state answers the bodies, inbox and spheres views alike
+        seen['bodies '] = s; seen['inbox '] = s; seen['spheres '] = s;
       }
       seen[v.here] = d;
       // the owner moved on while it was out: kept, not drawn over the
@@ -1853,15 +1864,21 @@
     loc = loc || {};
     var out = '<div class="card" id="location-card"><h2>Location</h2><p class="muted">Share where you are with someone for a while; it stops by itself at the time you set, or when you get home. ' +
       'Your position is never kept as a fact, and the other ship keeps only the latest.</p>';
-    var mine = loc.out || [], theirs = loc.in || [], peers = loc.peers || [];
+    var mine = loc.out || [], theirs = loc.in || [], peers = loc.peers || [], asks = loc.asks || [];
     var nameOf = function (ship) { var p = peers.filter(function (x) { return x.ship === ship; })[0]; return p ? p.name : ship; };
     if (mine.length) out += '<ul>' + mine.map(function (g) {
-      return '<li>Sharing with ' + esc(nameOf(g.ship)) + ' ' + (g.until ? 'until ' + fmtTime(g.until) : '') + (g.home ? (g.until ? ' or ' : '') + 'until you are home' : '') +
+      var when = g.always ? 'until stopped' : ((g.until ? 'until ' + fmtTime(g.until) : '') + (g.home ? (g.until ? ' or ' : '') + 'until you are home' : ''));
+      return '<li>Sharing with ' + esc(nameOf(g.ship)) + (when ? ' ' + when : '') +
         (g.exact ? '' : ', to about a kilometre') + ' <button class="small" data-loc-stop="' + esc(g.ship) + '">stop</button></li>';
     }).join('') + '</ul>';
     if (theirs.length) out += '<ul>' + theirs.map(function (e) {
       return '<li>' + esc(e.name || e.ship) + ' is sharing: ' + (e.km_from_home != null ? esc(String(e.km_from_home)) + ' km from home' : 'where they are') + ', ' + fmtTime(e.at) +
         (e.until ? ', until ' + fmtTime(e.until) : '') + '</li>';
+    }).join('') + '</ul>';
+    if (asks.length) out += '<h3>Asking to share with you</h3><ul>' + asks.map(function (a) {
+      return '<li><code>' + esc(a.ship) + '</code> wants to share their location' + (a.asked ? ' (since ' + fmtTime(a.asked) + ')' : '') +
+        ' <button class="small" data-loc-accept="' + esc(a.ship) + '">accept</button>' +
+        '<button class="small danger" data-loc-decline="' + esc(a.ship) + '">decline</button></li>';
     }).join('') + '</ul>';
     if (!peers.length) return out + '<p class="muted">No one here has a ship to share with yet.</p></div>';
     out += '<div id="loc-form"><p><label class="field">with <select name="ship">' + peers.map(function (p) { return '<option value="' + esc(p.ship) + '">' + esc(p.name) + '</option>'; }).join('') + '</select></label> ' +
@@ -2118,7 +2135,7 @@
   // after a share moves: the view again, and the body card
   // what a sharing button did, said again once the redraw is done
   var pending = '';
-  function shared(msg) { say(msg); pending = msg; setTimeout(function () { refresh(true); fillBodySharing(); }, 800); }
+  function shared(msg) { dirty = false; say(msg); pending = msg; setTimeout(function () { refresh(true); fillBodySharing(); }, 800); }
   // pairing (version 91): a sphere another ship shares is matched to what
   // you hold before any of it comes in; a match by name only is yours to
   // say is the same thing, or not
@@ -2263,12 +2280,8 @@
     } else if (b.dataset.savePrefs) {
       var style = (document.getElementById('pref-style') || {}).value || '';
       var lines = ((document.getElementById('pref-list') || {}).value || '').split('\n').map(function (t) { return t.trim(); }).filter(Boolean);
-      api('/schema').then(function (sch) {
-        sch = sch && typeof sch === 'object' ? sch : {};
-        sch.style = style.trim();
-        sch.preferences = lines;
-        return post('/schema', sch, 'PUT');
-      }).then(function () { dirty = false; say('style and preferences saved'); refresh(true); }).catch(oops);
+      post('/preferences', { style: style.trim(), preferences: lines }, 'PUT')
+        .then(function () { dirty = false; say('style and preferences saved'); refresh(true); }).catch(oops);
     } else if (b.dataset.saveCals) {
       var todoCal = (document.getElementById('todo-cal') || {}).value || '', eventCal = (document.getElementById('event-cal') || {}).value || '';
       api('/policy').then(function (pol) {
@@ -2385,14 +2398,27 @@
         refresh(true);
       }).catch(oops);
     } else if (b.dataset.saveGenerator) {
+      var gf = generatorForm();
       say('saving generator settings');
-      post('/generator', generatorForm(), 'PUT').then(function () { dirty = false; say('generator saved'); }).catch(oops);
+      post('/generator', gf, 'PUT').then(function () {
+        var ak = view.querySelector('#generator input[name="api_key"]');
+        if (ak && gf.api_key) { ak.value = ''; ak.placeholder = 'a key is set; leave blank to keep it'; }
+        dirty = false;
+        say('generator saved');
+        refresh(true);
+      }).catch(oops);
     } else if (b.dataset.saveTravel) {
       var tv = function (name) { return field('#travel', name); };
       var tf = { enabled: !!view.querySelector('#travel input[name="enabled"]:checked'), lead_min: numOrNull(tv('lead_min')), buffer_min: numOrNull(tv('buffer_min')) };
       if (tv('token')) tf.token = tv('token');
       say('saving time to leave');
-      post('/travel', tf, 'PUT').then(function () { dirty = false; say('time to leave saved'); }).catch(oops);
+      post('/travel', tf, 'PUT').then(function () {
+        var tk = view.querySelector('#travel input[name="token"]');
+        if (tk && tf.token) { tk.value = ''; tk.placeholder = 'set; blank keeps it'; }
+        dirty = false;
+        say('time to leave saved');
+        refresh(true);
+      }).catch(oops);
     } else if (b.dataset.saveRhythm) {
       var rv = function (name) { return field('#rhythm', name); };
       var rf = {};
@@ -2407,7 +2433,11 @@
         home: !!view.querySelector('#loc-form input[name="home"]:checked'), precision: view.querySelector('#loc-form input[name="exact"]:checked') ? 'exact' : 'area' };
       if (lf.home && !lv('hours')) delete lf.hours;
       say('sharing your location');
-      post('/location/share', lf).then(function () { say('location shared'); fillLocation(); }).catch(oops);
+      post('/location/share', lf).then(function () { dirty = false; say('location shared'); fillLocation(); }).catch(oops);
+    } else if (b.dataset.locAccept) {
+      post('/location/accept', { ship: b.dataset.locAccept }).then(function () { say('accepted'); fillLocation(); }).catch(oops);
+    } else if (b.dataset.locDecline) {
+      post('/location/decline', { ship: b.dataset.locDecline }).then(function () { say('declined'); fillLocation(); }).catch(oops);
     } else if (b.dataset.acceptSphere) {
       if (!confirm('Accept this sphere? It lands on a new sphere here. Whatever ' + b.dataset.host + ' files under it comes in. In edit mode what you add to it goes back to them; you, and people with a ship, only once you file them under it yourself.')) return;
       post('/sphere-accept', { host: b.dataset.host, sphere: b.dataset.sphere }).then(function () { shared('accepted: the sphere comes in once any matches are paired'); }).catch(oops);
@@ -2454,13 +2484,15 @@
       post('/private', { id: b.dataset.private, private: b.dataset.keep === '1' }).then(function () { shared(b.dataset.keep === '1' ? 'kept to yourself' : 'shared again'); }).catch(oops);
     } else if (b.dataset.savePeerPush) {
       var choice = (view.querySelector('input[name="peer_push"]:checked') || {}).value || 'asks';
-      api('/policy').then(function (pol) { pol.peer_push = choice; return post('/policy', pol, 'PUT'); }).then(function () { say('saved'); }).catch(oops);
+      api('/policy').then(function (pol) { pol.peer_push = choice; return post('/policy', pol, 'PUT'); }).then(function () { dirty = false; say('saved'); }).catch(oops);
     } else if (b.dataset.priority) {
       post('/actions/' + seg(b.dataset.priority) + '/priority', { priority: b.dataset.level || '' }).then(function () { say(b.dataset.level ? 'marked high' : 'no longer high'); later(); }).catch(oops);
     } else if (b.dataset.snooze) {
       post('/actions/' + seg(b.dataset.snooze) + '/snooze', { minutes: 60 }).then(function () { say('snoozed for an hour'); later(); }).catch(oops);
     } else if (b.dataset.assign) {
-      var sel = (b.closest('.assign') || view).querySelector('[name="assign-who"]');
+      var box = b.closest('.assign') || view;
+      var sel = box.querySelector('[name="assign-who"]'), q = box.querySelector('.picker-q');
+      if (q && q.value.trim() && !(sel && sel.value)) { say('choose who to assign it to: type a name and pick one', true); return; }
       post('/actions/' + seg(b.dataset.assign) + '/assign', { assignee: sel ? sel.value : '' }).then(function () { say('assigned'); later(); }).catch(oops);
     } else if (b.dataset.pairThere) {
       post('/pairing', { key: b.dataset.pairKey, there: b.dataset.pairThere, same: b.dataset.pairSame === '1' })
@@ -2472,7 +2504,13 @@
       var sf = { enabled: !!view.querySelector('#search input[name="enabled"]:checked'), monthly_cap: numOrNull(sv('monthly_cap')) };
       if (sv('api_key')) sf.api_key = sv('api_key');
       say('saving place lookups');
-      post('/search', sf, 'PUT').then(function () { dirty = false; say('place lookups saved'); }).catch(oops);
+      post('/search', sf, 'PUT').then(function () {
+        var sk = view.querySelector('#search input[name="api_key"]');
+        if (sk && sf.api_key) { sk.value = ''; sk.placeholder = 'set; blank keeps it'; }
+        dirty = false;
+        say('place lookups saved');
+        refresh(true);
+      }).catch(oops);
     } else if (b.dataset.saveOutdoors) {
       var ov = function (name) { return field('#outdoors', name); };
       var of = { weather: !!view.querySelector('#outdoors input[name="weather"]:checked'), pota: !!view.querySelector('#outdoors input[name="pota"]:checked'),
@@ -2507,12 +2545,12 @@
       var item = chatLists[kind].filter(function (x) { return x.id === b.dataset.id; })[0] || { id: b.dataset.id };
       var li = document.createElement('li'); li.dataset.id = item.id;
       li.innerHTML = labelOf(item) + ' <button class="small" data-unpick="' + kind + '">remove</button>';
-      ul.appendChild(li); dirty = true;
+      ul.appendChild(li); dirty = true; edits += 1;
       var find = view.querySelector('#chat input[name="' + kind + '-find"]');
       view.querySelector('[data-matches="' + kind + '"]').innerHTML = matchesHtml(kind, find ? find.value : '');
     } else if (b.dataset.unpick) {
       var k2 = b.dataset.unpick, ul2 = b.closest('ul');
-      b.closest('li').remove(); dirty = true;
+      b.closest('li').remove(); dirty = true; edits += 1;
       if (!ul2.querySelector('li[data-id]')) ul2.innerHTML = '<li class="muted" data-empty="1">none picked</li>';
       var find2 = view.querySelector('#chat input[name="' + k2 + '-find"]');
       view.querySelector('[data-matches="' + k2 + '"]').innerHTML = matchesHtml(k2, find2 ? find2.value : '');
@@ -2522,7 +2560,7 @@
       say('saving chat settings');
       post('/chat', c, 'PUT').then(function () { dirty = false; say('chat saved'); refresh(true); }).catch(oops);
     } else if (b.dataset.chatWake) {
-      post('/chat/wake', {}).then(function () { say('reader woken; the card updates when the pass ends'); setTimeout(function () { refresh(true); }, 15000); }).catch(oops);
+      post('/chat/wake', {}).then(function () { say('reader woken; the card updates when the pass ends'); setTimeout(refresh, 15000); }).catch(oops);
     } else if (b.dataset.saveMail) {
       var mc = { enabled: !!view.querySelector('#mail input[name="enabled"]:checked'), model: field('#mail', 'model') };
       ['poll_minutes', 'backfill_hours', 'gate', 'escalate', 'max_daily_messages'].forEach(function (k) { var n = parseInt(field('#mail', k), 10); mc[k] = isNaN(n) ? null : n; });
@@ -2541,24 +2579,24 @@
       say('saving browsing settings');
       post('/browsing/settings', bc, 'PUT').then(function () { dirty = false; say('browsing saved'); refresh(true); }).catch(oops);
     } else if (b.dataset.browsingWake) {
-      post('/browsing/wake', {}).then(function () { say('browsing reader woken; the card updates when the pass ends'); setTimeout(function () { refresh(true); }, 15000); }).catch(oops);
+      post('/browsing/wake', {}).then(function () { say('browsing reader woken; the card updates when the pass ends'); setTimeout(refresh, 15000); }).catch(oops);
     } else if (b.dataset.readWake) {
-      post('/read/wake', {}).then(function () { say('reader woken'); setTimeout(function () { refresh(true); }, 8000); }).catch(oops);
+      post('/read/wake', {}).then(function () { say('reader woken'); setTimeout(refresh, 8000); }).catch(oops);
     } else if (b.dataset.mailWake) {
-      post('/mail/wake', {}).then(function () { say('mail reader woken; the card updates when the pass ends'); setTimeout(function () { refresh(true); }, 15000); }).catch(oops);
+      post('/mail/wake', {}).then(function () { say('mail reader woken; the card updates when the pass ends'); setTimeout(refresh, 15000); }).catch(oops);
     } else if (b.dataset.reviewWake) {
-      post('/review/wake', {}).then(function () { say('review on its way; the card updates when it is made'); setTimeout(function () { refresh(true); }, 15000); }).catch(oops);
+      post('/review/wake', {}).then(function () { say('review on its way; the card updates when it is made'); setTimeout(refresh, 15000); }).catch(oops);
     } else if (b.dataset.briefWake) {
-      post('/brief/wake', {}).then(function () { say('brief on its way; the card updates when it is made'); setTimeout(function () { refresh(true); }, 15000); }).catch(oops);
+      post('/brief/wake', {}).then(function () { say('brief on its way; the card updates when it is made'); setTimeout(refresh, 15000); }).catch(oops);
     } else if (b.dataset.webhook) {
       say('asking Telegram to send updates here');
       post('/telegram/webhook', {}).then(function (d) { say(d && d.ok ? 'webhook registered' : 'telegram said: ' + (d && d.description), !(d && d.ok)); }).catch(oops);
     } else if (b.dataset.wake) {
-      post('/telegram/wake', {}).then(function () { say('reader woken; the card updates when it has read'); setTimeout(function () { refresh(true); }, 20000); }).catch(oops);
+      post('/telegram/wake', {}).then(function () { say('reader woken; the card updates when it has read'); setTimeout(refresh, 20000); }).catch(oops);
     } else if (b.dataset.execWake) {
       // the pass follows within a second or two, so the card is read back soon after
       say('waking the executor');
-      post('/exec/wake', {}).then(function () { say('executor woken; the card updates when the pass ends'); setTimeout(function () { refresh(true); }, 5000); }).catch(oops);
+      post('/exec/wake', {}).then(function () { say('executor woken; the card updates when the pass ends'); setTimeout(refresh, 5000); }).catch(oops);
     } else if (b.dataset.webhookInfo) {
       say('asking Telegram');
       api('/telegram/webhook').then(function (d) {
@@ -2575,7 +2613,7 @@
       crypto.getRandomValues(bytes);
       var hex = Array.prototype.map.call(bytes, function (x) { return (x < 16 ? '0' : '') + x.toString(16); }).join('');
       var secretEl = view.querySelector('#telegram input[name="secret"]');
-      if (secretEl) { secretEl.value = hex; say('a secret is in the field; save telegram to keep it'); }
+      if (secretEl) { secretEl.value = hex; dirty = true; edits += 1; say('a secret is in the field; save telegram to keep it'); }
     } else if (b.dataset.export) {
       say('downloading snapshot');
       location.href = API + '/export';
@@ -2615,6 +2653,10 @@
       }).then(function (d) {
         pendingImport = null;
         dirty = false;
+        lastState = null; lastRev = null;
+        seen = Object.create(null);
+        extrasHeld = null; extrasAt = 0; factsHeld = null;
+        tidyGone = Object.create(null); graphPos = Object.create(null); replied = Object.create(null);
         say('imported ' + (d.bodies || 0) + ' bodies, ' + (d.observations || 0) + ' observations, ' + (d.actions || 0) + ' actions from ' + (d.from_ship || ''));
         refresh(true);
       }).catch(function (e) {
@@ -2725,14 +2767,25 @@
     // Focus leaves the box before the click, so a redraw is not held by it.
     if (btn) { e.preventDefault(); el.blur(); btn.focus(); btn.click(); }
   });
+  function isFilterControl(el) {
+    if (!el) return false;
+    if (el.id === 'graph-find' || el.id === 'graph-past') return true;
+    return !!(el.dataset && (el.dataset.explore !== undefined || el.dataset.facts !== undefined || el.dataset.kind !== undefined));
+  }
   view.addEventListener('input', function (e) {
     var el = e.target;
-    if (el && el.dataset && (el.dataset.explore !== undefined || el.dataset.facts !== undefined)) return;
+    if (isFilterControl(el)) return;
     if (el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT')) { dirty = true; edits += 1; }
   });
   view.addEventListener('change', function (e) {
-    if (e.target && e.target.dataset && (e.target.dataset.explore !== undefined || e.target.dataset.facts !== undefined)) return;
-    if (e.target && (e.target.tagName === 'SELECT' || (e.target.tagName === 'INPUT' && e.target.type === 'file'))) { dirty = true; edits += 1; }
+    var el = e.target;
+    if (isFilterControl(el)) return;
+    if (el && el.tagName === 'INPUT' && el.type === 'file' && el.name === 'bundle') {
+      pendingImport = null;
+      var box = document.getElementById('import-preview');
+      if (box) box.innerHTML = '';
+    }
+    if (el && (el.tagName === 'SELECT' || (el.tagName === 'INPUT' && el.type === 'file'))) { dirty = true; edits += 1; }
   });
   ['input', 'change'].forEach(function (t) {
     view.addEventListener(t, function (e) {
@@ -2789,15 +2842,18 @@
     timer = setTimeout(function () { if (!editing()) refresh(); }, 300);
   }
   async function stream() {
+    var streamDown = false;
     for (;;) {
       if (document.hidden) { await new Promise(function (r) { setTimeout(r, 1000); }); continue; }
       try {
         var resp = await fetch(KEEP, { headers: { Accept: 'text/event-stream' } });
         if (!resp.ok) {
+          streamDown = true;
           say('live updates off', true);
           await new Promise(function (r) { setTimeout(r, 30000); });
           continue;
         }
+        if (streamDown) { streamDown = false; say(''); }
         var rd = resp.body.getReader();
         var dec = new TextDecoder();
         var buf = '';
@@ -2805,15 +2861,15 @@
           var chunk = await rd.read();
           if (chunk.done) break;
           buf += dec.decode(chunk.value, { stream: true });
-          var evs = buf.split('\n\n');
+          var evs = buf.split(/\r?\n\r?\n/);
           buf = evs.pop();
           evs.forEach(function (ev) {
             if (document.hidden) return;
             var parsed = sseEvent(ev);
             var name = parsed.name, data = parsed.data;
             if (!name || name.slice(-4) !== '/rev') return;
-            if (name.indexOf('old') === 0) { if (lastRev !== null && data && data !== lastRev) bumped(); lastRev = data; return; }
-            lastRev = data;
+            if (name.indexOf('old') === 0) { if (lastRev !== null && data && data !== lastRev) bumped(); if (data) lastRev = data; return; }
+            if (data) lastRev = data;
             bumped();
           });
         }

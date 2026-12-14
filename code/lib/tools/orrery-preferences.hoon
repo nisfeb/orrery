@@ -33,7 +33,7 @@
   ?:  =(~ given)  (pure:m (text:om (preferences-json:orr schema)))
   =/  req  (de-preferences:orr [%o given])
   ?:  ?=(%| -.req)  (pure:m (fail:om p.req))
-  =/  who=@t  (fall (arg:om args.st 'by') 'mcp')
+  =/  who=@t  (fall (arg-nonempty:om args.st 'by') 'mcp')
   ?:  (gth (met 3 who) max-by:orr)  (pure:m (fail:om 'by: over 64 bytes'))
   ;<  err=(unit tang)  bind:m
     (poke-writer:om [%o (~(gas by given) ~[['op' s+'set-preferences'] ['by' s+who]])])

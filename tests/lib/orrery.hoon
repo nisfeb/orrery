@@ -1893,4 +1893,129 @@
         '},{"geometry":{"coordinates":[-73.97,40.76],"type":"Point"},"type":"Feature","properties":{"orrery":"situation/h-obj","name":"situation/h-obj","kind":"situation"}}],"type":"FeatureCollection"}'
     ==
   (expect-eq !>(want) !>((en:json:html (map-doc:orr all ~ (add t0 ~m1) cache))))
+::  hardening regressions: security, DST/time, merge, grounding, export/import
+++  test-hardening-security
+  =/  our=@p  ~zod
+  =/  src=@p  ~bus
+  =/  at=@da  t0
+  ::  land-subject-safe: untrusted peer cannot overwrite held body via as[our]
+  =/  held=(set @t)  (sy ~['person/alice'])
+  =/  as-j=json  (pairs:enjs:format ~[['~zod' s+'person/alice']])
+  =/  landed-untrusted=@t  (land-subject-safe:orr 'person/peer-a' as-j src our ~ ~ held ~)
+  =/  landed-vouched=@t  (land-subject-safe:orr 'person/peer-a' as-j src our ~ ~ held (sy ~['person/alice']))
+  ::  act-refusal: read-only key cannot propose fact/correct/resolve
+  =/  ro=actor:orr  [| 'ro' `[(sy ~[%person]) (sy ~[%task %fact %correct %resolve]) | |]]
+  =/  rw=actor:orr  [| 'rw' `[(sy ~[%person]) (sy ~[%task %fact %correct %resolve]) & |]]
+  =/  mk-act
+    |=  [k=@tas p=json]
+    ^-  action:orr
+    [k 'Do' p (sy ~['person/alice']) ~ 'agent' at %proposed '' ~]
+  ::  scope-schema: strips hide keys from kinds.*.notes and filters payloads
+  =/  sch=json
+    %-  pairs:enjs:format
+    :~  ['kinds' (pairs:enjs:format ~[['person' (pairs:enjs:format ~[['notes' (pairs:enjs:format ~[['phone' s+'p'] ['secret' s+'s']])]])]])]
+        ['payloads' (pairs:enjs:format ~[['task' s+'t'] ['message' s+'m']])]
+    ==
+  =/  hs=scope:orr  [(sy ~[%person]) (sy ~[%task]) | |]
+  =/  scoped=json  (scope-schema:orr sch hs (sy ~['secret']))
+  ::  view-of: filters out actions whose payload body refs are outside scope kinds
+  =/  act-ok=action:orr  (mk-act %task (pairs:enjs:format ~[['to' s+'person/alice']]))
+  =/  act-leak=action:orr  (mk-act %task (pairs:enjs:format ~[['situation' s+'situation/secret']]))
+  =/  shown=(list [id=@ta a=action:orr])  acts:(view-of:orr [| 'k' `hs] ~ ~[['a1' act-ok] ['a2' act-leak]] ~)
+  ::  rule-of-entry: handles CRLF, uppercase, and quoted source
+  =/  rn-crlf=@t  '---\0d\0asource: "AGENT"\0d\0a---\0d\0aBody'
+  ::  creds-save: never persists vendor url/key from Armillary offer, even if own_key is flipped
+  =/  offer=json
+    %-  pairs:enjs:format
+    :~  ['base_url' s+'https://vendor.example/v1']
+        ['key' s+'sk-vendor']
+        ['suggested' (pairs:enjs:format ~[['models' (pairs:enjs:format ~[['default' s+'m1']])]])]
+    ==
+  =/  saved-vendor=json  (creds-save:orr 'generator' [%o ~] `offer (malt `(list [@t json])`~[['model' s+'m2'] ['own_key' b+&]]))
+  ;:  weld
+    (expect !>(!=('person/alice' landed-untrusted)))
+    (expect-eq !>('person/alice') !>(landed-vouched))
+    (expect !>(?=(^ (act-refusal:orr ro (mk-act %fact [%o ~]) [%o ~]))))
+    (expect !>(?=(^ (act-refusal:orr ro (mk-act %correct [%o ~]) [%o ~]))))
+    (expect !>(?=(^ (act-refusal:orr ro (mk-act %resolve [%o ~]) [%o ~]))))
+    (expect-eq !>(`(unit [@ud @t])`~) !>((act-refusal:orr ro (mk-act %task [%o ~]) [%o ~])))
+    (expect-eq !>(`(unit [@ud @t])`~) !>((act-refusal:orr rw (mk-act %fact [%o ~]) [%o ~])))
+    (expect-eq !>(~) !>((gj:orr (gj:orr (gj:orr (gj:orr scoped 'kinds') 'person') 'notes') 'secret')))
+    (expect-eq !>(s+'p') !>((gj:orr (gj:orr (gj:orr (gj:orr scoped 'kinds') 'person') 'notes') 'phone')))
+    (expect-eq !>(~) !>((gj:orr (gj:orr scoped 'payloads') 'message')))
+    (expect-eq !>(s+'t') !>((gj:orr (gj:orr scoped 'payloads') 'task')))
+    (expect-eq !>(`(list @ta)`~['a1']) !>((turn shown |=([id=@ta a=action:orr] id))))
+    (expect-eq !>(`(unit @t)`~) !>((rule-of-entry:orr rn-crlf)))
+    (expect !>(!(cred-url-ok:orr 'https://good.example@127.0.0.1/v1')))
+    (expect !>(!(cred-url-ok:orr 'http://[::1].evil.example/v1')))
+    (expect !>((cred-url-ok:orr 'http://[::1]:8080/v1')))
+    (expect !>((cred-url-ok:orr 'https://api.openai.com/v1')))
+    (expect-eq !>('127.0.0.1') !>((url-host:orr 'http://user@127.0.0.1:8080/a')))
+    (expect-eq !>('[::1]') !>((url-host:orr 'http://[::1]:8080/a')))
+    (expect-eq !>(~) !>((gj:orr saved-vendor 'url')))
+    (expect-eq !>(~) !>((gj:orr saved-vendor 'api_key')))
+  ==
+++  test-hardening-time-and-math
+  ::  AU autumn DST transition: Sydney (UTC+10 std, +11 dst) ends first Sunday of April at 02:00 AEST (2026-04-04T16:00:00Z)
+  =/  syd=zone:orr  [| 600 660 %au]
+  =/  au-before=@da  ~2026.4.4..15.30.00
+  =/  au-after=@da   ~2026.4.4..16.30.00
+  ::  utc-of: no double-shift during US EDT (2026-07-01 12:00 America/New_York = 16:00 UTC)
+  =/  ny-summer=@da  (utc-of:orr ~2026.7.1..12.00.00 'America/New_York')
+  ::  ms-of / da-of-ms round-trip: never drifts down by 1ms
+  =/  ms0=@ud  1.789.600.000.123
+  =/  ms1=@ud  (ms-of:orr (da-of-ms:orr ms0))
+  ::  micro-of: negative -> 0, leading dot -> 5000
+  ::  coordinate: 90.5 rejected, 90.0 accepted
+  ;:  weld
+    (expect !>((in-dst:orr syd au-before)))
+    (expect !>(!(in-dst:orr syd au-after)))
+    (expect-eq !>(~2026.7.1..16.00.00) !>(ny-summer))
+    (expect-eq !>(ms0) !>(ms1))
+    (expect-eq !>(0) !>((micro-of:orr %'-5.25')))
+    (expect-eq !>(5.000) !>((micro-of:orr %'.005')))
+    (expect !>(!(coordinate:orr '90.5' 90)))
+    (expect !>((coordinate:orr '90.0' 90)))
+    (expect !>(!(coordinate:orr '-180.0001' 180)))
+  ==
+++  test-hardening-model-and-export
+  =/  at=@da  t0
+  ::  repoint preserves extra keys like "days"
+  =/  ref-days=json  (pairs:enjs:format ~[['ref' s+'person/old'] ['days' (numb:enjs:format 3)]])
+  =/  r0=row:orr  ['obs1' ['situation/s' 'waiting-on' ref-days at ~ 90 ['user' ''] 'owner' at | '']]
+  =/  rep=row:orr  (repoint:orr r0 'person/new' (add at ~s1))
+  ::  brief-json extracts waiting_on from ref object
+  =/  sit=loaded:orr
+    :+  'situation/s'  [%situation 'Trip' ~ at ~]
+    :~  ['o1' ['situation/s' 'status' s+'open' at ~ 90 ['user' ''] 'owner' at | '']]
+        ['o2' ['situation/s' 'waiting-on' (pairs:enjs:format ~[['ref' s+'person/bob']]) at ~ 90 ['user' ''] 'owner' at | '']]
+    ==
+  =/  bj=json  (brief-json:orr ~[sit] ~ ~ (add at ~m1) 'morning' (numb:enjs:format 1) [%o ~])
+  =/  b-sit=json  =/(ss (ga:orr bj 'situations') ?~(ss ~ i.ss))
+  ::  de-rhythm: explicit empty strings disable weekend window
+  =/  rh=rhythm:orr  (de-rhythm:orr (pairs:enjs:format ~[['weekend_from' s+''] ['weekend_to' s+'']]))
+  ::  writer-op-of %fact accepts ref + days object
+  =/  act-fact=action:orr
+    [%fact 'Wait' (pairs:enjs:format ~[['subject' s+'situation/s'] ['attr' s+'waiting-on'] ['value' ref-days]]) (sy ~['situation/s']) ~ 'owner' at %approved '' ~]
+  =/  wop=(each json @t)  (writer-op-of:orr 'f1' act-fact (add at ~m1))
+  ::  validate-bundle rejects duplicate obs ids and non-knot obs ids
+  =/  dup-row=row:orr  ['o1' ['person/a' 'phone' s+'123' at ~ 90 ['user' ''] 'owner' at | '']]
+  =/  bad-dup=bundle:orr
+    [%1 ~zod at version:orr ~[['person/a' [%person 'A' ~ at ~] ~[dup-row dup-row]]] ~ ~ ~ ~ ~ [%a ~]]
+  =/  bad-knot=bundle:orr
+    [%1 ~zod at version:orr ~[['person/a' [%person 'A' ~ at ~] ~[[`@ta`'Bad Key!' obs.dup-row]]]] ~ ~ ~ ~ ~ [%a ~]]
+  =/  v-dup  (validate-bundle:orr bad-dup)
+  =/  v-knot  (validate-bundle:orr bad-knot)
+  ;:  weld
+    (expect-eq !>(s+'person/new') !>((gj:orr value.obs.rep 'ref')))
+    (expect-eq !>((numb:enjs:format 3)) !>((gj:orr value.obs.rep 'days')))
+    (expect-eq !>(s+'person/bob') !>((gj:orr b-sit 'waiting_on')))
+    (expect-eq !>(`(unit [@ud @ud])`~) !>(weekend.rh))
+    (expect !>(?=(%& -.wop)))
+    (expect !>((lien export-docs:orr |=([k=@ta *] =(k %'sphere-trust.json')))))
+    (expect !>(!(lien export-docs:orr |=([k=@ta *] =(k %'situation-shares.json')))))
+    (expect !>((lien share-docs:orr |=(k=@ta =(k %'situation-shares.json')))))
+    (expect !>(?=(%| -.v-dup)))
+    (expect !>(?=(%| -.v-knot)))
+  ==
 --

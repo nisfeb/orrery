@@ -19,10 +19,11 @@
   =/  m  (fiber:fiber:nexus ,tool-result:tools)
   ^-  form:m
   ;<  st=tool-state:tools  bind:m  (get-state-as:io ,tool-state:tools)
-  =/  doc=json  (arg-json:om args.st 'schema')
-  ?~  doc
+  =/  has=(unit json)  (~(get by args.st) 'schema')
+  ?~  has
     ;<  schema=json  bind:m  (read-json:om / %'schema.json')
     (pure:m (text:om schema))
+  =/  doc=json  u.has
   ?.  ?=([%o *] doc)  (pure:m (fail:om 'a JSON object is required'))
   ;<  err=(unit tang)  bind:m
     (poke-writer:om (pairs:enjs:format ~[['op' s+'set-schema'] ['doc' doc]]))

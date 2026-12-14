@@ -19,6 +19,12 @@
   ?~  v  ~
   ?.  ?=([%s *] u.v)  ~
   `p.u.v
+++  arg-nonempty
+  |=  [args=(map @t json) key=@t]
+  ^-  (unit @t)
+  =/  v=(unit @t)  (arg args key)
+  ?~  v  ~
+  ?:(=('' u.v) ~ v)
 ++  arg-json
   |=  [args=(map @t json) key=@t]
   ^-  json
@@ -70,8 +76,8 @@
   ;<  ex=(unit ?)  bind:m  (exists (body-dir %person %me) %body)
   ?~  ex  (pure:m |)
   ?:  u.ex  (pure:m &)
-  ;<  *  bind:m  (poke-writer (pairs:enjs:format ~[['op' s+'ensure-me']]))
-  (pure:m &)
+  ;<  err=(unit tang)  bind:m  (poke-writer (pairs:enjs:format ~[['op' s+'ensure-me']]))
+  (pure:m ?=(~ err))
 ::  ==  the walkers, the same shapes the nexus reads
 ::
 ++  load-bodies

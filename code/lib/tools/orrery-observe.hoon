@@ -21,7 +21,7 @@
   =/  m  (fiber:fiber:nexus ,tool-result:tools)
   ^-  form:m
   ;<  st=tool-state:tools  bind:m  (get-state-as:io ,tool-state:tools)
-  =/  who=@t  (fall (arg:om args.st 'by') 'mcp')
+  =/  who=@t  (fall (arg-nonempty:om args.st 'by') 'mcp')
   =/  bodies=json  (arg-json:om args.st 'bodies')
   =/  observations=json  (arg-json:om args.st 'observations')
   ?.  |(?=(~ bodies) ?=([%a *] bodies))  (pure:m (fail:om 'bodies: expected an array'))
@@ -48,7 +48,14 @@
         ['observations' a+all-obs]
     ==
   =/  prep  (prep-observe:orr shown now who)
-  =/  items=(list (each obs:orr @t))  (mark-reserved:orr all-obs obs.prep)
+  ;<  cs=json  bind:m  (read-json:om / %'corrections.json')
+  =/  items=(list (each obs:orr @t))
+    %+  turn  (strike-obs:orr (mark-reserved:orr all-obs obs.prep) (de-corrections:orr cs))
+    |=  e=(each obs:orr @t)
+    ?.  &(?=(%& -.e) =('sphere' attr.p.e))  e
+    =/  sp=(unit @t)  (sphere-of:orr value.p.e)
+    ?~  sp  [%| (cat 3 'not a sphere: ' (ref-or-text:orr value.p.e))]
+    [%& p.e(value (pairs:enjs:format ~[['ref' s+u.sp]]))]
   ;<  ok=?  bind:m  ensure-me:om
   ?.  ok  (pure:m (fail:om 'orrery: peek refused'))
   ;<  bodies-res=(list json)  bind:m  (body-results:om bodies.prep ~ ~)
