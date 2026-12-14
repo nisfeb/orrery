@@ -504,6 +504,13 @@
         (late ? ' <span class="bad">late by ' + span(late) + '</span>' : '') +
         (a.about && a.about.length ? '<div>about ' + links(a.about, byId) + '</div>' : '') + whyLine(a.payload, byId) + payloadLine(a.payload, byId) + '<div>';
       out += moveButtons(a);
+      if (a.status === 'proposed' && a.kind !== 'merge' && a.kind !== 'delete') {
+        var rSpec = { effect: 'approve', kind: a.kind };
+        if (a.by) rSpec.by = a.by;
+        if (a.payload && a.payload.to) rSpec.to = a.payload.to;
+        else if (a.about && a.about.length) rSpec.about = a.about[0];
+        out += ' <button class="small" data-approve-rule="' + esc(a.id) + '" data-rule="' + esc(JSON.stringify(rSpec)) + '">always allow</button>';
+      }
       // high (version 110): nagged about once late; only a due makes it late
       if (open && a.due) out += ' <button class="small" data-priority="' + esc(a.id) + '" data-level="' + (high ? '' : 'high') + '">' + (high ? 'not high' : 'mark high') + '</button>';
       if (late) out += ' <button class="small" data-snooze="' + esc(a.id) + '">snooze 1 h</button>';
@@ -905,7 +912,9 @@
       '<p><label class="box"><input type="checkbox" name="brief"' + (rh.brief ? ' checked' : '') + '> write the daily brief</label> ' + fld('brief_at', 'at', '07:00') +
       '<label class="box"><input type="checkbox" name="week_review"' + (rh.week_review ? ' checked' : '') + '> write up the week on Sunday at six</label></p>' +
       '<p class="muted">Each brief and each week\'s write-up is kept for your journal, which lattice shows under journal/.</p>' +
-      '<p><button data-save-rhythm="1">save your day</button></p></div>';
+      '<p><button data-save-rhythm="1">save your day</button> ' +
+      '<button data-pause-toggle="' + (rh.paused ? '0' : '1') + '">' + (rh.paused ? 'resume proactive work' : 'pause proactive work') + '</button>' +
+      (rh.paused ? ' <span class="muted">Proactive briefs, nudges and generator passes are paused.</span>' : (rh.paused_until ? ' <span class="muted">Paused until ' + fmtTime(rh.paused_until) + '.</span>' : '')) + '</p></div>';
     // outdoors (version 76): the weather from the National Weather Service, and Parks on the Air parks near you
     var od = w.outdoors || {}, wl = w.weather || {}, pl = w.parks || {};
     out += '<div id="outdoors"><p class="muted">Outdoors: the weather for home (or your phone\'s last place) adds minutes to the time to leave in rain or storms, and the brief names the days an outing\'s weather comes ' +
@@ -955,8 +964,20 @@
       '<p><button class="danger" data-import-apply="1">replace ship state</button>' +
       '<button data-import-cancel="1">cancel</button></p>';
   }
+  function rulesCard(policy) {
+    var rules = (policy && Array.isArray(policy.rules)) ? policy.rules : [];
+    var out = '<div class="card" id="rules-card"><h2>Standing rules</h2>' +
+      '<p class="muted">Conditional rules that approve or hold proposed actions automatically. Merge and delete always wait for you.</p>';
+    if (!rules.length) return out + '<p class="muted">No standing rules yet. Use "always allow" in the Inbox to create one.</p></div>';
+    return out + '<ul>' + rules.map(function (r) {
+      var conds = ['kind', 'sphere', 'about', 'to', 'channel', 'by'].filter(function (k) { return r[k]; }).map(function (k) { return k + '=' + r[k]; }).join(', ');
+      var end = r.until === 'when-closed' ? ' (until ' + (r.situation || 'closed') + ' closes)' : (r.until ? ' (until ' + fmtTime(r.until) + ')' : '');
+      return '<li>' + badge(r.effect || 'approve') + ' <code>' + esc(conds) + '</code>' + esc(end) +
+        ' <button class="small danger" data-drop-rule="' + esc(r.id || '') + '">remove</button></li>';
+    }).join('') + '</ul></div>';
+  }
   function settings(schema, policy, generator, last, reconcile, telegram, telegramLast, execLast, chat, chatLast, dms, channels, calLast, mail, mailLast, briefLast, read, readLast, reasons, tally, corrections, travel, travelLast, week) {
-    return '<h1>Settings</h1>' + prefsCard(schema, reasons) + correctionsCard(corrections) + armillaryCard(week && week.armillary) + generatorCard(generator, last) + qualityCard(tally) + reconcileCard(reconcile) + executorCard(execLast, calLast, policy) + travelCard(travel, travelLast) + weekCard(week) + telegramCard(telegram, telegramLast) + chatCard(chat, chatLast, dms, channels) + mailCard(mail, mailLast) + readCard(read, readLast) + browsingCard(week && week.browsing, week && week.browsingLast, week && week.browsingInterests) + briefCard(briefLast) + transferCard() +
+    return '<h1>Settings</h1>' + prefsCard(schema, reasons) + correctionsCard(corrections) + rulesCard(policy) + armillaryCard(week && week.armillary) + generatorCard(generator, last) + qualityCard(tally) + reconcileCard(reconcile) + executorCard(execLast, calLast, policy) + travelCard(travel, travelLast) + weekCard(week) + telegramCard(telegram, telegramLast) + chatCard(chat, chatLast, dms, channels) + mailCard(mail, mailLast) + readCard(read, readLast) + browsingCard(week && week.browsing, week && week.browsingLast, week && week.browsingInterests) + briefCard(briefLast) + transferCard() +
       '<div class="card"><h2>schema.json</h2><textarea id="schema" aria-label="schema.json">' + esc(JSON.stringify(schema, null, 2)) + '</textarea>' +
       '<p><button data-save="schema">save schema</button></p></div>' +
       '<div class="card"><h2>policy.json</h2><textarea id="policy" aria-label="policy.json">' + esc(JSON.stringify(policy, null, 2)) + '</textarea>' +
@@ -1414,7 +1435,7 @@
     factsCard: factsCard, factsRows: factsRows, factsQuery: factsQuery,
     bodies: bodies, body: body, inbox: inbox, settings: settings, keys: keys, spheres: spheres, locationCard: locationCard, pairingCard: pairingCard, browsingCard: browsingCard, transferCard: transferCard, importPreview: importPreview, byWho: byWho, sharing: sharing, bodySharingCard: bodySharingCard, forWhom: forWhom, assignBox: assignBox,
     personPicker: personPicker, matchScore: matchScore, pickMatches: pickMatches, pickList: pickList, payloadLine: payloadLine, namedText: namedText, esc: esc, fmtValue: fmtValue,
-    seg: seg, route: route, sseEvent: sseEvent, graphOf: graphOf, nodePane: nodePane, edgePane: edgePane, dupesOf: dupesOf, tidyCard: tidyCard, prefsCard: prefsCard, qualityCard: qualityCard, correctionsCard: correctionsCard, instructBox: instructBox, notTrue: notTrue,
+    seg: seg, route: route, sseEvent: sseEvent, graphOf: graphOf, nodePane: nodePane, edgePane: edgePane, dupesOf: dupesOf, tidyCard: tidyCard, prefsCard: prefsCard, rulesCard: rulesCard, qualityCard: qualityCard, correctionsCard: correctionsCard, instructBox: instructBox, notTrue: notTrue,
   };
   if (typeof module !== 'undefined' && module.exports) { module.exports = render; }
   if (typeof document === 'undefined') { return; }
@@ -2347,6 +2368,17 @@
       var note = prompt('Why retract this observation?');
       if (note === null) return;
       post('/retract', { id: b.dataset.retract, note: note, by: 'page' }).then(later).catch(oops);
+    } else if (b.dataset.approveRule) {
+      var ruleSpec;
+      try { ruleSpec = JSON.parse(b.dataset.rule || '{}'); } catch (e) { oops(e); return; }
+      post('/rules', ruleSpec).then(function () {
+        return post('/actions/' + seg(b.dataset.approveRule), { status: 'approved', by: 'page' });
+      }).then(function () { say('approved and saved standing rule'); later(); }).catch(oops);
+    } else if (b.dataset.dropRule) {
+      api('/rules/' + seg(b.dataset.dropRule), { method: 'DELETE' }).then(function () { say('rule removed'); refresh(true); }).catch(oops);
+    } else if (b.dataset.pauseToggle !== undefined) {
+      var wantPause = b.dataset.pauseToggle === '1';
+      post('/pause', { paused: wantPause }).then(function () { dirty = false; say(wantPause ? 'proactive work paused' : 'proactive work resumed'); refresh(true); }).catch(oops);
     } else if (b.dataset.move) {
       var cut = b.dataset.move.indexOf(':');
       var moveId = b.dataset.move.slice(0, cut), moveTo = b.dataset.move.slice(cut + 1);

@@ -1484,6 +1484,157 @@
   |=  [kind=@tas auto=(set @t)]
   ^-  @tas
   ?:((~(has in auto) `@t`kind) %approved %proposed)
+::  ==  standing rules (Muse Sentinel / Duet Standing Rules)
+::
++$  standing-rule
+  $:  id=@ta
+      effect=?(%approve %propose)
+      kind=(unit @t)
+      sphere=(unit @t)
+      about=(unit @t)
+      to=(unit @t)
+      channel=(unit @t)
+      by=(unit @t)
+      until=(unit @da)
+      when-closed=(unit bid)
+      created=@da
+  ==
+++  de-rule
+  |=  [j=json now=@da]
+  ^-  (each standing-rule @t)
+  ?.  ?=([%o *] j)  [%| 'expected a JSON object']
+  =/  eff-s=@t  (gs j 'effect')
+  =/  eff=?(%approve %propose)
+    ?:  =('approve' eff-s)  %approve
+    ?:  =('propose' eff-s)  %propose
+    %propose
+  ?.  |(=('approve' eff-s) =('propose' eff-s) =('' eff-s))
+    [%| 'effect: expected "approve" or "propose"']
+  =?  eff  =('' eff-s)  %approve
+  =/  opt  |=(k=@t ^-((unit @t) =/(v (trim-cord (gs j k)) ?:(=('' v) ~ `v))))
+  =/  kind=(unit @t)     (opt 'kind')
+  =/  sphere=(unit @t)
+    =/  s=(unit @t)  (opt 'sphere')
+    ?~  s  ~
+    (sphere-of s+u.s)
+  ?:  &(?=(^ (opt 'sphere')) ?=(~ sphere))  [%| 'sphere: bad sphere id']
+  =/  about=(unit @t)    (opt 'about')
+  ?:  &(?=(^ about) ?=(~ (parse-bid u.about)))  [%| 'about: bad body id']
+  =/  to=(unit @t)       (opt 'to')
+  ?:  &(?=(^ to) ?=(~ (parse-bid u.to)))  [%| 'to: bad body id']
+  =/  channel=(unit @t)  (opt 'channel')
+  =/  by=(unit @t)       (opt 'by')
+  ?:  ?&(?=(~ kind) ?=(~ sphere) ?=(~ about) ?=(~ to) ?=(~ channel) ?=(~ by))
+    [%| 'rule requires at least one matcher (kind, sphere, about, to, channel, or by)']
+  ?:  &(?=(%approve eff) ?=(^ kind) |(=('merge' u.kind) =('delete' u.kind)))
+    [%| 'merge and delete actions cannot be auto-approved']
+  =/  until-s=@t  (trim-cord (gs j 'until'))
+  =/  sit-s=@t    (trim-cord (gs j 'situation'))
+  =/  when-closed=(unit bid)
+    ?.  =('when-closed' until-s)  ~
+    =/  target=@t  ?:(!=('' sit-s) sit-s (fall about ''))
+    ?:(=('' target) ~ ?~((parse-bid target) ~ `target))
+  ?:  &(=('when-closed' until-s) ?=(~ when-closed))
+    [%| 'until "when-closed" requires a valid situation (or about) body id']
+  =/  until=(unit @da)
+    ?:  |(=('' until-s) =('when-closed' until-s))  ~
+    (de-iso until-s)
+  ?:  &(!=('' until-s) !=('when-closed' until-s) ?=(~ until))
+    [%| 'until: expected an ISO 8601 UTC time or "when-closed"']
+  =/  created=@da  (fall (de-iso (gs j 'created')) now)
+  =/  raw-id=@t  (trim-cord (gs j 'id'))
+  =/  id=@ta
+    ?:  &(!=('' raw-id) ((sane %ta) raw-id))  `@ta`raw-id
+    (cat 3 'r-' (crip (hex8 [eff kind sphere about to channel by until when-closed])))
+  [%& [id eff kind sphere about to channel by until when-closed created]]
+++  en-rule
+  |=  r=standing-rule
+  ^-  json
+  =/  ps=(list [@t json])
+    ~[['id' s+id.r] ['effect' s+effect.r] ['created' (en-time created.r)]]
+  =?  ps  ?=(^ kind.r)         (snoc ps ['kind' s+u.kind.r])
+  =?  ps  ?=(^ sphere.r)       (snoc ps ['sphere' s+u.sphere.r])
+  =?  ps  ?=(^ about.r)        (snoc ps ['about' s+u.about.r])
+  =?  ps  ?=(^ to.r)           (snoc ps ['to' s+u.to.r])
+  =?  ps  ?=(^ channel.r)      (snoc ps ['channel' s+u.channel.r])
+  =?  ps  ?=(^ by.r)           (snoc ps ['by' s+u.by.r])
+  =?  ps  ?=(^ until.r)        (snoc ps ['until' (en-time u.until.r)])
+  =?  ps  ?=(^ when-closed.r)  (weld ps `(list [@t json])`~[['until' s+'when-closed'] ['situation' s+u.when-closed.r]])
+  (pairs:enjs:format ps)
+++  rules-of
+  |=  policy=json
+  ^-  (list standing-rule)
+  %+  murn  (ga policy 'rules')
+  |=  j=json
+  =/  r  (de-rule j ~2000.1.1)
+  ?:(?=(%& -.r) `p.r ~)
+++  add-rule
+  |=  [policy=json r=standing-rule]
+  ^-  json
+  =/  cur=(list standing-rule)  (skip (rules-of policy) |=(x=standing-rule =(id.x id.r)))
+  (set-key ?:(?=([%o *] policy) policy [%o ~]) 'rules' a+(turn [r cur] en-rule))
+++  drop-rule
+  |=  [policy=json id=@ta]
+  ^-  json
+  =/  cur=(list standing-rule)  (rules-of policy)
+  =/  kept=(list standing-rule)  (skip cur |=(x=standing-rule =(id.x id)))
+  ?:  =((lent cur) (lent kept))  policy
+  (set-key ?:(?=([%o *] policy) policy [%o ~]) 'rules' a+(turn kept en-rule))
+++  rule-active
+  |=  [r=standing-rule closed=(set bid) now=@da]
+  ^-  ?
+  ?:  &(?=(^ until.r) (gte now u.until.r))  |
+  ?:  &(?=(^ when-closed.r) (~(has in closed) u.when-closed.r))  |
+  &
+++  rule-matches
+  |=  [r=standing-rule a=action spheres=(set @t)]
+  ^-  ?
+  ?:  &(?=(^ kind.r) !=(u.kind.r `@t`kind.a))  |
+  ?:  &(?=(^ sphere.r) !(~(has in spheres) u.sphere.r))  |
+  ?:  &(?=(^ about.r) !(~(has in about.a) u.about.r))  |
+  ?:  &(?=(^ to.r) !=(u.to.r (gs payload.a 'to')))  |
+  ?:  &(?=(^ channel.r) !=(u.channel.r (gs payload.a 'via')))  |
+  ?:  &(?=(^ by.r) !=(u.by.r by.a))  |
+  &
+++  is-quiet-action
+  |=  a=action
+  ^-  ?
+  ?=([%b %.y] (gj payload.a 'quiet'))
+++  resolve-initial-status
+  |=  [a=action policy=json all=(list loaded) multi=(set @t) now=@da]
+  ^-  @tas
+  ::  hard safety rails: never auto-approve merge/delete, crossing, foreign, or ship-signed
+  ?:  |(=('merge' `@t`kind.a) =('delete' `@t`kind.a))  %proposed
+  ?:  ?=(^ (act-twin a))  %proposed
+  ?:  =(foreign-todo-by by.a)  %proposed
+  ?:  ?=(^ (slaw %p by.a))  %proposed
+  ?:  (own-todo a)  %approved
+  =/  rs=(list standing-rule)  (rules-of policy)
+  ?~  rs  (initial-status kind.a (auto-of policy))
+  =/  closed=(set bid)
+    %-  sy
+    %+  murn  (situations all multi now)
+    |=  [id=bid w=(map @t (list row))]
+    ^-  (unit bid)
+    ?:((is-closed w) `id ~)
+  =/  spheres=(set @t)
+    %+  roll  ~(tap in about.a)
+    |=  [id=bid acc=(set @t)]
+    ^-  (set @t)
+    =/  l=(unit loaded)  (loaded-of all id)
+    ?~  l  acc
+    ?:  =(%sphere kind.body.u.l)  (~(put in acc) id)
+    =/  w=(map @t (list row))  (fold rows.u.l multi now)
+    =/  sr=(list row)  (fall (~(get by w) 'sphere') ~)
+    ?:  =(~ sr)  (~(put in acc) 'sphere/home')
+    %+  roll  sr
+    |=  [r=row s=_acc]
+    (~(put in s) (ref-or-text value.obs.r))
+  =/  hits=(list standing-rule)
+    %+  skim  `(list standing-rule)`rs
+    |=(r=standing-rule &((rule-active r closed now) (rule-matches r a spheres)))
+  ?^  hits  ?:(?=(%approve effect.i.hits) %approved %proposed)
+  (initial-status kind.a (auto-of policy))
 ::  ==  schema and policy
 ::
 ++  multi-of      |=(schema=json ^-((set @t) (sy (strings (ga schema 'multi')))))
@@ -3173,6 +3324,19 @@
     %+  turn  ~(tap by p.ks)
     |=  [k=@t spec=json]
     [k (gj spec 'attrs')]
+  =/  batched=(list json)
+    %+  murn  acts
+    |=  [id=@ta a=action]
+    ^-  (unit json)
+    ?.  &(=(%proposed status.a) (is-quiet-action a))  ~
+    :-  ~
+    %-  pairs:enjs:format
+    :~  ['id' s+id]
+        ['kind' s+kind.a]
+        ['title' s+title.a]
+        ['about' a+(turn ~(tap in about.a) |=(t=@t `json`s+t))]
+        ['due' (en-maybe-time due.a)]
+    ==
   %-  pairs:enjs:format
   :~  ['rev' rev]
       ['at' (en-time when)]
@@ -3181,6 +3345,7 @@
       ['bodies' a+bodies]
       ['situations' a+situations]
       ['actions' a+actions]
+      ['batched' a+batched]
       ['kinds' kinds]
   ==
 ::
@@ -8899,6 +9064,23 @@
       ['brief_at' s+(en-clock brief-at.r)]
       ['week_review' b+week.r]
   ==
+::  +is-paused: whether proactive passes (generator, briefs, reviews,
+::  nudges) are currently paused via rhythm.json (paused: true or
+::  paused_until > now). Passive readers and observations still run.
+::
+++  is-paused
+  |=  [doc=json now=@da]
+  ^-  ?
+  ?:  ?=([%b %.y] (gj doc 'paused'))  &
+  =/  pu=(unit @da)  (de-iso (gs doc 'paused_until'))
+  &(?=(^ pu) (gth u.pu now))
+++  en-rhythm-doc
+  |=  doc=json
+  ^-  json
+  =/  base=json  (en-rhythm (de-rhythm doc))
+  =/  pu=@t  (gs doc 'paused_until')
+  =/  p=?  ?=([%b %.y] (gj doc 'paused'))
+  (set-key (set-key base 'paused' b+p) 'paused_until' ?:(=('' pu) ~ s+pu))
 ::  +in-span: minutes inside a span, one that crosses midnight included
 ::
 ++  in-span
@@ -13089,6 +13271,10 @@
   ?:  &(=('PUT' meth) ?=([%api %schema ~] suffix))              `[%put-schema %own]
   ?:  &(=('GET' meth) ?=([%api %policy ~] suffix))              `[%get-policy %own]
   ?:  &(=('PUT' meth) ?=([%api %policy ~] suffix))              `[%put-policy %own]
+  ?:  &(=('GET' meth) ?=([%api %rules ~] suffix))               `[%get-rules %own]
+  ?:  &(=('POST' meth) ?=([%api %rules ~] suffix))              `[%post-rules %own]
+  ?:  &(=('DELETE' meth) ?=([%api %rules @ ~] suffix))          `[%delete-rules %own]
+  ?:  &(=('POST' meth) ?=([%api %pause ~] suffix))              `[%post-pause %own]
   ?:  &(=('POST' meth) ?=([%api %share ~] suffix))              `[%post-share %own]
   ?:  &(=('DELETE' meth) ?=([%api %share @ @ @ ~] suffix))      `[%delete-share %own]
   ?:  &(=('GET' meth) ?=([%api %shares ~] suffix))              `[%get-shares %own]

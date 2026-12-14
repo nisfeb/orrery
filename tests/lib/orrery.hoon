@@ -2069,4 +2069,59 @@
     (expect-eq !>(`(list @t)`~['a1']) !>(r4-as))
     (expect-eq !>(0) !>((lent (ga:orr r5 'bodies'))))
   ==
+++  test-standing-rules-pause-quiet
+  =/  at=@da  t0
+  =/  ob
+    |=  [id=@t attr=@t v=json]
+    ^-  row:orr
+    [(rap 3 id '-' attr ~) [id attr v at ~ 90 ['user' ''] 'owner' at | '']]
+  =/  alice=loaded:orr
+    :+  'person/alice'  [%person 'Alice' ~ at ~]
+    ~[(ob 'person/alice' 'sphere' (pairs:enjs:format ~[['ref' s+'sphere/work']]))]
+  =/  sit-open=loaded:orr
+    :+  'situation/trip'  [%situation 'Trip' ~ at ~]
+    ~[(ob 'situation/trip' 'status' s+'open')]
+  =/  sit-closed=loaded:orr
+    :+  'situation/done'  [%situation 'Done' ~ at ~]
+    ~[(ob 'situation/done' 'status' s+'closed')]
+  =/  all=(list loaded:orr)  ~[alice sit-open sit-closed]
+  ::  de-rule refuses merge auto-approve and blank matcher
+  =/  bad-merge  (de-rule:orr (pairs:enjs:format ~[['effect' s+'approve'] ['kind' s+'merge']]) at)
+  =/  bad-empty  (de-rule:orr (pairs:enjs:format ~[['effect' s+'approve']]) at)
+  ::  valid rule: approve message to person/alice in sphere/work
+  =/  r1-e  (de-rule:orr (pairs:enjs:format ~[['effect' s+'approve'] ['kind' s+'message'] ['sphere' s+'work'] ['to' s+'person/alice']]) at)
+  =/  r2-e  (de-rule:orr (pairs:enjs:format ~[['effect' s+'approve'] ['kind' s+'calendar'] ['about' s+'situation/done'] ['until' s+'when-closed']]) at)
+  =/  r3-e  (de-rule:orr (pairs:enjs:format ~[['effect' s+'approve'] ['kind' s+'calendar'] ['about' s+'situation/trip'] ['until' s+(en-iso:orr (add at ~h1))]]) at)
+  =/  pol=json  [%o ~]
+  =?  pol  ?=(%& -.r1-e)  (add-rule:orr pol p.r1-e)
+  =?  pol  ?=(%& -.r2-e)  (add-rule:orr pol p.r2-e)
+  =?  pol  ?=(%& -.r3-e)  (add-rule:orr pol p.r3-e)
+  =/  msg-a=action:orr
+    [%message 'Ping Alice' (pairs:enjs:format ~[['to' s+'person/alice'] ['quiet' b+&]]) (sy ~['person/alice']) ~ 'agent' at %proposed '' ~]
+  =/  cal-closed=action:orr
+    [%calendar 'Event' [%o ~] (sy ~['situation/done']) ~ 'agent' at %proposed '' ~]
+  =/  cal-trip=action:orr
+    [%calendar 'Flight' [%o ~] (sy ~['situation/trip']) ~ 'agent' at %proposed '' ~]
+  =/  merge-a=action:orr
+    [%merge 'Merge' [%o ~] (sy ~['person/alice']) ~ 'agent' at %proposed '' ~]
+  =/  bj=json  (brief-json:orr all ~[['m1' msg-a]] ~ at '' (numb:enjs:format 1) [%o ~])
+  ;:  weld
+    (expect !>(?=(%| -.bad-merge)))
+    (expect !>(?=(%| -.bad-empty)))
+    (expect-eq !>(%approved) !>((resolve-initial-status:orr msg-a pol all ~ (add at ~m10))))
+    ::  when-closed rule stops matching once situation/done is closed
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr cal-closed pol all ~ (add at ~m10))))
+    ::  time-limited rule matches before until, stops after until
+    (expect-eq !>(%approved) !>((resolve-initial-status:orr cal-trip pol all ~ (add at ~m30))))
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr cal-trip pol all ~ (add at ~h2))))
+    ::  merge is never auto-approved
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr merge-a pol all ~ (add at ~m10))))
+    ::  pause mode
+    (expect !>((is-paused:orr (pairs:enjs:format ~[['paused' b+&]]) at)))
+    (expect !>((is-paused:orr (pairs:enjs:format ~[['paused_until' s+(en-iso:orr (add at ~h1))]]) at)))
+    (expect !>(!(is-paused:orr (pairs:enjs:format ~[['paused_until' s+(en-iso:orr (sub at ~h1))]]) at)))
+    ::  quiet-first batching in brief-json
+    (expect !>((is-quiet-action:orr msg-a)))
+    (expect-eq !>(1) !>((lent (ga:orr bj 'batched'))))
+  ==
 --

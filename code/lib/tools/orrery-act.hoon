@@ -59,14 +59,11 @@
           |=(v=json &(=(`@t`kind.p.got (gs:orr v 'kind')) =(title.p.got (gs:orr v 'title'))))
       ==
     (pure:m (fail:om 'an open action with this kind and title exists on the other ship'))
-  =/  own=?  (own-todo:orr p.got)
-  =/  foreign=?  =(foreign-todo-by:orr by.p.got)
-  =/  shipped=?  ?=(^ (slaw %p by.p.got))
-  =/  auto=?  &(!crossing !foreign !shipped |(own =(%approved (initial-status:orr kind.p.got (auto-of:orr policy)))))
-  =/  a=action:orr  p.got(status ?:(auto %approved %proposed))
+  ;<  schema=json  bind:m  (read-json:om / %'schema.json')
+  ;<  bodies=(list loaded:orr)  bind:m  load-bodies:om
+  =/  a=action:orr  p.got(status (resolve-initial-status:orr p.got policy bodies (multi-of:orr schema) now))
   ::  the writer runs the channel rule before it stores the action, and
   ::  a rewritten via changes the id: the answer names the one it stores
-  ;<  bodies=(list loaded:orr)  bind:m  load-bodies:om
   =.  a  a:(route-message:orr a (ship-of:orr bodies (gs:orr payload.a 'to') now))
   ;<  err=(unit tang)  bind:m
     (poke-writer:om (pairs:enjs:format ~[['op' s+'act'] ['action' stamped]]))

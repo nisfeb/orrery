@@ -674,4 +674,9 @@ const srHtml = render.searchCard({
 ok('searchCard renders body and action matches and explorer includes search box',
   srHtml.includes('#body/person/alice') && srHtml.includes('(employer)')
   && srHtml.includes('Call Acme') && xHtml.includes('id="explore-search"'));
+const rulesHtml = render.rulesCard({ rules: [{ id: 'r-1', effect: 'approve', kind: 'calendar', sphere: 'sphere/work', until: 'when-closed', situation: 'situation/trip' }] });
+ok('rulesCard renders standing rules, inbox offers always allow, and settings offers pause toggle',
+  rulesHtml.includes('kind=calendar, sphere=sphere/work') && rulesHtml.includes('data-drop-rule="r-1"')
+  && inboxHtml.includes('data-approve-rule="')
+  && render.settings({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {}, { rhythm: { paused: true } }).includes('resume proactive work'));
 console.log('ALL OK (' + n + ' checks)');

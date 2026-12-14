@@ -1076,6 +1076,9 @@
   ?:  =('correct' op)  (do-correct jon)
   ?:  =('uncorrect' op)  (do-uncorrect jon)
   ?:  =('add-preference' op)  (do-add-preference jon)
+  ?:  =('add-rule' op)  (do-add-rule jon)
+  ?:  =('drop-rule' op)  (do-drop-rule jon)
+  ?:  =('set-pause' op)  (do-set-pause jon)
   ?:  =('set-policy' op)  (do-set-doc %'policy.json' 'set-policy' jon)
   ?:  =('set-generator' op)  (do-set-generator jon)
   ?:  =('set-telegram' op)  (do-set-telegram jon)
@@ -1670,6 +1673,10 @@
     %put-schema             (serve-set-doc eyre-id 'set-schema' jon)
     %get-policy             (serve-doc eyre-id %'policy.json')
     %put-policy             (serve-set-doc eyre-id 'set-policy' jon)
+    %get-rules              (serve-rules eyre-id)
+    %post-rules             (serve-add-rule eyre-id jon)
+    %delete-rules           (serve-drop-rule eyre-id s2)
+    %post-pause             (serve-pause eyre-id jon)
     %post-share             (serve-share eyre-id jon)
     %delete-share           (serve-revoke eyre-id s2 s3 s4)
     %get-shares             (serve-shares eyre-id)
@@ -2332,14 +2339,11 @@
   ::  another ship sent waits for the owner here, whatever the policy, as
   ::  does a todo from a calendar others write (security audit, D2)
   =/  own=?  (own-todo:orr p.got)
-  =/  foreign=?  =(foreign-todo-by:orr by.p.got)
-  ::  nor does any other action a ship signs: a peer's filing of a body
-  ::  into a shared sphere, or a share it asks for, is the owner's to
-  ::  approve even when the policy approves its kind (security audit)
-  =/  shipped=?  ?=(^ (slaw %p by.p.got))
-  =/  auto=?  &(!crossing !foreign !shipped |(own =(%approved (initial-status:orr kind.p.got (auto-of:orr policy)))))
+  ;<  schema=json  bind:m  (read-json (rf 0 / %'schema.json'))
+  ;<  bodies=(list loaded:orr)  bind:m  (load-current 0 (multi-of:orr schema))
+  =/  st=@tas  (resolve-initial-status:orr p.got policy bodies (multi-of:orr schema) now)
   =/  a=action:orr
-    ?.  auto  p.got
+    ?.  =(%approved st)  p.got
     ?:  own  (transition:orr p.got %approved 'calendar' 'typed in the calendar' now)
     (transition:orr p.got %approved 'policy' '' now)
   ;<  routed=[a=action:orr note=@t]  bind:m  (route-to 0 a)
@@ -2351,9 +2355,9 @@
   ;<  *  bind:m
     (make-gained-soft:io (rf 0 /actions id) |+[[[/orrery %action] `stored-action:orr`[%2 a]] ~])
   ::  a task adopted from a todo the owner typed is the owner's own
-  ::  words; telling them of it reads as a proposal they just made
+  ::  words; quiet-first actions batch into the brief without buzzing
   ;<  pushed=(list json)  bind:m
-    ?:  =('calendar' by.a)  (pure:(fiber:fiber:nexus ,(list json)) ~)
+    ?:  |(=('calendar' by.a) (is-quiet-action:orr a))  (pure:(fiber:fiber:nexus ,(list json)) ~)
     ?.  (should-push:orr (push-mode-of:orr policy) status.a)  (pure:(fiber:fiber:nexus ,(list json)) ~)
     ;<  sent=?  bind:(fiber:fiber:nexus ,(list json))  (push-quiet a id)
     (pure:(fiber:fiber:nexus ,(list json)) ~[(say 'push' sent ?:(sent title.a 'push refused') by.a)])
@@ -2864,7 +2868,9 @@
   ?^  twin
     %^  send-json  eyre-id  200
     (pairs:enjs:format ~[['id' s+id.u.twin] ['status' s+status.a.u.twin] ['existing' b+&]])
-  =/  a=action:orr  p.got(status (initial-status:orr kind.p.got (auto-of:orr policy)))
+  ;<  schema=json  bind:m  (read-json (rf 1 / %'schema.json'))
+  ;<  bodies=(list loaded:orr)  bind:m  (load-current 1 (multi-of:orr schema))
+  =/  a=action:orr  p.got(status (resolve-initial-status:orr p.got policy bodies (multi-of:orr schema) now))
   ::  the writer's own decode of stamped runs the same channel rule on
   ::  the same 'to', so this echoes the id the writer will actually
   ::  store under, ship or no ship
@@ -6292,6 +6298,8 @@
     ;<  ~  bind:m  (gen-record ~ 0 0 ~['no api_key set'] ~ `'no api_key set' 0 | rev)
     (pure:m ~)
   ;<  now=@da  bind:m  get-time:io
+  ;<  rhythm-j=json  bind:m  (read-json (rf 0 / %'rhythm.json'))
+  ?:  &(!force ?=(~ urgent) (is-paused:orr rhythm-j now))  (pure:m ~)
   ::  the limits come before anything is read, and they hold a forced
   ::  pass too: run-now is a wish, the bill is a fact
   ;<  last0=json  bind:m  (read-json (rf 0 / %'generator-last.json'))
@@ -9803,6 +9811,9 @@
   ^-  form:m
   ;<  last=json  bind:m  (read-json (rf 0 / %'brief-last.json'))
   ?:  &(!forced =(day (gs:orr last 'day')))  (pure:m ~)
+  ;<  now-b=@da  bind:m  get-time:io
+  ;<  rh-b=json  bind:m  (read-json (rf 0 / %'rhythm.json'))
+  ?:  &(!forced (is-paused:orr rh-b now-b))  (pure:m ~)
   ::  off unless the owner turned it on, since each brief lands in
   ::  lattice's journal; the owner's own wake makes one (version 138)
   ;<  rhythm-j=json  bind:m  (read-json (rf 0 / %'rhythm.json'))
@@ -10216,6 +10227,7 @@
   ::  about the owner's own rhythm and free time, not any home event
   ;<  tz=@t  bind:m  local-tz
   ;<  rhythm-j=json  bind:m  (read-json (rf 0 / %'rhythm.json'))
+  ?:  (is-paused:orr rhythm-j now)  (pure:m ~)
   =/  r=rhythm:orr  (de-rhythm:orr rhythm-j)
   ?:  (quiet-hour:orr now tz r)  (pure:m ~)
   =/  day=@t  (local-day:orr now tz)
@@ -10474,12 +10486,90 @@
 ::  +serve-rhythm: the owner's day as set, every field with its default
 ::  filled in (version 75)
 ::
+::  +do-add-rule, +do-drop-rule, +do-set-pause: standing rules & pause mode
+::
+++  do-add-rule
+  |=  jon=json
+  =/  m  (fiber:fiber:nexus ,?)
+  ^-  form:m
+  ;<  now=@da  bind:m  get-time:io
+  =/  got  (de-rule:orr (gj:orr jon 'rule') now)
+  ?:  ?=(%| -.got)  (refuse 'add-rule' p.got)
+  ;<  pol=json  bind:m  (read-json (rf 0 / %'policy.json'))
+  =/  next=json  (add-rule:orr pol p.got)
+  ;<  ~  bind:m  (over:io (rf 0 / %'policy.json') [[/ %json] next])
+  ;<  ~  bind:m  (note 'add-rule' & id.p.got)
+  (pure:m &)
+++  do-drop-rule
+  |=  jon=json
+  =/  m  (fiber:fiber:nexus ,?)
+  ^-  form:m
+  =/  id=@ta  `@ta`(gs:orr jon 'id')
+  ;<  pol=json  bind:m  (read-json (rf 0 / %'policy.json'))
+  =/  next=json  (drop-rule:orr pol id)
+  ?:  =(pol next)  (note-then-no 'drop-rule' 'no such rule')
+  ;<  ~  bind:m  (over:io (rf 0 / %'policy.json') [[/ %json] next])
+  ;<  ~  bind:m  (note 'drop-rule' & id)
+  (pure:m &)
+++  do-set-pause
+  |=  jon=json
+  =/  m  (fiber:fiber:nexus ,?)
+  ^-  form:m
+  ;<  cur=json  bind:m  (read-json (rf 0 / %'rhythm.json'))
+  =/  p=?  ?=([%b %.y] (gj:orr jon 'paused'))
+  =/  pu=@t  (gs:orr jon 'paused_until')
+  =/  next=json  (set-key:orr (set-key:orr ?:(?=([%o *] cur) cur [%o ~]) 'paused' b+p) 'paused_until' ?:(=('' pu) ~ s+pu))
+  ;<  ~  bind:m  (over:io (rf 0 / %'rhythm.json') [[/ %json] next])
+  ;<  ~  bind:m  (note 'set-pause' & ?:(p 'paused' ?:(=('' pu) 'resumed' pu)))
+  (pure:m &)
+++  serve-rules
+  |=  eyre-id=@ta
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ;<  pol=json  bind:m  (read-json (rf 1 / %'policy.json'))
+  (send-json eyre-id 200 a+(turn (rules-of:orr pol) en-rule:orr))
+++  serve-add-rule
+  |=  [eyre-id=@ta jon=json]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ;<  now=@da  bind:m  get-time:io
+  =/  got  (de-rule:orr jon now)
+  ?:  ?=(%| -.got)  (send-err eyre-id 400 p.got)
+  %^  write-then  eyre-id  (pairs:enjs:format ~[['op' s+'add-rule'] ['rule' (en-rule:orr p.got)]])
+  (send-json eyre-id 200 (en-rule:orr p.got))
+++  serve-drop-rule
+  |=  [eyre-id=@ta id=@ta]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ;<  pol=json  bind:m  (read-json (rf 1 / %'policy.json'))
+  ?:  =(pol (drop-rule:orr pol id))  (send-err eyre-id 404 (cat 3 'no rule ' id))
+  %^  write-then  eyre-id  (pairs:enjs:format ~[['op' s+'drop-rule'] ['id' s+id]])
+  (send-json eyre-id 200 (pairs:enjs:format ~[['id' s+id] ['ok' b+&]]))
+++  serve-pause
+  |=  [eyre-id=@ta jon=json]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ?.  ?=([%o *] jon)  (send-err eyre-id 400 'expected an object')
+  ;<  now=@da  bind:m  get-time:io
+  =/  p=?  ?=([%b %.y] (gj:orr jon 'paused'))
+  =/  hrs=(unit @ud)  (gn:orr jon 'hours')
+  =/  until-s=@t  (trim-cord:orr (gs:orr jon 'until'))
+  =/  pu=(unit @t)
+    ?.  =('' until-s)
+      ?~((de-iso:orr until-s) ~ `until-s)
+    ?~  hrs  `''
+    ?:  =(0 u.hrs)  `''
+    `(en-iso:orr (add now (mul ~h1 (min 720 u.hrs))))
+  ?~  pu  (send-err eyre-id 400 'until: expected an ISO 8601 UTC time')
+  =/  op=json  (pairs:enjs:format ~[['op' s+'set-pause'] ['paused' b+p] ['paused_until' s+u.pu]])
+  %^  write-then  eyre-id  op
+  (send-json eyre-id 200 (pairs:enjs:format ~[['paused' b+p] ['paused_until' ?:(=('' u.pu) ~ s+u.pu)] ['ok' b+&]]))
 ++  serve-rhythm
   |=  eyre-id=@ta
   =/  m  (fiber:fiber:nexus ,~)
   ^-  form:m
   ;<  doc=json  bind:m  (read-json (rf 1 / %'rhythm.json'))
-  (send-json eyre-id 200 (en-rhythm:orr (de-rhythm:orr doc)))
+  (send-json eyre-id 200 (en-rhythm-doc:orr doc))
 ::  +review-send: the week's review (version 74), unless one went today
 ::  already (the owner's wake sends another): the last seven days' work
 ::  and health as the computer and the phone reported them, how many of
@@ -10496,7 +10586,8 @@
   ?:  &(!forced =(day (gs:orr last 'day')))  (pure:m ~)
   ::  off unless the owner turned it on, as the brief is (version 138)
   ;<  rhythm-j=json  bind:m  (read-json (rf 0 / %'rhythm.json'))
-  ?:  &(!forced !week:(de-rhythm:orr rhythm-j))  (pure:m ~)
+  ;<  now-r=@da  bind:m  get-time:io
+  ?:  &(!forced |(!week:(de-rhythm:orr rhythm-j) (is-paused:orr rhythm-j now-r)))  (pure:m ~)
   ;<  now=@da  bind:m  get-time:io
   ::  tz is home (the week's events); local is where the phone is, which
   ::  the habits and baseline follow (version NN). Equal at home
