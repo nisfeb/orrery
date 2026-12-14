@@ -696,4 +696,12 @@ const waitInbox = render.inbox([{ id: 'w1', kind: 'task', title: 'Pack bags', st
 ok('templatesCard renders templates and inbox shows waiting prerequisite',
   tmplHtml.includes('Trip') && tmplHtml.includes('(2 steps)') && tmplHtml.includes('data-apply-template="trip"')
   && waitInbox.includes('waiting on step-1'));
+const msgInbox = render.inbox([{ id: 'm1', kind: 'message', title: 'Ping', status: 'proposed', proposed: '', by: 'agent', about: ['person/alice'], payload: { to: 'person/alice', channel: 'telegram' }, history: [] }]);
+ok('always-allow includes message channel, confirms before saving, and settings rule/pause updates avoid refresh(true)',
+  msgInbox.includes('&quot;channel&quot;:&quot;telegram&quot;')
+  && src.includes("confirm('Approve this action and automatically approve future actions matching:")
+  && src.includes('function fillRules()')
+  && src.includes("api('/rules/' + seg(b.dataset.dropRule), { method: 'DELETE' }).then(function () { say('rule removed'); fillRules(); })")
+  && src.includes("prompt('Start date or time (YYYY-MM-DD, optional):')")
+  && !src.slice(src.indexOf('b.dataset.pauseToggle !== undefined'), src.indexOf('b.dataset.move')).includes('refresh(true)'));
 console.log('ALL OK (' + n + ' checks)');

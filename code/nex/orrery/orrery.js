@@ -513,6 +513,9 @@
         if (a.by) rSpec.by = a.by;
         if (a.payload && a.payload.to) rSpec.to = a.payload.to;
         else if (a.about && a.about.length) rSpec.about = a.about[0];
+        if (a.kind === 'message' && a.payload && (a.payload.channel || a.payload.via)) {
+          rSpec.channel = a.payload.channel || a.payload.via;
+        }
         out += ' <button class="small" data-approve-rule="' + esc(a.id) + '" data-rule="' + esc(JSON.stringify(rSpec)) + '">always allow</button>';
       }
       // high (version 110): nagged about once late; only a due makes it late
@@ -918,7 +921,9 @@
       '<p class="muted">Each brief and each week\'s write-up is kept for your journal, which lattice shows under journal/.</p>' +
       '<p><button data-save-rhythm="1">save your day</button> ' +
       '<button data-pause-toggle="' + (rh.paused ? '0' : '1') + '">' + (rh.paused ? 'resume proactive work' : 'pause proactive work') + '</button>' +
-      (rh.paused ? ' <span class="muted">Proactive briefs, nudges and generator passes are paused.</span>' : (rh.paused_until ? ' <span class="muted">Paused until ' + fmtTime(rh.paused_until) + '.</span>' : '')) + '</p></div>';
+      '<span id="pause-status" class="muted">' +
+      (rh.paused ? ' Proactive briefs, nudges and generator passes are paused.' : (rh.paused_until ? ' Paused until ' + fmtTime(rh.paused_until) + '.' : '')) +
+      '</span></p></div>';
     // outdoors (version 76): the weather from the National Weather Service, and Parks on the Air parks near you
     var od = w.outdoors || {}, wl = w.weather || {}, pl = w.parks || {};
     out += '<div id="outdoors"><p class="muted">Outdoors: the weather for home (or your phone\'s last place) adds minutes to the time to leave in rain or storms, and the brief names the days an outing\'s weather comes ' +
@@ -995,7 +1000,7 @@
     }).join('') + '</ul></div>';
   }
   function settings(schema, policy, generator, last, reconcile, telegram, telegramLast, execLast, chat, chatLast, dms, channels, calLast, mail, mailLast, briefLast, read, readLast, reasons, tally, corrections, travel, travelLast, week) {
-    return '<h1>Settings</h1>' + prefsCard(schema, reasons) + correctionsCard(corrections) + rulesCard(policy) + '<div id="templates-slot">' + templatesCard(week && week.templates) + '</div>' + armillaryCard(week && week.armillary) + generatorCard(generator, last) + qualityCard(tally) + reconcileCard(reconcile) + executorCard(execLast, calLast, policy) + travelCard(travel, travelLast) + weekCard(week) + telegramCard(telegram, telegramLast) + chatCard(chat, chatLast, dms, channels) + mailCard(mail, mailLast) + readCard(read, readLast) + browsingCard(week && week.browsing, week && week.browsingLast, week && week.browsingInterests) + briefCard(briefLast) + transferCard() +
+    return '<h1>Settings</h1>' + prefsCard(schema, reasons) + correctionsCard(corrections) + '<div id="rules-slot">' + rulesCard(policy) + '</div><div id="templates-slot">' + templatesCard(week && week.templates) + '</div>' + armillaryCard(week && week.armillary) + generatorCard(generator, last) + qualityCard(tally) + reconcileCard(reconcile) + executorCard(execLast, calLast, policy) + travelCard(travel, travelLast) + weekCard(week) + telegramCard(telegram, telegramLast) + chatCard(chat, chatLast, dms, channels) + mailCard(mail, mailLast) + readCard(read, readLast) + browsingCard(week && week.browsing, week && week.browsingLast, week && week.browsingInterests) + briefCard(briefLast) + transferCard() +
       '<div class="card"><h2>schema.json</h2><textarea id="schema" aria-label="schema.json">' + esc(JSON.stringify(schema, null, 2)) + '</textarea>' +
       '<p><button data-save="schema">save schema</button></p></div>' +
       '<div class="card"><h2>policy.json</h2><textarea id="policy" aria-label="policy.json">' + esc(JSON.stringify(policy, null, 2)) + '</textarea>' +
@@ -2216,6 +2221,14 @@
     }
     return out + '</div>';
   }
+  function fillRules() {
+    var slot = document.getElementById('rules-slot');
+    if (!slot) return;
+    api('/policy').then(function (pol) {
+      var now = document.getElementById('rules-slot');
+      if (now) now.innerHTML = rulesCard(pol);
+    }).catch(function () {});
+  }
   function fillTemplates() {
     var slot = document.getElementById('templates-slot');
     if (!slot) return;
@@ -2444,22 +2457,36 @@
     } else if (b.dataset.approveRule) {
       var ruleSpec;
       try { ruleSpec = JSON.parse(b.dataset.rule || '{}'); } catch (e) { oops(e); return; }
+      var condText = ['kind', 'sphere', 'about', 'to', 'channel', 'by']
+        .filter(function (k) { return ruleSpec[k]; })
+        .map(function (k) { return k + '=' + ruleSpec[k]; }).join(', ');
+      if (!confirm('Approve this action and automatically approve future actions matching: ' + (condText || 'this pattern') + '?')) return;
       post('/rules', ruleSpec).then(function () {
         return post('/actions/' + seg(b.dataset.approveRule), { status: 'approved', by: 'page' });
       }).then(function () { say('approved and saved standing rule'); later(); }).catch(oops);
     } else if (b.dataset.dropRule) {
-      api('/rules/' + seg(b.dataset.dropRule), { method: 'DELETE' }).then(function () { say('rule removed'); refresh(true); }).catch(oops);
+      api('/rules/' + seg(b.dataset.dropRule), { method: 'DELETE' }).then(function () { say('rule removed'); fillRules(); }).catch(oops);
     } else if (b.dataset.applyTemplate) {
       var tname = prompt('Name for the new situation:');
       if (!tname || !tname.trim()) return;
-      post('/templates/' + seg(b.dataset.applyTemplate) + '/apply', { name: tname.trim() })
+      var tstarts = prompt('Start date or time (YYYY-MM-DD, optional):');
+      if (tstarts === null) return;
+      var body = { name: tname.trim() };
+      if (tstarts.trim()) body.starts = tstarts.trim();
+      post('/templates/' + seg(b.dataset.applyTemplate) + '/apply', body)
         .then(function (d) { say('created ' + (d && d.id ? d.id : 'situation') + ' with ' + ((d && d.steps) || 0) + ' steps'); later(); }).catch(oops);
     } else if (b.dataset.dropTemplate) {
       if (!confirm('Delete template "' + b.dataset.dropTemplate + '"?')) return;
       api('/templates/' + seg(b.dataset.dropTemplate), { method: 'DELETE' }).then(function () { say('template deleted'); fillTemplates(); }).catch(oops);
     } else if (b.dataset.pauseToggle !== undefined) {
       var wantPause = b.dataset.pauseToggle === '1';
-      post('/pause', { paused: wantPause }).then(function () { dirty = false; say(wantPause ? 'proactive work paused' : 'proactive work resumed'); refresh(true); }).catch(oops);
+      post('/pause', { paused: wantPause }).then(function () {
+        b.dataset.pauseToggle = wantPause ? '0' : '1';
+        b.textContent = wantPause ? 'resume proactive work' : 'pause proactive work';
+        var st = document.getElementById('pause-status');
+        if (st) st.textContent = wantPause ? ' Proactive briefs, nudges and generator passes are paused.' : '';
+        say(wantPause ? 'proactive work paused' : 'proactive work resumed');
+      }).catch(oops);
     } else if (b.dataset.move) {
       var cut = b.dataset.move.indexOf(':');
       var moveId = b.dataset.move.slice(0, cut), moveTo = b.dataset.move.slice(cut + 1);

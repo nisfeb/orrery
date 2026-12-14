@@ -2079,6 +2079,7 @@
     %+  over:io  (rf 0 (body-dir kind.u.ik slug.u.ik) %body)
     [[/orrery %body] `stored-body:orr`[%2 merged]]
   ;<  *  bind:m  (cull-soft:io (rv 0 (body-dir kind.u.fk slug.u.fk)))
+  ;<  ~  bind:m  (drop-share-at 0 kind.u.fk slug.u.fk from)
   ;<  terms=compact-terms  bind:m  read-compact-terms
   ;<  ~  bind:m  (compact kind.u.ik slug.u.ik terms)
   =/  why=@t
@@ -2306,27 +2307,47 @@
   ?~  items  (pure:m |)
   ;<  now=@da  bind:m  get-time:io
   ;<  policy=json  bind:m  (read-json (rf 0 / %'policy.json'))
+  ;<  schema=json  bind:m  (read-json (rf 0 / %'schema.json'))
+  ;<  bodies=(list loaded:orr)  bind:m  (load-current 0 (multi-of:orr schema))
   ;<  all=(list [id=@ta a=action:orr])  bind:m  (load-actions 0)
   ;<  peer=(map @t json)  bind:m  (read-map (rf 0 / %'peer-actions.json'))
   =/  todo=(list json)  items
+  =/  idx=@ud  0
+  =|  filed-ids=(map @ud @ta)
   =|  said=(list json)
   =|  any=?
   |-
   ?~  todo
     ;<  ~  bind:m  (write-trail (flop said))
     (pure:m any)
+  =/  pl=json  (gj:orr i.todo 'payload')
+  =/  dep-step=(unit @ud)  (gn:orr pl 'depends_on_step')
+  =/  resolved=(each json @t)
+    ?~  dep-step  [%& i.todo]
+    =/  pid=(unit @ta)  (~(get by filed-ids) u.dep-step)
+    ?~  pid  [%| 'depends_on_step: prerequisite step was not filed']
+    =/  pl2=json  (set-key:orr (del-key:orr pl 'depends_on_step') 'depends_on' s+u.pid)
+    [%& (set-key:orr i.todo 'payload' pl2)]
+  ?:  ?=(%| -.resolved)
+    %=  $
+      todo  t.todo
+      idx   +(idx)
+      said  [(trail-entry 'act' | p.resolved '' now) said]
+    ==
   ;<  one=[filed=(unit [id=@ta a=action:orr]) said=(list json)]  bind:m
-    (file-one i.todo now policy all peer)
+    (file-one p.resolved now policy schema bodies all peer)
   %=  $
-    todo   t.todo
-    all    ?~(filed.one all [u.filed.one all])
-    any    |(any ?=(^ filed.one))
-    said   (weld (flop said.one) said)
+    todo       t.todo
+    idx        +(idx)
+    filed-ids  ?~(filed.one filed-ids (~(put by filed-ids) idx id.u.filed.one))
+    all        ?~(filed.one all [u.filed.one all])
+    any        |(any ?=(^ filed.one))
+    said       (weld (flop said.one) said)
   ==
 ::  +file-one: one proposal, and what the trail says of it, in order
 ::
 ++  file-one
-  |=  [item=json now=@da policy=json all=(list [id=@ta a=action:orr]) peer=(map @t json)]
+  |=  [item=json now=@da policy=json schema=json bodies=(list loaded:orr) all=(list [id=@ta a=action:orr]) peer=(map @t json)]
   =/  m  (fiber:fiber:nexus ,[filed=(unit [id=@ta a=action:orr]) said=(list json)])
   ^-  form:m
   =/  say  |=([op=@t ok=? why=@t by=@t] (trail-entry op ok why by now))
@@ -2350,8 +2371,6 @@
   =/  dep-chk  (check-depends-on:orr (act-id:orr p.got) (depends-of:orr p.got) all)
   ?:  ?=(%| -.dep-chk)  (pure:m [~ ~[(say 'act' | p.dep-chk '')]])
   =/  own=?  (own-todo:orr p.got)
-  ;<  schema=json  bind:m  (read-json (rf 0 / %'schema.json'))
-  ;<  bodies=(list loaded:orr)  bind:m  (load-current 0 (multi-of:orr schema))
   =/  st=@tas
     ?:  p.dep-chk  %waiting
     (resolve-initial-status:orr p.got policy bodies (multi-of:orr schema) now)
@@ -2426,12 +2445,16 @@
   ?^  no  (refuse 'set-action' u.no)
   =/  next=action:orr  (transition:orr a `@tas`want who why now)
   ;<  ~  bind:m  (over:io road [[/orrery %action] `stored-action:orr`[%2 next]])
-  ;<  ~  bind:m  ?.(=(%done `@tas`want) (pure:(fiber:fiber:nexus ,~) ~) (promote-dependents `@ta`id now))
+  ;<  ~  bind:m
+    ?:  =(%done `@tas`want)  (promote-dependents `@ta`id now)
+    ?:  |(=(%failed `@tas`want) =(%dismissed `@tas`want))
+      (cancel-dependents `@ta`id `@tas`want now)
+    (pure:(fiber:fiber:nexus ,~) ~)
   ;<  ~  bind:m  (note-by 'set-action' & '' who)
   (pure:m &)
 ::  +promote-dependents: when a prerequisite action hits done, unlock any
 ::  waiting actions whose depends_on names it into proposed (or approved
-::  when a standing rule matches)
+::  when a standing rule matches) and push when policy calls for it
 ::
 ++  promote-dependents
   |=  [done-id=@ta now=@da]
@@ -2449,7 +2472,39 @@
   =/  st=@tas  (resolve-initial-status:orr a.i.xs policy bodies (multi-of:orr schema) now)
   =/  upd=action:orr  (transition:orr a.i.xs st 'chain' (cat 3 'unlocked by ' done-id) now)
   ;<  ~  bind:m  (over:io (rf 0 /actions id.i.xs) [[/orrery %action] `stored-action:orr`[%2 upd]])
+  ;<  *  bind:m
+    ?:  |((is-quiet-action:orr upd) !(should-push:orr (push-mode-of:orr policy) st))
+      (pure:(fiber:fiber:nexus ,*) ~)
+    (push-quiet upd id.i.xs)
   $(xs t.xs)
+::  +cancel-dependents: when a prerequisite fails or is dismissed, dismiss
+::  any waiting actions chained downstream of it so they do not linger
+::  orphaned forever (M10)
+::
+++  cancel-dependents
+  |=  [root-id=@ta why=@tas now=@da]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ;<  all=(list [id=@ta a=action:orr])  bind:m  (load-actions 0)
+  =/  queue=(list @ta)  ~[root-id]
+  =|  seen=(set @ta)
+  =/  rounds=@ud  0
+  |-  ^-  form:m
+  ?:  |(?=(~ queue) (gte rounds 32))  (pure:m ~)
+  =/  cur=@ta  i.queue
+  ?:  (~(has in seen) cur)  $(queue t.queue)
+  =/  deps=(list [id=@ta a=action:orr])  (dependents-of:orr cur all)
+  =/  xs=(list [id=@ta a=action:orr])  deps
+  ;<  next-ids=(list @ta)  bind:m
+    =/  n  (fiber:fiber:nexus ,(list @ta))
+    =|  out=(list @ta)
+    |-  ^-  form:n
+    ?~  xs  (pure:n out)
+    =/  upd=action:orr
+      (transition:orr a.i.xs %dismissed 'chain' (rap 3 'prerequisite ' cur ' ' why ~) now)
+    ;<  ~  bind:n  (over:io (rf 0 /actions id.i.xs) [[/orrery %action] `stored-action:orr`[%2 upd]])
+    $(xs t.xs, out [id.i.xs out])
+  $(queue (weld t.queue next-ids), seen (~(put in seen) cur), rounds +(rounds))
 ::  +do-mark-action: an open action's priority or snooze, kept in its
 ::  payload (version 110): {"id", "priority": "high"} marks it and
 ::  {"priority": ""} unmarks it; {"id", "snooze_until": "<iso>"} holds
@@ -2759,7 +2814,6 @@
   =/  op=json
     (pairs:enjs:format ~[['op' s+'merge'] ['from' s+from] ['into' s+into]])
   %^  write-then  eyre-id  op
-  ;<  ~  bind:m  (drop-share kind.u.fk slug.u.fk from)
   %^  send-json  eyre-id  200
   %-  pairs:enjs:format
   :~  ['from' s+from]
@@ -2790,7 +2844,7 @@
   ;<  now=@da  bind:m  get-time:io
   ;<  schema=json  bind:m  (read-json (rf 1 / %'schema.json'))
   ;<  policy=json  bind:m  (read-json (rf 1 / %'policy.json'))
-  ;<  all0=(list loaded:orr)  bind:m  (load-bodies 1)
+  ;<  all0=(list loaded:orr)  bind:m  (load-current 1 (multi-of:orr schema))
   ;<  acts0=(list [id=@ta a=action:orr])  bind:m  (load-actions 1)
   =/  seen  (view-of act all0 acts0 (hidden-for act policy))
   =/  got=(unit json)  (prep-json:orr id all.seen acts.seen (multi-of:orr schema) now)
@@ -2806,7 +2860,7 @@
   ;<  now=@da  bind:m  get-time:io
   ;<  schema=json  bind:m  (read-json (rf 1 / %'schema.json'))
   ;<  policy=json  bind:m  (read-json (rf 1 / %'policy.json'))
-  ;<  all0=(list loaded:orr)  bind:m  (load-bodies 1)
+  ;<  all0=(list loaded:orr)  bind:m  (load-current 1 (multi-of:orr schema))
   ;<  acts0=(list [id=@ta a=action:orr])  bind:m  (load-actions 1)
   =/  seen  (view-of act all0 acts0 (hidden-for act policy))
   (send-json eyre-id 200 (radar-json:orr all.seen acts.seen (multi-of:orr schema) now))
@@ -2821,7 +2875,7 @@
   ;<  now=@da  bind:m  get-time:io
   ;<  schema=json  bind:m  (read-json (rf 1 / %'schema.json'))
   ;<  policy=json  bind:m  (read-json (rf 1 / %'policy.json'))
-  ;<  all0=(list loaded:orr)  bind:m  (load-bodies 1)
+  ;<  all0=(list loaded:orr)  bind:m  (load-current 1 (multi-of:orr schema))
   ;<  acts0=(list [id=@ta a=action:orr])  bind:m  (load-actions 1)
   =/  seen  (view-of act all0 acts0 (hidden-for act policy))
   (send-json eyre-id 200 (search-query:orr all.seen acts.seen (multi-of:orr schema) now q))
@@ -2935,7 +2989,7 @@
   ?^  twin
     %^  send-json  eyre-id  200
     (pairs:enjs:format ~[['id' s+id.u.twin] ['status' s+status.a.u.twin] ['existing' b+&]])
-  =/  dep-chk  (check-depends-on:orr (act-id:orr p.got) (depends-of:orr p.got) all0)
+  =/  dep-chk  (check-depends-on:orr (act-id:orr p.got) (depends-of:orr p.got) vis)
   ?:  ?=(%| -.dep-chk)  (send-err eyre-id 400 p.dep-chk)
   ;<  schema=json  bind:m  (read-json (rf 1 / %'schema.json'))
   ;<  bodies=(list loaded:orr)  bind:m  (load-current 1 (multi-of:orr schema))
@@ -9550,14 +9604,20 @@
   =/  m  (fiber:fiber:nexus ,json)
   ^-  form:m
   ;<  schema=json  bind:m  (read-json (rf 0 / %'schema.json'))
-  ;<  all=(list loaded:orr)  bind:m  (load-bodies 0)
+  ;<  all=(list loaded:orr)  bind:m  (load-current 0 (multi-of:orr schema))
   =/  res  (eval-commitment-watch:orr w all (multi-of:orr schema) now)
   =/  w1=json  (set-key:orr w 'note' s+note.res)
   ?.  triggered.res  (pure:m w1)
-  ;<  *  bind:m
-    ?~  action.res  (pure:(fiber:fiber:nexus ,*) ~)
-    (file-ops-on ~[(pairs:enjs:format ~[['op' s+'act'] ['action' (fill-act-as:orr u.action.res now 'watch')]])] /watch)
-  (pure:m (set-key:orr w1 'triggered_at' s+(en-iso:orr now)))
+  ?~  action.res  (pure:m (set-key:orr (set-key:orr w1 'triggered_at' s+(en-iso:orr now)) 'done' b+&))
+  =/  stamped=json  (fill-act-as:orr u.action.res now 'watch')
+  =/  op=json  (pairs:enjs:format ~[['op' s+'act'] ['action' stamped]])
+  ;<  err=(unit tang)  bind:m  (poke-soft:io (rf 0 / %'main.sig') [[/ %json] op])
+  ?^  err  (pure:m (set-key:orr w1 'note' s+'writer refused follow-up action'))
+  ;<  ~  bind:m  (writer-sync 0)
+  ;<  acts=(list [id=@ta a=action:orr])  bind:m  (load-actions 0)
+  ?~  (open-twin:orr acts %message (gs:orr stamped 'title'))
+    (pure:m (set-key:orr w1 'note' s+'follow-up action did not land; will retry'))
+  (pure:m (set-key:orr (set-key:orr w1 'triggered_at' s+(en-iso:orr now)) 'done' b+&))
 ++  check-renewal
   |=  [w=json now=@da]
   =/  m  (fiber:fiber:nexus ,json)
@@ -9565,24 +9625,33 @@
   =/  res  (eval-renewal-watch:orr w now)
   =/  w1=json  (set-key:orr w 'note' s+note.res)
   ?.  triggered.res  (pure:m w1)
-  ;<  *  bind:m
-    ?~  action.res  (pure:(fiber:fiber:nexus ,*) ~)
-    (file-ops-on ~[(pairs:enjs:format ~[['op' s+'act'] ['action' (fill-act-as:orr u.action.res now 'watch')]])] /watch)
-  (pure:m (set-key:orr w1 'triggered_at' s+(en-iso:orr now)))
+  ?~  action.res  (pure:m (set-key:orr (set-key:orr w1 'triggered_at' s+(en-iso:orr now)) 'done' b+&))
+  =/  stamped=json  (fill-act-as:orr u.action.res now 'watch')
+  =/  op=json  (pairs:enjs:format ~[['op' s+'act'] ['action' stamped]])
+  ;<  err=(unit tang)  bind:m  (poke-soft:io (rf 0 / %'main.sig') [[/ %json] op])
+  ?^  err  (pure:m (set-key:orr w1 'note' s+'writer refused renewal task'))
+  ;<  ~  bind:m  (writer-sync 0)
+  ;<  acts=(list [id=@ta a=action:orr])  bind:m  (load-actions 0)
+  ?~  (open-twin:orr acts %task (gs:orr stamped 'title'))
+    (pure:m (set-key:orr w1 'note' s+'renewal task did not land; will retry'))
+  (pure:m (set-key:orr (set-key:orr w1 'triggered_at' s+(en-iso:orr now)) 'done' b+&))
 ++  check-url
   |=  [w=json now=@da]
   =/  m  (fiber:fiber:nexus ,json)
   ^-  form:m
   =/  url=@t  (trim-cord:orr (gs:orr w 'url'))
   ?:  =('' url)  (pure:m (set-key:orr w 'note' s+'no url set'))
-  ?.  (cred-url-ok:orr url)  (pure:m (set-key:orr w 'note' s+'url refused: https only'))
+  ?.  (watch-url-ok:orr url)  (pure:m (set-key:orr w 'note' s+'url refused: public https only'))
   ;<  got=[status=@ud body=@t secs=@ud]  bind:m  (fetch-json [%'GET' url ~ ~] ~s30 %watch-url)
   ?.  =(200 status.got)
     (pure:m (set-key:orr w 'note' s+(rap 3 'url answered ' (crip (a-co:co status.got)) ~)))
   =/  diff  (eval-url-diff:orr body.got (gs:orr w 'json_path') (gs:orr w 'last_hash'))
+  ?:  ?=(%| -.diff)
+    (pure:m (set-key:orr w 'note' s+p.diff))
+  =/  d=[changed=? hash=@t val=@t]  p.diff
   =/  w1=json
-    (set-key:orr (set-key:orr (set-key:orr w 'last_hash' s+hash.diff) 'last_val' s+val.diff) 'note' s+?:(changed.diff 'changed' 'unchanged'))
-  ?.  changed.diff  (pure:m w1)
+    (set-key:orr (set-key:orr (set-key:orr w 'last_hash' s+hash.d) 'last_val' s+val.d) 'note' s+?:(changed.d 'changed' 'unchanged'))
+  ?.  changed.d  (pure:m w1)
   =/  subj=@t  (trim-cord:orr (gs:orr w 'subject'))
   =/  label=@t  =/(lb (gs:orr w 'label') ?:(=('' lb) url lb))
   =/  ops=(list json)
@@ -9595,15 +9664,21 @@
             :~  ['kind' s+'note']
                 ['title' s+(rap 3 'Watch changed: ' label ~)]
                 ['about' ?:(=('' subj) [%a ~] a+~[s+subj])]
-                ['payload' (pairs:enjs:format ~[['why' s+(cut-utf8:orr val.diff 400)] ['watch_id' s+(gs:orr w 'id')] ['quiet' b+&]])]
+                ['payload' (pairs:enjs:format ~[['why' s+(cut-utf8:orr val.d 400)] ['watch_id' s+(gs:orr w 'id')] ['quiet' b+&]])]
             ==
           [now 'watch']
       ==
     ?:  |(=('' subj) ?=(~ (parse-bid:orr subj)))  ~[note-act]
     =/  attr=@t  =/(a (gs:orr w 'attr') ?:(=('' a) 'note' a))
-    =/  obs=json  (obs-row:orr subj attr s+val.diff now ~ 90 ['watch' (gs:orr w 'id')] 'watch')
+    =/  obs=json  (obs-row:orr subj attr s+val.d now ~ 90 ['watch' (gs:orr w 'id')] 'watch')
     ~[(pairs:enjs:format ~[['op' s+'observe'] ['bodies' [%a ~]] ['observations' a+~[obs]]]) note-act]
-  ;<  *  bind:m  (file-ops-on ops /watch)
+  ;<  ~  bind:m
+    =/  n  (fiber:fiber:nexus ,~)
+    =/  todo=(list json)  ops
+    |-  ^-  form:n
+    ?~  todo  (writer-sync 0)
+    ;<  *  bind:n  (poke-soft:io (rf 0 / %'main.sig') [[/ %json] i.todo])
+    $(todo t.todo)
   (pure:m w1)
 ::  +check-flight: ask the flight API for the flight on its date and tell
 ::  the owner when the status, a revised time or the gate moved. The key
@@ -9641,7 +9716,7 @@
   ^-  form:m
   =/  url=@t  (gs:orr w 'url')
   ?:  =('' url)  (pure:m (set-key:orr w 'note' s+'no url set'))
-  ?.  (cred-url-ok:orr url)  (pure:m (set-key:orr w 'note' s+'url refused: https only'))
+  ?.  (watch-url-ok:orr url)  (pure:m (set-key:orr w 'note' s+'url refused: public https only'))
   ;<  got=[status=@ud body=@t secs=@ud]  bind:m  (fetch-json [%'GET' url ~ ~] ~s30 %watch)
   ?.  =(200 status.got)
     (pure:m (set-key:orr w 'note' s+(rap 3 'page answered ' (crip (a-co:co status.got)) ~)))
@@ -9676,15 +9751,31 @@
   ?.  ?=([%o *] jon)  (send-err eyre-id 400 'a JSON object is required')
   ?.  (cred-url-ok:orr (gs:orr (gj:orr jon 'flight_api') 'url'))
     (send-err eyre-id 400 'flight_api.url: https only, or http to this machine')
-  =/  werr=(unit @t)
+  ;<  now=@da  bind:m  get-time:io
+  ;<  prev=json  bind:m  (read-json (rf 1 / %'watches.json'))
+  =/  prev-map=(map @t json)
+    %-  ~(gas by *(map @t json))
+    (murn (ga:orr prev 'watches') |=(w=json =/(id (gs:orr w 'id') ?:(=('' id) ~ `[id w]))))
+  =/  norm=(each (list json) @t)
     =/  ws=(list json)  (ga:orr jon 'watches')
-    |-  ^-  (unit @t)
-    ?~  ws  ~
-    =/  v  (validate-watch:orr i.ws)
-    ?:  ?=(%| -.v)  `p.v
-    $(ws t.ws)
-  ?^  werr  (send-err eyre-id 400 u.werr)
-  =/  pk=json  (pairs:enjs:format ~[['op' s+'set-watches'] ['doc' jon]])
+    =|  out=(list json)
+    |-  ^-  (each (list json) @t)
+    ?~  ws  [%& (flop out)]
+    =/  old=(unit json)  (~(get by prev-map) (gs:orr i.ws 'id'))
+    ?:  &(?=(^ old) =(u.old i.ws))
+      $(ws t.ws, out [i.ws out])
+    =/  w=json
+      ?:  &(=('commitment' (gs:orr i.ws 'type')) =('' (trim-cord:orr (gs:orr i.ws 'since'))))
+        (set-key:orr i.ws 'since' s+(en-iso:orr now))
+      i.ws
+    =/  v  (validate-watch:orr w)
+    ?:  ?=(%| -.v)  [%| p.v]
+    $(ws t.ws, out [w out])
+  ?:  ?=(%| -.norm)  (send-err eyre-id 400 p.norm)
+  =/  doc=json
+    ?:  ?=([%a *] (gj:orr jon 'watches'))  (set-key:orr jon 'watches' a+p.norm)
+    jon
+  =/  pk=json  (pairs:enjs:format ~[['op' s+'set-watches'] ['doc' doc]])
   %^  write-then  eyre-id  pk
   ;<  ~  bind:m  (writer-sync 1)
   ;<  cur=json  bind:m  (read-json (rf 1 / %'watches.json'))
@@ -9707,15 +9798,27 @@
   ?.  ?=([%o *] doc)  (refuse 'set-watches' 'doc: expected an object')
   ?.  (cred-url-ok:orr (gs:orr (gj:orr doc 'flight_api') 'url'))
     (refuse 'set-watches' 'flight_api.url: https only, or http to this machine')
-  =/  werr=(unit @t)
-    =/  ws=(list json)  (ga:orr doc 'watches')
-    |-  ^-  (unit @t)
-    ?~  ws  ~
-    =/  v  (validate-watch:orr i.ws)
-    ?:  ?=(%| -.v)  `p.v
-    $(ws t.ws)
-  ?^  werr  (refuse 'set-watches' u.werr)
+  ;<  now=@da  bind:m  get-time:io
   ;<  cur=json  bind:m  (read-json (rf 0 / %'watches.json'))
+  =/  prev-map=(map @t json)
+    %-  ~(gas by *(map @t json))
+    (murn (ga:orr cur 'watches') |=(w=json =/(id (gs:orr w 'id') ?:(=('' id) ~ `[id w]))))
+  =/  norm=(each (list json) @t)
+    =/  ws=(list json)  (ga:orr doc 'watches')
+    =|  out=(list json)
+    |-  ^-  (each (list json) @t)
+    ?~  ws  [%& (flop out)]
+    =/  old=(unit json)  (~(get by prev-map) (gs:orr i.ws 'id'))
+    ?:  &(?=(^ old) =(u.old i.ws))
+      $(ws t.ws, out [i.ws out])
+    =/  w=json
+      ?:  &(=('commitment' (gs:orr i.ws 'type')) =('' (trim-cord:orr (gs:orr i.ws 'since'))))
+        (set-key:orr i.ws 'since' s+(en-iso:orr now))
+      i.ws
+    =/  v  (validate-watch:orr w)
+    ?:  ?=(%| -.v)  [%| p.v]
+    $(ws t.ws, out [w out])
+  ?:  ?=(%| -.norm)  (refuse 'set-watches' p.norm)
   =/  cur-api=json  (gj:orr cur 'flight_api')
   =/  new-api=json  (gj:orr doc 'flight_api')
   ::  a blank key keeps the stored one, unless null (explicit clear) or
@@ -9730,7 +9833,7 @@
     (set-key:orr new-api 'key' (gj:orr cur-api 'key'))
   =/  dw=json  (gj:orr doc 'watches')
   =/  cw=json  (gj:orr cur 'watches')
-  =/  watches=json  ?:(?=([%a *] dw) dw ?:(?=([%a *] cw) cw [%a ~]))
+  =/  watches=json  ?:(?=([%a *] dw) a+p.norm ?:(?=([%a *] cw) cw [%a ~]))
   =/  merged=json  (set-key:orr (set-key:orr cur 'flight_api' api) 'watches' watches)
   ;<  ~  bind:m  (over:io (rf 0 / %'watches.json') [[/ %json] merged])
   ;<  ~  bind:m  (note-by 'set-watches' & '' 'owner')
@@ -10320,6 +10423,7 @@
   ;<  now=@da  bind:m  get-time:io
   ;<  tz=@t  bind:m  local-tz
   ;<  rhythm-j=json  bind:m  (read-json (rf 0 / %'rhythm.json'))
+  ?:  (is-paused:orr rhythm-j now)  (pure:m ~)
   ?:  (quiet-hour:orr now tz (de-rhythm:orr rhythm-j))  (pure:m ~)
   =/  late=(list [id=@ta a=action:orr late=@dr])  (late-high:orr acts now)
   ;<  last=json  bind:m  (read-json (rf 0 / %'nag-last.json'))
@@ -10349,6 +10453,7 @@
   ;<  now=@da  bind:m  get-time:io
   ;<  tz=@t  bind:m  local-tz
   ;<  rhythm-j=json  bind:m  (read-json (rf 0 / %'rhythm.json'))
+  ?:  (is-paused:orr rhythm-j now)  (pure:m ~)
   ;<  last=json  bind:m  (read-json (rf 0 / %'evening-last.json'))
   ?.  (evening-due:orr (de-rhythm:orr rhythm-j) now tz last)  (pure:m ~)
   =/  n  (evening-counts:orr acts now tz)
@@ -10653,6 +10758,16 @@
   ;<  now=@da  bind:m  get-time:io
   =/  got  (de-rule:orr (gj:orr jon 'rule') now)
   ?:  ?=(%| -.got)  (refuse 'add-rule' p.got)
+  ;<  ok-sit=?  bind:m
+    ?~  when-closed.p.got  (pure:(fiber:fiber:nexus ,?) &)
+    ;<  schema=json  bind:(fiber:fiber:nexus ,?)  (read-json (rf 0 / %'schema.json'))
+    ;<  all=(list loaded:orr)  bind:(fiber:fiber:nexus ,?)  (load-current 0 (multi-of:orr schema))
+    =/  sl=(unit loaded:orr)  (loaded-of:orr all u.when-closed.p.got)
+    ?~  sl  (pure:(fiber:fiber:nexus ,?) |)
+    ?:  |(!=(%situation kind.body.u.sl) (is-closed:orr (fold:orr rows.u.sl (multi-of:orr schema) now)))
+      (pure:(fiber:fiber:nexus ,?) |)
+    (pure:(fiber:fiber:nexus ,?) &)
+  ?.  ok-sit  (refuse 'add-rule' 'situation: must name an existing open situation')
   ;<  pol=json  bind:m  (read-json (rf 0 / %'policy.json'))
   =/  next=json  (add-rule:orr pol p.got)
   ;<  ~  bind:m  (over:io (rf 0 / %'policy.json') [[/ %json] next])
@@ -10693,6 +10808,16 @@
   ;<  now=@da  bind:m  get-time:io
   =/  got  (de-rule:orr jon now)
   ?:  ?=(%| -.got)  (send-err eyre-id 400 p.got)
+  ;<  ok-sit=?  bind:m
+    ?~  when-closed.p.got  (pure:(fiber:fiber:nexus ,?) &)
+    ;<  schema=json  bind:(fiber:fiber:nexus ,?)  (read-json (rf 1 / %'schema.json'))
+    ;<  all=(list loaded:orr)  bind:(fiber:fiber:nexus ,?)  (load-current 1 (multi-of:orr schema))
+    =/  sl=(unit loaded:orr)  (loaded-of:orr all u.when-closed.p.got)
+    ?~  sl  (pure:(fiber:fiber:nexus ,?) |)
+    ?:  |(!=(%situation kind.body.u.sl) (is-closed:orr (fold:orr rows.u.sl (multi-of:orr schema) now)))
+      (pure:(fiber:fiber:nexus ,?) |)
+    (pure:(fiber:fiber:nexus ,?) &)
+  ?.  ok-sit  (send-err eyre-id 400 'situation: must name an existing open situation')
   %^  write-then  eyre-id  (pairs:enjs:format ~[['op' s+'add-rule'] ['rule' (en-rule:orr p.got)]])
   (send-json eyre-id 200 (en-rule:orr p.got))
 ++  serve-drop-rule
@@ -10709,19 +10834,26 @@
   ^-  form:m
   ?.  ?=([%o *] jon)  (send-err eyre-id 400 'expected an object')
   ;<  now=@da  bind:m  get-time:io
-  =/  p=?  ?=([%b %.y] (gj:orr jon 'paused'))
-  =/  hrs=(unit @ud)  (gn:orr jon 'hours')
-  =/  until-s=@t  (trim-cord:orr (gs:orr jon 'until'))
-  =/  pu=(unit @t)
-    ?.  =('' until-s)
-      ?~((de-iso:orr until-s) ~ `until-s)
-    ?~  hrs  `''
-    ?:  =(0 u.hrs)  `''
-    `(en-iso:orr (add now (mul ~h1 (min 720 u.hrs))))
-  ?~  pu  (send-err eyre-id 400 'until: expected an ISO 8601 UTC time')
-  =/  op=json  (pairs:enjs:format ~[['op' s+'set-pause'] ['paused' b+p] ['paused_until' s+u.pu]])
+  =/  uj=json  (gj:orr jon 'until')
+  =/  hj=json  (gj:orr jon 'hours')
+  =/  has-u=?  &((has-key:orr jon 'until') ?=(^ uj) !=([%s ''] uj))
+  =/  has-h=?  &((has-key:orr jon 'hours') ?=(^ hj))
+  =/  res=(each [p=? pu=@t] @t)
+    ?:  has-u
+      ?.  ?=([%s *] uj)  [%| 'until: expected an ISO 8601 UTC time']
+      =/  us=@t  (trim-cord:orr p.uj)
+      ?~  (de-iso:orr us)  [%| 'until: expected an ISO 8601 UTC time']
+      [%& | us]
+    ?:  has-h
+      =/  hrs=(unit @ud)  (gn:orr jon 'hours')
+      ?~  hrs  [%| 'hours: expected a positive integer']
+      ?:  =(0 u.hrs)  [%| 'hours: expected a positive integer']
+      [%& | (en-iso:orr (add now (mul ~h1 (min 720 u.hrs))))]
+    [%& ?=([%b %.y] (gj:orr jon 'paused')) '']
+  ?:  ?=(%| -.res)  (send-err eyre-id 400 p.res)
+  =/  op=json  (pairs:enjs:format ~[['op' s+'set-pause'] ['paused' b+p.p.res] ['paused_until' s+pu.p.res]])
   %^  write-then  eyre-id  op
-  (send-json eyre-id 200 (pairs:enjs:format ~[['paused' b+p] ['paused_until' ?:(=('' u.pu) ~ s+u.pu)] ['ok' b+&]]))
+  (send-json eyre-id 200 (pairs:enjs:format ~[['paused' b+p.p.res] ['paused_until' ?:(=('' pu.p.res) ~ s+pu.p.res)] ['ok' b+&]]))
 ++  do-put-template
   |=  jon=json
   =/  m  (fiber:fiber:nexus ,?)
@@ -10771,6 +10903,10 @@
   ;<  now=@da  bind:m  get-time:io
   =/  plan  (apply-template-ops:orr tmpl jon now)
   ?:  ?=(%| -.plan)  (send-err eyre-id 400 p.plan)
+  =/  pk  (parse-bid:orr id.p.plan)
+  ?~  pk  (send-err eyre-id 400 'bad situation id')
+  ;<  ex=?  bind:m  (peek-exists:io (rf 1 (body-dir kind.u.pk slug.u.pk) %body))
+  ?:  ex  (send-err eyre-id 409 (cat 3 'situation already exists: ' id.p.plan))
   =/  obs-op=json
     (pairs:enjs:format ~[['op' s+'observe'] ['bodies' a+~[body.p.plan]] ['observations' a+obs.p.plan]])
   ;<  err1=(unit tang)  bind:m  (poke-writer 1 obs-op)
@@ -11560,7 +11696,9 @@
       ~s30
     %telegram
   ?.  =(200 status.got)
-    (pure:m [%| 'telegram getBusinessConnection unavailable'])
+    ?:  |(=(0 status.got) =(429 status.got) (gte status.got 500))
+      (pure:m [%| 'telegram getBusinessConnection unavailable'])
+    (pure:m [%& &])
   =/  id=json  (gj:orr (gj:orr (gj:orr (fall (de:json:html body.got) ~) 'result') 'user') 'id')
   =/  found=@t  (num-cord:orr id)
   ?:  =('' found)  (pure:m [%& &])

@@ -958,9 +958,9 @@
   |=  [all=(list loaded) acts=(list [id=@ta a=action]) multi=(set @t) now=@da q=(map @t @t)]
   ^-  json
   =/  want  |=(k=@t (~(gut by q) k ''))
-  =/  raw-q=@t  (trim-cord (want 'q'))
+  =/  raw-q=@t  (cut-utf8 (trim-cord (want 'q')) 200)
   =/  toks=(list tape)
-    (skip (split-ws (cass (trip raw-q))) |=(t=tape =(0 (lent t))))
+    (scag 10 (skip (split-ws (cass (trip raw-q))) |=(t=tape =(0 (lent t)))))
   =/  has-all
     |=  hay=tape
     ^-  ?
@@ -1534,9 +1534,10 @@
     |=  [[k=@t v=json] acc=_obs]
     =/  sv=json  ?:(?=([%s *] v) s+(sub-vars p.v name starts) v)
     (snoc acc (mk-obs k sv))
-  ::  build step actions in order, wiring depends_on_step to earlier step's act-id
+  ::  build step actions in order, passing depends_on_step in payload so
+  ::  the writer (+file-acts) wires depends_on to the actual stored id
+  ::  after routing (M9)
   =/  steps=(list json)  (ga tmpl 'steps')
-  =/  step-ids=(map @ud @ta)  ~
   =|  acts=(list json)
   =/  idx=@ud  0
   |-  ^-  (each [id=bid body=json obs=(list json) acts=(list json)] @t)
@@ -1550,8 +1551,8 @@
     :-  %o
     (~(run by p.pl0) |=(v=json ?:(?=([%s *] v) s+(sub-vars p.v name starts) v)))
   =/  dep-idx=(unit @ud)  (gn st 'depends_on_step')
-  =/  dep-id=(unit @ta)  ?~(dep-idx ~ (~(get by step-ids) u.dep-idx))
-  =?  pl  ?=(^ dep-id)  (set-key pl 'depends_on' s+u.dep-id)
+  =?  pl  ?=(^ dep-idx)
+    (set-key (del-key pl 'depends_on') 'depends_on_step' (numb:enjs:format u.dep-idx))
   =/  act-j=json
     %-  pairs:enjs:format
     :~  ['kind' s+k]
@@ -1561,9 +1562,7 @@
         ['proposed' (en-time (add now idx))]
         ['payload' pl]
     ==
-  =/  dec  (de-action act-j (add now idx) 'owner')
-  =/  aid=@ta  ?:(?=(%& -.dec) (act-id p.dec) `@ta`(cat 3 'st-' (crip (a-co:co idx))))
-  $(steps t.steps, step-ids (~(put by step-ids) idx aid), acts [act-j acts], idx +(idx))
+  $(steps t.steps, acts [act-j acts], idx +(idx))
 ::  +claim-lease: how long one actor's claim holds an action
 ::
 ++  claim-lease  ~m10
@@ -1650,14 +1649,27 @@
   |=  [j=json now=@da]
   ^-  (each standing-rule @t)
   ?.  ?=([%o *] j)  [%| 'expected a JSON object']
-  =/  eff-s=@t  (gs j 'effect')
-  =/  eff=?(%approve %propose)
-    ?:  =('approve' eff-s)  %approve
-    ?:  =('propose' eff-s)  %propose
-    %propose
-  ?.  |(=('approve' eff-s) =('propose' eff-s) =('' eff-s))
-    [%| 'effect: expected "approve" or "propose"']
-  =?  eff  =('' eff-s)  %approve
+  ::  H4: reject unknown keys and non-string matchers so typos/bad types never widen rules
+  =/  allowed=(set @t)
+    (sy `(list @t)`~['id' 'effect' 'kind' 'sphere' 'about' 'to' 'channel' 'by' 'until' 'situation' 'created'])
+  =/  bad-key=(unit @t)
+    =/  ks=(list @t)  ~(tap in ~(key by p.j))
+    |-  ^-  (unit @t)
+    ?~  ks  ~
+    ?.  (~(has in allowed) i.ks)  `i.ks
+    $(ks t.ks)
+  ?^  bad-key  [%| (cat 3 'unknown rule key: ' u.bad-key)]
+  =/  bad-str=(unit @t)
+    =/  ks=(list [@t json])  ~(tap by p.j)
+    |-  ^-  (unit @t)
+    ?~  ks  ~
+    ?:  |(?=(~ +.i.ks) ?=([%s *] +.i.ks))  $(ks t.ks)
+    `-.i.ks
+  ?^  bad-str  [%| (cat 3 'expected a string for ' u.bad-str)]
+  =/  eff-s=@t  (trim-cord (gs j 'effect'))
+  ?.  |(=('approve' eff-s) =('propose' eff-s))
+    [%| 'effect: required, expected "approve" or "propose"']
+  =/  eff=?(%approve %propose)  ?:(=('approve' eff-s) %approve %propose)
   =/  opt  |=(k=@t ^-((unit @t) =/(v (trim-cord (gs j k)) ?:(=('' v) ~ `v))))
   =/  kind=(unit @t)     (opt 'kind')
   =/  sphere=(unit @t)
@@ -1728,10 +1740,11 @@
   ?:  =((lent cur) (lent kept))  policy
   (set-key ?:(?=([%o *] policy) policy [%o ~]) 'rules' a+(turn kept en-rule))
 ++  rule-active
-  |=  [r=standing-rule closed=(set bid) now=@da]
+  |=  [r=standing-rule open-sits=(set bid) now=@da]
   ^-  ?
   ?:  &(?=(^ until.r) (gte now u.until.r))  |
-  ?:  &(?=(^ when-closed.r) (~(has in closed) u.when-closed.r))  |
+  ::  H3: a missing, pruned, deleted, merged or closed situation deactivates the rule
+  ?:  &(?=(^ when-closed.r) !(~(has in open-sits) u.when-closed.r))  |
   &
 ++  rule-matches
   |=  [r=standing-rule a=action spheres=(set @t)]
@@ -1740,30 +1753,46 @@
   ?:  &(?=(^ sphere.r) !(~(has in spheres) u.sphere.r))  |
   ?:  &(?=(^ about.r) !(~(has in about.a) u.about.r))  |
   ?:  &(?=(^ to.r) !=(u.to.r (gs payload.a 'to')))  |
-  ?:  &(?=(^ channel.r) !=(u.channel.r (gs payload.a 'via')))  |
+  ::  H1: a message targeting a channel cannot be auto-approved by a rule that does not name that channel
+  =/  ch=@t  (trim-cord (gs payload.a 'channel'))
+  =/  via=@t  (trim-cord (gs payload.a 'via'))
+  ?:  ?&(?=(%approve effect.r) =(%message kind.a) !=('' ch) !=(`ch channel.r))  |
+  ?:  &(?=(^ channel.r) !=(u.channel.r ch) !=(u.channel.r via))  |
   ?:  &(?=(^ by.r) !=(u.by.r by.a))  |
   &
 ++  is-quiet-action
   |=  a=action
   ^-  ?
   ?=([%b %.y] (gj payload.a 'quiet'))
+++  protected-fact-attr
+  |=  [attr=@t policy=json]
+  ^-  ?
+  ?|  =(attr 'shared-with')
+      =(attr 'sphere')
+      =(attr 'twin')
+      (~(has in address-attrs) attr)
+      (~(has in (sensitive-of policy)) attr)
+  ==
 ++  resolve-initial-status
   |=  [a=action policy=json all=(list loaded) multi=(set @t) now=@da]
   ^-  @tas
-  ::  hard safety rails: never auto-approve merge/delete, crossing, foreign, or ship-signed
+  ::  hard safety rails: never auto-approve merge/delete, crossing, foreign, ship-signed,
+  ::  or facts/corrections touching share/address/sphere/twin/sensitive attributes (H2)
   ?:  |(=('merge' `@t`kind.a) =('delete' `@t`kind.a))  %proposed
+  ?:  ?&(|(=(%fact kind.a) =(%correct kind.a)) (protected-fact-attr (trim-cord (gs payload.a 'attr')) policy))
+    %proposed
   ?:  ?=(^ (act-twin a))  %proposed
   ?:  =(foreign-todo-by by.a)  %proposed
   ?:  ?=(^ (slaw %p by.a))  %proposed
   ?:  (own-todo a)  %approved
   =/  rs=(list standing-rule)  (rules-of policy)
   ?~  rs  (initial-status kind.a (auto-of policy))
-  =/  closed=(set bid)
+  =/  open-sits=(set bid)
     %-  sy
     %+  murn  (situations all multi now)
     |=  [id=bid w=(map @t (list row))]
     ^-  (unit bid)
-    ?:((is-closed w) `id ~)
+    ?:((is-closed w) ~ `id)
   =/  spheres=(set @t)
     %+  roll  ~(tap in about.a)
     |=  [id=bid acc=(set @t)]
@@ -1779,8 +1808,10 @@
     (~(put in s) (ref-or-text value.obs.r))
   =/  hits=(list standing-rule)
     %+  skim  `(list standing-rule)`rs
-    |=(r=standing-rule &((rule-active r closed now) (rule-matches r a spheres)))
-  ?^  hits  ?:(?=(%approve effect.i.hits) %approved %proposed)
+    |=(r=standing-rule &((rule-active r open-sits now) (rule-matches r a spheres)))
+  ::  M11: any matching propose guard overrides a broader approve rule
+  ?^  hits
+    ?:((lien `(list standing-rule)`hits |=(r=standing-rule ?=(%propose effect.r))) %proposed %approved)
   (initial-status kind.a (auto-of policy))
 ::  ==  schema and policy
 ::
@@ -3011,6 +3042,7 @@
   ^-  (list @t)
   :~  'owner'  'user'  'http'  'calendar'  'shared-calendar'  'ship'  'share'  'generator'
       'reconcile'  'retire'  'browsing'  'telegram'  'chat'  'mail'  'web'
+      'watch'  'chain'  'template'
   ==
 ++  action-in-scope  |=([s=scope k=@tas] ^-(? (~(has in actions.s) k)))
 ::  +de-client, +en-client-row, +en-client-view: a stored row (with the
@@ -3485,7 +3517,12 @@
       ['participants' a+parts]
       ['waiting_on_them' a+waiting]
       ['owe_them' a+owe]
-      ['open_actions' a+(turn open-acts |=([aid=@ta a=action] (en-action aid a)))]
+      ::  M16: compact action summaries (no full payloads/history in prep/brief)
+      :-  'open_actions'
+      :-  %a
+      %+  turn  open-acts
+      |=  [aid=@ta a=action]
+      (pairs:enjs:format ~[['id' s+aid] ['kind' s+kind.a] ['title' s+title.a] ['status' s+status.a] ['due' (en-maybe-time due.a)]])
   ==
 ++  upcoming-prep
   |=  [all=(list loaded) acts=(list [id=@ta a=action]) multi=(set @t) now=@da]
@@ -3608,6 +3645,32 @@
   =/  k=@t  (gs w 'kind')
   ?.  =('' k)  k
   'flight'
+::  M3: public HTTPS URL guard for watches (rejects localhost & private ranges)
+::
+++  watch-url-ok
+  |=  u=@t
+  ^-  ?
+  =/  l=tape  (cass (trim-tape (trip u)))
+  ?.  =("https://" (scag 8 l))  |
+  =/  rest=tape  (slag 8 l)
+  =/  auth=tape
+    =/  ends=(list @ud)  (murn "/?#" |=(c=@tD (find ~[c] rest)))
+    ?~(ends rest (scag (roll t.ends |=([a=@ud b=_i.ends] (min a b))) rest))
+  ?:  ?=(^ (find "@" auth))  |
+  ?:  =(~ auth)  |
+  ?:  =("[" (scag 1 auth))  |
+  =/  col=(unit @ud)  (find ":" auth)
+  =/  host=tape  ?~(col auth (scag u.col auth))
+  ?:  =(~ host)  |
+  ?:  |(=("localhost" host) ?=(^ (find ".localhost" host)) ?=(^ (find ".local" host)) ?=(^ (find ".internal" host)))  |
+  ?:  |(=("127." (scag 4 host)) =("10." (scag 3 host)) =("192.168." (scag 8 host)) =("169.254." (scag 8 host)) =("0." (scag 2 host)))  |
+  ::  RFC1918 172.16.0.0/12
+  ?:  =("172." (scag 4 host))
+    =/  tail=tape  (slag 4 host)
+    =/  dot=(unit @ud)  (find "." tail)
+    =/  oct=(unit @ud)  ?~(dot ~ (rush (crip (scag u.dot tail)) dem))
+    ?:(&(?=(^ oct) (gte u.oct 16) (lte u.oct 31)) | &)
+  &
 ++  validate-watch
   |=  w=json
   ^-  (each json @t)
@@ -3618,7 +3681,7 @@
   ?:  |(=('url' k) =('page' k))
     =/  u=@t  (trim-cord (gs w 'url'))
     ?:  =('' u)  [%| 'watch: url is required']
-    ?.  (cred-url-ok u)  [%| 'watch.url: https only, or http to this machine']
+    ?.  (watch-url-ok u)  [%| 'watch.url: public https URL required (no localhost or private network)']
     [%& w]
   ?:  =('commitment' k)
     =/  subj=@t  (trim-cord (gs w 'subject'))
@@ -3637,16 +3700,46 @@
   ^-  [triggered=? note=@t action=(unit json)]
   ?:  !=('' (gs w 'triggered_at'))  [| 'already triggered' ~]
   =/  subj=@t  (gs w 'subject')
-  =/  from=@t  (gs w 'from')
-  =/  since=@da  (fall (de-iso-any (gs w 'since')) *@da)
+  =/  from=@t  (trim-cord (gs w 'from'))
+  ::  H6: require an explicit since timestamp so pre-existing rows never masquerade as a reply
+  =/  since-u=(unit @da)  (de-iso-any (gs w 'since'))
+  ?~  since-u  [| 'missing since timestamp' ~]
+  =/  since=@da  u.since-u
   =/  by=(unit @da)  (de-iso-any (gs w 'by'))
   ?~  by  [| 'missing by timestamp' ~]
+  ::  H6: gather identity tokens for from (body id, name, ship, email, telegram) to match real senders
+  =/  from-needles=(list tape)
+    ?:  =('' from)  ~
+    =/  base=(list @t)  ~[from]
+    =/  fl=(unit loaded)  (loaded-of all from)
+    =?  base  ?=(^ fl)
+      =/  fw=(map @t (list row))  (fold rows.u.fl multi now)
+      =/  extra=(list @t)
+        :~  name.body.u.fl
+            ?~(ship.body.u.fl '' (scot %p u.ship.body.u.fl))
+            (winner-text fw 'email')
+            (winner-text fw 'telegram')
+            (winner-text fw 'ship')
+        ==
+      (weld base extra)
+    (murn base |=(t=@t =/(c (cass (trip (trim-cord t))) ?:((lth (lent c) 2) ~ `c))))
+  =/  matches-from
+    |=  r=row
+    ^-  ?
+    ?:  =('' from)  &
+    =/  hay=tape
+      ;:  weld
+        (cass (trip by.obs.r))  " "
+        (cass (trip id.source.obs.r))  " "
+        (cass (trip (ref-or-text value.obs.r)))
+      ==
+    (lien from-needles |=(n=tape ?=(^ (find n hay))))
   =/  l=(unit loaded)  (loaded-of all subj)
   =/  replied=?
     ?~  l  |
     %+  lien  rows.u.l
     |=  r=row
-    &(!retracted.obs.r (gth seen.obs.r since) |(=('' from) =(from by.obs.r) =(from (ref-or-text value.obs.r))))
+    &(!retracted.obs.r (gth seen.obs.r since) (matches-from r))
   ?:  replied  [| 'update received' ~]
   ?:  (lth now u.by)  [| 'waiting' ~]
   =/  label=@t  =/(lb (gs w 'label') ?:(=('' lb) subj lb))
@@ -3689,20 +3782,27 @@
   |-  ^-  json
   ?~  segs  cur
   $(segs t.segs, cur (gj cur i.segs))
+::  H5 + M2: hash the full body (clipping only stored val), and treat
+::  non-JSON or missing json_path as an error rather than a false change
+::
 ++  eval-url-diff
   |=  [body=@t json-path=@t prev-hash=@t]
-  ^-  [changed=? hash=@t val=@t]
-  =/  raw=@t
-    ?:  =('' (trim-cord json-path))  (cut-utf8 (trim-cord body) 500)
-    =/  parsed=(unit json)  (de:json:html body)
-    ?~  parsed  (cut-utf8 (trim-cord body) 500)
-    =/  got=json  (json-path-get u.parsed json-path)
-    ?+  got  (cut-utf8 (en:json:html got) 500)
-      ~       ''
-      [%s *]  (cut-utf8 p.got 500)
+  ^-  (each [changed=? hash=@t val=@t] @t)
+  =/  jp=@t  (trim-cord json-path)
+  ?:  =('' jp)
+    =/  full=@t  (trim-cord body)
+    =/  h=@t  (crip (hex8 full))
+    [%& [&(!=('' prev-hash) !=(h prev-hash)) h (cut-utf8 full 500)]]
+  =/  parsed=(unit json)  (de:json:html body)
+  ?~  parsed  [%| 'response is not valid JSON']
+  =/  got=json  (json-path-get u.parsed jp)
+  ?~  got  [%| (cat 3 'json_path not found: ' jp)]
+  =/  full=@t
+    ?+  got  (en:json:html got)
+      [%s *]  p.got
     ==
-  =/  h=@t  (crip (hex8 raw))
-  [&(!=('' prev-hash) !=(h prev-hash)) h raw]
+  =/  h=@t  (crip (hex8 full))
+  [%& [&(!=('' prev-hash) !=(h prev-hash)) h (cut-utf8 full 500)]]
 ++  brief-json
   |=  $:  all=(list loaded)
           acts=(list [id=@ta a=action])
@@ -3795,8 +3895,8 @@
       ['situations' a+situations]
       ['actions' a+actions]
       ['batched' a+batched]
-      ['prep' a+(upcoming-prep all acts multi when)]
-      ['radar' (radar-json all acts multi when)]
+      ['prep' a+?:(|(=('' kind) =('situation' kind)) (upcoming-prep all acts multi when) ~)]
+      ['radar' (radar-json shown acts multi when)]
       ['kinds' kinds]
   ==
 ::

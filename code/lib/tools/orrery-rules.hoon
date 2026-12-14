@@ -13,7 +13,7 @@
   %-  ~(gas by *(map @t parameter-def:tools))
   :~  ['action' [%string '"list" (default), "add", or "delete"']]
       ['id' [%string 'rule id (required for delete, optional for add)']]
-      ['effect' [%string '"approve" (default) or "propose" (for add)']]
+      ['effect' [%string '"approve" or "propose" (required for add)']]
       ['kind' [%string 'match action kind, e.g. "calendar", "fact", "message"']]
       ['sphere' [%string 'match sphere id or slug, e.g. "sphere/work"']]
       ['about' [%string 'match body id in action.about']]
@@ -46,8 +46,19 @@
   ?.  =('add' mode)
     (pure:m (fail:om 'action: expected "list", "add", or "delete"'))
   ;<  now=@da  bind:m  get-time:io
-  =/  got  (de-rule:orr [%o args.st] now)
+  =/  clean=json  [%o (~(del by args.st) 'action')]
+  =/  got  (de-rule:orr clean now)
   ?:  ?=(%| -.got)  (pure:m (fail:om p.got))
+  ;<  ok-sit=?  bind:m
+    ?~  when-closed.p.got  (pure:(fiber:fiber:nexus ,?) &)
+    ;<  schema=json  bind:(fiber:fiber:nexus ,?)  (read-json:om / %'schema.json')
+    ;<  all=(list loaded:orr)  bind:(fiber:fiber:nexus ,?)  load-bodies:om
+    =/  sl=(unit loaded:orr)  (loaded-of:orr all u.when-closed.p.got)
+    ?~  sl  (pure:(fiber:fiber:nexus ,?) |)
+    ?:  |(!=(%situation kind.body.u.sl) (is-closed:orr (fold:orr rows.u.sl (multi-of:orr schema) now)))
+      (pure:(fiber:fiber:nexus ,?) |)
+    (pure:(fiber:fiber:nexus ,?) &)
+  ?.  ok-sit  (pure:m (fail:om 'situation: must name an existing open situation'))
   ;<  err=(unit tang)  bind:m
     (poke-writer:om (pairs:enjs:format ~[['op' s+'add-rule'] ['rule' (en-rule:orr p.got)]]))
   ?^  err  (pure:m (fail:om 'the writer refused the poke'))

@@ -2174,7 +2174,8 @@
     ==
   =/  rn-res  (eval-renewal-watch:orr rn-w at)
   =/  d1  (eval-url-diff:orr '{"price": {"usd": "42"}}' 'price.usd' '')
-  =/  d2  (eval-url-diff:orr '{"price": {"usd": "39"}}' 'price.usd' hash.d1)
+  =/  h1=@t  ?:(?=(%& -.d1) hash.p.d1 '')
+  =/  d2  (eval-url-diff:orr '{"price": {"usd": "39"}}' 'price.usd' h1)
   ;:  weld
     (expect !>(?=(^ prep)))
     (expect-eq !>(1) !>((lent (ga:orr (fall prep ~) 'participants'))))
@@ -2186,9 +2187,9 @@
     (expect !>(?=(%& -.ok-url)))
     (expect !>(triggered.cm-res))
     (expect !>(triggered.rn-res))
-    (expect !>(!changed.d1))
-    (expect !>(changed.d2))
-    (expect-eq !>('39') !>(val.d2))
+    (expect !>(&(?=(%& -.d1) !changed.p.d1)))
+    (expect !>(&(?=(%& -.d2) changed.p.d2)))
+    (expect-eq !>('39') !>(?:(?=(%& -.d2) val.p.d2 '')))
   ==
 ++  test-templates-and-chaining
   =/  at=@da  t0
@@ -2235,7 +2236,130 @@
     (expect !>(?=(%| -.vt2)))
     (expect !>(?=(%& -.applied)))
     (expect-eq !>('Pack for Rome') !>((gs:orr step2 'title')))
-    (expect !>(!=('' (gs:orr (gj:orr step2 'payload') 'depends_on'))))
+    (expect-eq !>(`0) !>((gn:orr (gj:orr step2 'payload') 'depends_on_step')))
     (expect !>((lien export-docs:orr |=([k=@ta *] =(k %'templates.json')))))
+  ==
+++  test-claude-review-regressions
+  =/  at=@da  t0
+  =/  ob
+    |=  [id=@t attr=@t v=json by=@t when=@da]
+    ^-  row:orr
+    [(rap 3 id '-' attr '-' (scot %da when) ~) [id attr v when ~ 90 ['mail' ''] by when | '']]
+  =/  alice=loaded:orr
+    :+  'person/alice'  [%person 'Alice' ~ at ~]
+    :~  (ob 'person/alice' 'email' s+'alice@example.com' 'owner' at)
+        (ob 'person/alice' 'sphere' (pairs:enjs:format ~[['ref' s+'sphere/work']]) 'owner' at)
+    ==
+  =/  sit-open=loaded:orr
+    :+  'situation/sync'  [%situation 'Sync' ~ at ~]
+    :~  (ob 'situation/sync' 'status' s+'open' 'owner' at)
+        (ob 'situation/sync' 'starts' s+(en-iso:orr (add at ~h2)) 'owner' at)
+        (ob 'situation/sync' 'note' s+'replied' 'alice@example.com' (add at ~h1))
+    ==
+  =/  all=(list loaded:orr)  ~[alice sit-open]
+  ::  H1: message rule without channel cannot auto-approve channel-bearing message
+  =/  r-msg-nochan  (de-rule:orr (pairs:enjs:format ~[['effect' s+'approve'] ['kind' s+'message'] ['to' s+'person/alice']]) at)
+  =/  r-msg-tg      (de-rule:orr (pairs:enjs:format ~[['effect' s+'approve'] ['kind' s+'message'] ['to' s+'person/alice'] ['channel' s+'telegram']]) at)
+  =/  pol-h1a=json  ?:(?=(%& -.r-msg-nochan) (add-rule:orr [%o ~] p.r-msg-nochan) [%o ~])
+  =/  pol-h1b=json  ?:(?=(%& -.r-msg-tg) (add-rule:orr [%o ~] p.r-msg-tg) [%o ~])
+  =/  msg-ch=action:orr
+    [%message 'Hi' (pairs:enjs:format ~[['to' s+'person/alice'] ['channel' s+'telegram']]) (sy ~['person/alice']) ~ 'agent' at %proposed '' ~]
+  =/  msg-via=action:orr
+    [%message 'Hi2' (pairs:enjs:format ~[['to' s+'person/alice'] ['via' s+'telegram']]) (sy ~['person/alice']) ~ 'agent' at %proposed '' ~]
+  ::  H2: fact rule cannot auto-approve protected attrs (shared-with, sphere, twin, email, sensitive)
+  =/  r-fact  (de-rule:orr (pairs:enjs:format ~[['effect' s+'approve'] ['kind' s+'fact'] ['by' s+'agent']]) at)
+  =/  pol-h2=json
+    =/  base=json  (pairs:enjs:format ~[['sensitive' a+~[s+'secret']]])
+    ?:(?=(%& -.r-fact) (add-rule:orr base p.r-fact) base)
+  =/  mk-fact
+    |=  attr=@t
+    ^-  action:orr
+    [%fact 'F' (pairs:enjs:format ~[['subject' s+'person/alice'] ['attr' s+attr] ['value' s+'v']]) (sy ~['person/alice']) ~ 'agent' at %proposed '' ~]
+  ::  H3: when-closed rule pointing to nonexistent/deleted situation is inactive
+  =/  r-ghost  (de-rule:orr (pairs:enjs:format ~[['effect' s+'approve'] ['kind' s+'task'] ['until' s+'when-closed'] ['situation' s+'situation/deleted']]) at)
+  =/  pol-h3=json  ?:(?=(%& -.r-ghost) (add-rule:orr [%o ~] p.r-ghost) [%o ~])
+  =/  task-a=action:orr  [%task 'T' [%o ~] (sy ~['person/alice']) ~ 'agent' at %proposed '' ~]
+  ::  H4: strict de-rule rejects unknown keys, non-string matchers, missing effect
+  =/  bad-unk  (de-rule:orr (pairs:enjs:format ~[['effect' s+'approve'] ['kind' s+'task'] ['bogus' s+'x']]) at)
+  =/  bad-typ  (de-rule:orr (pairs:enjs:format ~[['effect' s+'approve'] ['kind' (numb:enjs:format 5)]]) at)
+  =/  bad-eff  (de-rule:orr (pairs:enjs:format ~[['kind' s+'task']]) at)
+  ::  M11: propose rule overrides broader approve rule
+  =/  r-broad   (de-rule:orr (pairs:enjs:format ~[['effect' s+'approve'] ['kind' s+'task']]) at)
+  =/  r-guard   (de-rule:orr (pairs:enjs:format ~[['effect' s+'propose'] ['kind' s+'task'] ['about' s+'person/alice']]) at)
+  =/  pol-m11=json
+    =/  p1=json  ?:(?=(%& -.r-broad) (add-rule:orr [%o ~] p.r-broad) [%o ~])
+    ?:(?=(%& -.r-guard) (add-rule:orr p1 p.r-guard) p1)
+  ::  H5 + M2: eval-url-diff hashes full body past 500 bytes, rejects bad json_path
+  =/  pad=@t  (crip (reap 550 'a'))
+  =/  u1  (eval-url-diff:orr (cat 3 pad '1') '' '')
+  =/  u2  (eval-url-diff:orr (cat 3 pad '2') '' ?:(?=(%& -.u1) hash.p.u1 ''))
+  =/  u-bad-json  (eval-url-diff:orr '<html>502</html>' 'price.usd' '')
+  =/  u-bad-path  (eval-url-diff:orr '{"price": 1}' 'price.missing' '')
+  ::  H6: commitment watch refuses missing since; matches reply by person's email
+  =/  cm-nosince=json
+    (pairs:enjs:format ~[['id' s+'c0'] ['type' s+'commitment'] ['subject' s+'situation/sync'] ['by' (en-time:orr (sub at ~h1))]])
+  =/  cm-replied=json
+    %-  pairs:enjs:format
+    :~  ['id' s+'c1']  ['type' s+'commitment']  ['subject' s+'situation/sync']
+        ['from' s+'person/alice']  ['since' (en-time:orr at)]  ['by' (en-time:orr (add at ~m30))]
+    ==
+  =/  cm-r0  (eval-commitment-watch:orr cm-nosince all ~ (add at ~h2))
+  =/  cm-r1  (eval-commitment-watch:orr cm-replied all ~ (add at ~h2))
+  ::  M16: prep-json compacts open_actions; brief-json honors kind filter
+  =/  act-big=[id=@ta a=action:orr]
+    ['big1' [%task 'Do' (pairs:enjs:format ~[['secret_blob' s+'huge']]) (sy ~['situation/sync']) ~ 'owner' at %approved '' ~]]
+  =/  pj=(unit json)  (prep-json:orr 'situation/sync' all ~[act-big] ~ at)
+  =/  p-oa=json  =/(xs (ga:orr (fall pj ~) 'open_actions') ?~(xs ~ i.xs))
+  =/  bj-person=json  (brief-json:orr all ~[act-big] ~ at 'person' (numb:enjs:format 1) [%o ~])
+  ::  L4: oversized search query with >10 tokens does not crash
+  =/  big-q=@t  (crip (reap 300 'x'))
+  =/  sq-big=json  (search-query:orr all ~ ~ at (malt `(list [@t @t])`~[['q' big-q]]))
+  ;:  weld
+    ::  H1
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr msg-ch pol-h1a all ~ (add at ~m1))))
+    (expect-eq !>(%approved) !>((resolve-initial-status:orr msg-ch pol-h1b all ~ (add at ~m1))))
+    (expect-eq !>(%approved) !>((resolve-initial-status:orr msg-via pol-h1b all ~ (add at ~m1))))
+    ::  H2
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr (mk-fact 'shared-with') pol-h2 all ~ (add at ~m1))))
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr (mk-fact 'sphere') pol-h2 all ~ (add at ~m1))))
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr (mk-fact 'twin') pol-h2 all ~ (add at ~m1))))
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr (mk-fact 'email') pol-h2 all ~ (add at ~m1))))
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr (mk-fact 'secret') pol-h2 all ~ (add at ~m1))))
+    (expect-eq !>(%approved) !>((resolve-initial-status:orr (mk-fact 'note') pol-h2 all ~ (add at ~m1))))
+    ::  H3
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr task-a pol-h3 all ~ (add at ~m1))))
+    ::  H4
+    (expect !>(?=(%| -.bad-unk)))
+    (expect !>(?=(%| -.bad-typ)))
+    (expect !>(?=(%| -.bad-eff)))
+    ::  M11
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr task-a pol-m11 all ~ (add at ~m1))))
+    ::  H5 + M2
+    (expect !>(&(?=(%& -.u2) changed.p.u2)))
+    (expect !>(?=(%| -.u-bad-json)))
+    (expect !>(?=(%| -.u-bad-path)))
+    ::  H6
+    (expect !>(!triggered.cm-r0))
+    (expect !>(!triggered.cm-r1))
+    ::  M3
+    (expect !>(!(watch-url-ok:orr 'http://127.0.0.1/x')))
+    (expect !>(!(watch-url-ok:orr 'https://127.0.0.1/x')))
+    (expect !>(!(watch-url-ok:orr 'https://10.0.0.1/x')))
+    (expect !>(!(watch-url-ok:orr 'https://192.168.1.1/x')))
+    (expect !>(!(watch-url-ok:orr 'https://169.254.169.254/latest')))
+    (expect !>(!(watch-url-ok:orr 'https://172.16.0.1/x')))
+    (expect !>(!(watch-url-ok:orr 'https://localhost/x')))
+    (expect !>(!(watch-url-ok:orr 'https://[::1]/x')))
+    (expect !>(!(watch-url-ok:orr 'https://printer.local/x')))
+    (expect !>((watch-url-ok:orr 'https://example.com/status')))
+    (expect !>((watch-url-ok:orr 'https://172.32.0.1/ok')))
+    ::  M16
+    (expect-eq !>(~) !>((gj:orr p-oa 'payload')))
+    (expect-eq !>(0) !>((lent (ga:orr bj-person 'prep'))))
+    ::  L1 + L4
+    (expect !>((~(has in reserved-by:orr) 'watch')))
+    (expect !>((~(has in reserved-by:orr) 'chain')))
+    (expect !>((~(has in reserved-by:orr) 'template')))
+    (expect-eq !>(0) !>((lent (ga:orr sq-big 'bodies'))))
   ==
 --

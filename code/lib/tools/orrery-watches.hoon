@@ -7,7 +7,7 @@
 |%
 ++  name  'orrery_watches'
 ++  description
-  'Manage background monitors in watches.json (flight, commitment, renewal, url, page): list watches (default action "list"), add/replace one (action "add"), or remove by id (action "remove"). URL watches require https (or localhost).'
+  'Manage background monitors in watches.json (flight, commitment, renewal, url, page): list watches (default action "list"), add/replace one (action "add"), or remove by id (action "remove"). URL watches require public https URLs.'
 ++  parameters
   ^-  (map @t parameter-def:tools)
   %-  ~(gas by *(map @t parameter-def:tools))
@@ -50,7 +50,12 @@
     (pure:m (text:om (pairs:enjs:format ~[['id' s+u.id] ['ok' b+&]])))
   ?.  =('add' mode)
     (pure:m (fail:om 'action: expected "list", "add", or "remove"'))
-  =/  w=json  [%o (~(del by args.st) 'action')]
+  ;<  now=@da  bind:m  get-time:io
+  =/  w0=json  [%o (~(del by args.st) 'action')]
+  =/  w=json
+    ?:  &(=('commitment' (gs:orr w0 'type')) =('' (trim-cord:orr (gs:orr w0 'since'))))
+      (set-key:orr w0 'since' s+(en-iso:orr now))
+    w0
   =/  v  (validate-watch:orr w)
   ?:  ?=(%| -.v)  (pure:m (fail:om p.v))
   =/  wid=@t  (gs:orr w 'id')
