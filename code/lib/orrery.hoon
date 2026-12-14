@@ -1959,6 +1959,7 @@
       [98 ~['close'] ~[['situation' ~['research']] ['activity' ~['research']]] ~['research']]
       [110 ~ ~ ~]
       [151 ~ ~[['place' ~['zone']]] ~]
+      [158 ~ ~[['situation' ~['notes']] ['activity' ~['notes']]] ~['notes']]
   ==
 ++  schema-newest  ^-(@ud (roll (turn schema-adds |=(a=schema-add v.a)) max))
 ::  +schema-upgrade: a stored schema with what the releases since its
@@ -2123,8 +2124,9 @@
           ['org' (kind ~['type' 'phone' 'email' 'website' 'contact' 'address' 'sphere'] ~[['sphere' 'which part of the owner\'s life this belongs to: a ref to a sphere body (sphere/home, sphere/work, a business, the road), a row each when it is several; none means home. A part of life with no sphere yet is a new sphere body named in the owner\'s words; the owner confirms the first few a model files in each sphere']])]
           :-  'situation'
           %+  kind
-            ~['status' 'participants' 'location' 'starts' 'ends' 'started' 'ended' 'summary' 'needs' 'waiting-on' 'outcome' 'attending' 'leave-by' 'drop-off' 'pick-up' 'away' 'sphere' 'shared-with' 'research']
+            ~['status' 'participants' 'location' 'starts' 'ends' 'started' 'ended' 'summary' 'needs' 'waiting-on' 'outcome' 'attending' 'leave-by' 'drop-off' 'pick-up' 'away' 'sphere' 'shared-with' 'research' 'notes']
           :~  ['sphere' 'which part of the owner\'s life this belongs to: a ref to a sphere body (sphere/home, sphere/work, a business, the road), a row each when it is several; none means home. A part of life with no sphere yet is a new sphere body named in the owner\'s words; the owner confirms the first few a model files in each sphere']
+              ['notes' 'short factual notes or summaries from pasted text or transcripts, a row each']
               ['status' 'open or closed, or cancelled; nothing else. Whether it is upcoming, under way or over is read off starts, ends, started and ended']
               ['shared-with' 'a person this one situation is shared with, a ref, a row each: someone outside the household (grandparents to a party). One with their own orrery gets the situation and the names and places it mentions; anyone else an invitation, sent again when the time, the place or what is needed changes. It ends a day after the situation does; a row taken back ends it for them']
               ['away' 'yes or no: a trip that takes the owner away from home from its starts to its ends (travel, an offsite, a trip on the water, a stay elsewhere), from their word or plainly from what is known ("I\'m in Barcelona the 19th to the 24th"); while it runs the ship leaves home\'s trips to others and holds the nudges. A stay of six hours or more forty kilometres from home counts without it; no says it does not']
@@ -2144,8 +2146,9 @@
           ==
           :-  'activity'
           %+  kind
-            ~['status' 'schedule' 'cadence' 'location' 'participants' 'organizer' 'last' 'next' 'skipped' 'attending' 'leave-by' 'drop-off' 'pick-up' 'per-week' 'minutes' 'wind-mph' 'rain-max' 'temp-f' 'sphere' 'research']
+            ~['status' 'schedule' 'cadence' 'location' 'participants' 'organizer' 'last' 'next' 'skipped' 'attending' 'leave-by' 'drop-off' 'pick-up' 'per-week' 'minutes' 'wind-mph' 'rain-max' 'temp-f' 'sphere' 'research' 'notes']
           :~  ['sphere' 'which part of the owner\'s life this belongs to: a ref to a sphere body (sphere/home, sphere/work, a business, the road), a row each when it is several; none means home. A part of life with no sphere yet is a new sphere body named in the owner\'s words; the owner confirms the first few a model files in each sphere']
+              ['notes' 'short factual notes or summaries from pasted text or transcripts, a row each']
               ['status' 'active, or cancelled when the whole series has ended; one occurrence that is off goes under skipped']
               ['attending' 'yes or no: whether the owner goes to it themselves, in their own word when they gave it; it holds for every occurrence until they say otherwise']
               ['leave-by' 'when the owner must leave for the next occurrence, ISO 8601 UTC, from where they are, with traffic; written by the ship, not from messages']
@@ -2171,7 +2174,7 @@
               ['status' 'active, or closed when that part of their life is over']
           ==
       ==
-      ['multi' a+(turn ~['participants' 'likes' 'dislikes' 'household' 'vehicles' 'children' 'parents' 'siblings' 'owners' 'members' 'aware-of' 'skipped' 'sphere' 'drop-off' 'pick-up' 'twin' 'shared-with' 'research'] |=(t=@t `json`s+t))]
+      ['multi' a+(turn ~['participants' 'likes' 'dislikes' 'household' 'vehicles' 'children' 'parents' 'siblings' 'owners' 'members' 'aware-of' 'skipped' 'sphere' 'drop-off' 'pick-up' 'twin' 'shared-with' 'research' 'notes'] |=(t=@t `json`s+t))]
       ['actions' a+(turn ~['task' 'note' 'message' 'home' 'calendar' 'correct' 'fact' 'merge' 'preference' 'resolve' 'close'] |=(t=@t `json`s+t))]
       ['style' s+'']
       ['preferences' a+~]
@@ -11969,7 +11972,7 @@
 ::  +version: what the desk's code/version.json says, for GET /version;
 ::  scripts/page-test.js holds the two together
 ::
-++  version  157
+++  version  158
 ::  ==  the calendar events reader (version 47): the calendar's timed,
 ::  all-day and dated events as situations and activities, the way the
 ::  phone client's calendar pipe wrote them (its OrreryCalendar), so
@@ -13954,6 +13957,7 @@
   ?:  &(=('GET' meth) ?=([%api %dumps @ ~] suffix))             `[%get-dump %own]
   ?:  &(=('POST' meth) ?=([%api %dump ~] suffix))               `[%post-dump %own]
   ?:  &(=('POST' meth) ?=([%api %dumps @ %assign ~] suffix))    `[%post-dump-assign %own]
+  ?:  &(=('POST' meth) ?=([%api %dumps @ %retry ~] suffix))     `[%post-dump-retry %own]
   ?:  &(=('DELETE' meth) ?=([%api %dumps @ ~] suffix))          `[%delete-dump %own]
   ~
 ::  +access-refusal: why this actor may not take a route of this access,
@@ -15134,7 +15138,7 @@
   ?+  wire  &
     %decider  (has-key j 'answers')
     %flight   ?=(?([%o *] [%a *]) j)
-    ?(%model %reader %brief %refine)  |((has-key j 'choices') (has-key j 'error'))
+    ?(%model %reader %brief %refine %dump %instruct)  |((has-key j 'choices') (has-key j 'error'))
   ==
 ::  ==  the writer's choices (version 60)
 ::
@@ -15680,21 +15684,29 @@
   ?:  =(~ ids)  ~
   ?.  =('' want)
     ?:((lien ids |=(x=@t =(want x))) ``@ta`want ~)
-  =/  pref=(list @t)  ~['claude-code' 'antigravity' 'hermes']
-  |-  ^-  (unit @ta)
-  ?~  pref  ~
-  ?:  (lien ids |=(x=@t =(i.pref x)))  ``@ta`i.pref
-  $(pref t.pref)
+  ::  only claude-code enforces tool-free inference/review isolation automatically
+  ?:  (lien ids |=(x=@t =('claude-code' x)))  `%claude-code
+  ~
 ++  reins-start-opts
   |=  cfg=reins-config
   ^-  @t
   =|  ps=(list [@t json])
-  =.  ps  ~[['general' b+&] ['permissionMode' s+'default']]
+  ::  pass inference:true for tool-free mode on new reins harnesses and
+  ::  review:true as a fallback guard on older harnesses (never general:true)
+  =.  ps  ~[['inference' b+&] ['review' b+&] ['permissionMode' s+'default']]
   =?  ps  &(!=('' model.cfg) !=('default' model.cfg))
     (snoc ps ['model' s+model.cfg])
   =?  ps  !=('' account.cfg)
     (snoc ps ['account' s+account.cfg])
   (en:json:html (pairs:enjs:format ps))
+++  reins-sid-json
+  |=  [our=@p key=@uv]
+  ^-  json
+  (pairs:enjs:format ~[['controller' s+(scot %p our)] ['key' s+(scot %uv key)]])
+++  reins-do-json
+  |=  [host=@p cmd=json]
+  ^-  json
+  (pairs:enjs:format ~[['host' s+(scot %p host)] ['command' cmd]])
 ++  reins-prompt-text
   |=  [sys=@t parts=(list @t)]
   ^-  @t
@@ -15727,12 +15739,17 @@
       ?:  =('done' s)  acc(done &)
       ?:  |(=('failed' s) =('killed' s) =('orphaned' s) =('unreachable' s))
         acc(fail `?:(=('' det) s det))
+      ?:  &(=('running' s) |(=('turn failed:' (end [3 12] det)) =('logged-out:' (end [3 11] det))))
+        acc(fail `det)
       acc
     ?.  =('output' typ)  acc
     =/  inner=(unit json)  (de:json:html (gs ev 'content'))
     ?~  inner  acc
     ?.  ?=([%o *] u.inner)  acc
     =/  o=json  u.inner
+    ?:  =('override-cap' (gs o 'action'))
+      =/  nt=@t  (gs o 'note')
+      acc(fail `?:(=('' nt) 'reins cost cap refused turn' nt))
     =/  chunk=@t  (gs o 'text')
     ?.  =('' chunk)
       =/  sep=@t  ?:(=('' txt.acc) '' '\0a\0a')
@@ -15751,7 +15768,9 @@
       :~  ['prompt_tokens' (numb:enjs:format in-t)]
           ['completion_tokens' (numb:enjs:format out-t)]
           ['total_tokens' (numb:enjs:format (add in-t out-t))]
-          ['cost' ?:(?=([%n *] cost) cost (numb:enjs:format 0))]
+          ['cost' (numb:enjs:format 0)]
+          ['reins_cost' ?:(?=([%n *] cost) cost (numb:enjs:format 0))]
+          ['backend' s+'reins']
       ==
     acc(usg `u-out, work &)
   [nseq.st txt.st done.st fail.st work.st (flop perms.st) usg.st]
@@ -15773,6 +15792,7 @@
   Given the owner's existing open situations, recent activities, spheres, people/orgs, and a pasted text dump, return ONE valid JSON object (no markdown fences, no commentary outside JSON):
 
   {
+    "dump_id": "echo the Dump id from the header",
     "decision": "existing" | "new" | "ask",
     "confidence": 0-100,
     "situation_id": "situation/<slug> or activity/<slug> when decision is existing",
@@ -15825,7 +15845,7 @@
   =/  tail=@t  (rsh [3 pos] text)
   (rap 3 head '\0a\0a[... middle excerpt omitted ...]\0a\0a' tail ~)
 ++  dump-user
-  |=  [ctx=reader-ctx title=@t kind=@t target-hint=@t text=@t now=@da tz=@t]
+  |=  [ctx=reader-ctx dump-id=@ta title=@t kind=@t target-hint=@t text=@t now=@da tz=@t]
   ^-  @t
   =/  lines=(list @t)
     %+  turn  (scag 150 bodies.ctx)
@@ -15833,7 +15853,8 @@
     ^-  @t
     (rap 3 id.b ' | ' name.b ?~(aliases.b '' (cat 3 ' (aka ' (cat 3 (join-cords ', ' aliases.b) ')'))) ~)
   =/  hdr=(list @t)
-    :~  (rap 3 'Current time: ' (en-iso now) ' (' tz ')' ~)
+    :~  (cat 3 'Dump id: ' dump-id)
+        (rap 3 'Current time: ' (en-iso now) ' (' tz ')' ~)
         (cat 3 'Dump kind: ' ?:(=('' kind) 'notes' kind))
         ?:(=('' title) '' (cat 3 'Title: ' title))
         ?:(=('' target-hint) '' (rap 3 'Owner already selected target: ' target-hint ' (set decision="existing", confidence=100, situation_id="' target-hint '")' ~))
@@ -15844,8 +15865,18 @@
         '--- PASTED TEXT END ---'
     ==
   (join-cords '\0a' (skip hdr |=(t=@t =('' t))))
+++  dump-starts-ok
+  |=  s=@t
+  ^-  (unit @t)
+  =/  t=@t  (trim-cord s)
+  ?:  =('' t)  ~
+  ?:  ?=(^ (de-iso t))  `t
+  ?.  =(10 (met 3 t))  ~
+  =/  iso=@t  (cat 3 t 'T00:00:00Z')
+  ?~((de-iso iso) ~ `iso)
 +$  dump-plan
-  $:  decision=?(%existing %new %ask)
+  $:  dump-id=@t
+      decision=?(%existing %new %ask)
       conf=@ud
       target=@t
       new-name=@t
@@ -15882,12 +15913,13 @@
         ['name' s+(trim-cord (gs c 'name'))]
         ['reason' s+(cut-utf8 (trim-cord (gs c 'reason')) 200)]
     ==
-  :*  dec
+  :*  (trim-cord (gs j 'dump_id'))
+      dec
       cf
       (trim-cord (gs j 'situation_id'))
       (cut-utf8 (trim-cord (gs ns 'name')) 120)
       (trim-cord (gs ns 'sphere'))
-      (trim-cord (gs ns 'starts'))
+      (fall (dump-starts-ok (gs ns 'starts')) '')
       (skim (strings (ga ns 'participants')) |=(p=@t ?=(^ (parse-bid p))))
       cands
       (cut-utf8 (trim-cord (gs j 'question')) 300)
@@ -15921,39 +15953,78 @@
   ^-  [@t json]
   [k2 ?:(&(?=([%s *] v2) =('$TARGET' p.v2)) s+target v2)]
 ++  rebind-dump-ops
-  |=  [target=bid dump-id=@ta kind=@t title=@t summary=@t obs=(list json) acts=(list json) now=@da]
+  |=  $:  target=bid
+          dump-id=@ta
+          kind=@t
+          title=@t
+          summary=@t
+          obs=(list json)
+          acts=(list json)
+          known=(set @t)
+          policy=json
+          now=@da
+      ==
   ^-  [obs=(list json) acts=(list json)]
+  =/  valid-ids=(set @t)  (~(put in known) target)
   =/  note-txt=@t
     =/  pfx=@t
       ?:  =('' title)  (rap 3 '[' ?:(=('' kind) 'notes' kind) '] ' ~)
       (rap 3 '[' ?:(=('' kind) 'notes' kind) '] ' title ': ' ~)
     (cut-utf8 (cat 3 pfx ?:(=('' summary) 'Pasted text attached' summary)) 600)
-  =/  sum-row=json  (obs-row target 'note' s+note-txt now ~ 90 ['dump' dump-id] 'dump')
-  =/  bound-obs=(list json)
-    :-  sum-row
-    %+  murn  obs
-    |=  o0=json
-    ^-  (unit json)
+  =/  sum-row=json  (obs-row target 'notes' s+note-txt now ~ 90 ['dump' dump-id] 'dump')
+  =/  ob-st=[kept=(list json) held=(list json)]  [~[sum-row] ~]
+  =.  ob-st
+    %+  roll  obs
+    |=  [o0=json acc=_ob-st]
+    ^-  _ob-st
     =/  o=json  (rebind-flat o0 target)
     =/  subj=@t  (trim-cord (gs o 'subject'))
     =/  attr=@t  (trim-cord (gs o 'attr'))
     =/  val=json  (gj o 'value')
-    ?:  |(=('' subj) ?=(~ (parse-bid subj)) =('' attr) ?=(~ val))  ~
-    =/  cf=@ud  (min 100 (max 50 (fall (gn o 'conf') 80)))
-    `(obs-row subj attr val now ~ cf ['dump' dump-id] 'dump')
+    ?:  |(=('' subj) ?=(~ (parse-bid subj)) =('' attr) ?=(~ val))  acc
+    ?.  (~(has in valid-ids) subj)  acc
+    ?:  ?=([%a *] val)  acc
+    ?:  (gth (met 3 (en:json:html val)) 4.096)  acc
+    ::  C2 & H3: protected attributes (email/telegram/ship/phone/address/shared-with/
+    ::  sphere/twin/sensitive) and status mutations on other bodies become proposed
+    ::  fact actions requiring owner approval instead of direct writes
+    ?:  |((protected-fact-attr attr policy) &(!=(subj target) =('status' attr)))
+      =/  fact=json
+        %-  pairs:enjs:format
+        :~  ['kind' s+'fact']
+            ['title' s+(cut-utf8 (rap 3 attr ' of ' subj ': ' (ref-or-text val) ~) 140)]
+            ['about' a+?:(=(subj target) ~[s+target] ~[s+target s+subj])]
+            ['by' s+'dump']
+            :-  'payload'
+            %-  pairs:enjs:format
+            :~  ['subject' s+subj]
+                ['attr' s+attr]
+                ['value' val]
+                ['why' s+'Extracted from pasted text; confirm before changing a protected attribute']
+                ['dump_id' s+dump-id]
+            ==
+        ==
+      acc(held [fact held.acc])
+    =/  raw-cf=@ud  (fall (gn o 'conf') 80)
+    =/  cf=@ud  ?:(=(0 raw-cf) 80 (min 100 raw-cf))
+    acc(kept [(obs-row subj attr val now ~ cf ['dump' dump-id] 'dump') kept.acc])
+  =/  bound-obs=(list json)  (flop kept.ob-st)
   =/  bound-acts=(list json)
+    %+  weld  (flop held.ob-st)
     %+  murn  acts
     |=  a0=json
     ^-  (unit json)
     =/  a=json  (rebind-flat a0 target)
     =/  k=@t  (trim-cord (gs a 'kind'))
-    =/  ttl=@t  (trim-cord (gs a 'title'))
+    =/  ttl=@t  (cut-utf8 (trim-cord (gs a 'title')) 140)
     ?:  |(=('' k) =('' ttl))  ~
-    ?:  |(=(k 'merge') =(k 'delete'))  ~
-    =/  ab0=(list @t)  (skim (strings (ga a 'about')) |=(x=@t ?=(^ (parse-bid x))))
+    ?.  |(=(k 'task') =(k 'calendar') =(k 'message') =(k 'note') =(k 'fact'))  ~
+    =/  ab0=(list @t)
+      (skim (strings (ga a 'about')) |=(x=@t &(?=(^ (parse-bid x)) (~(has in valid-ids) x))))
     =/  ab=(list @t)  ?:((lien ab0 |=(x=@t =(target x))) ab0 [target ab0])
     =/  pl0=json  =/(p (gj a 'payload') ?:(?=([%o *] p) p [%o ~]))
     =/  pl=json  (set-key pl0 'dump_id' s+dump-id)
+    ?:  (gth (met 3 (en:json:html pl)) 4.096)  ~
     =/  ps=(list [@t json])
       :~  ['kind' s+k]
           ['title' s+ttl]
@@ -15962,7 +16033,7 @@
           ['payload' pl]
       ==
     =/  due=@t  (trim-cord (gs a 'due'))
-    =?  ps  !=('' due)  (snoc ps ['due' s+due])
+    =?  ps  &(!=('' due) ?=(^ (de-iso due)))  (snoc ps ['due' s+due])
     `(pairs:enjs:format ps)
   [bound-obs bound-acts]
 ++  dump-list-item

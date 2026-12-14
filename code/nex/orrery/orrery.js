@@ -1036,11 +1036,15 @@
       .sort(function (a, b) { return String(a.name || a.id).localeCompare(String(b.name || b.id)); });
     var otherBodies = bodies.filter(function (b) { return b.kind !== 'situation' && b.kind !== 'activity' && b.kind !== 'sphere'; })
       .sort(function (a, b) { return String(a.name || a.id).localeCompare(String(b.name || b.id)); });
-    var targetOpts = '<optgroup label="Situations &amp; activities">' + openSits.map(function (b) {
-      return '<option value="' + esc(b.id) + '">' + esc((b.name || b.id) + ' (' + b.id + ')') + '</option>';
-    }).join('') + '</optgroup>' + (otherBodies.length ? '<optgroup label="Other bodies">' + otherBodies.map(function (b) {
-      return '<option value="' + esc(b.id) + '">' + esc((b.name || b.id) + ' (' + b.id + ')') + '</option>';
-    }).join('') + '</optgroup>' : '');
+    var targetOpts = '<option value="">Pick a body\u2026</option>' +
+      '<optgroup label="Situations &amp; activities">' + openSits.map(function (b) {
+        return '<option value="' + esc(b.id) + '">' + esc((b.name || b.id) + ' (' + b.id + ')') + '</option>';
+      }).join('') + '</optgroup>' + (otherBodies.length ? '<optgroup label="Other bodies">' + otherBodies.map(function (b) {
+        return '<option value="' + esc(b.id) + '">' + esc((b.name || b.id) + ' (' + b.id + ')') + '</option>';
+      }).join('') + '</optgroup>' : '');
+    var knownSpheres = Object.create(null);
+    knownSpheres['sphere/home'] = true;
+    spheres.forEach(function (s) { knownSpheres[s.id] = true; });
 
     var need = dumps.filter(function (d) { return d.status === 'needs_target'; });
     var rest = dumps.filter(function (d) { return d.status !== 'needs_target'; });
@@ -1052,9 +1056,16 @@
         var cands = Array.isArray(d.candidates) ? d.candidates : [];
         var sug = d.suggested_new || {};
         var sugName = sug.name || d.title || 'New situation';
-        var sugSphere = sug.sphere || 'sphere/home';
+        var rawSp = (sug.sphere || '').trim();
+        var itemSphereOpts = sphereOpts;
+        if (rawSp && knownSpheres[rawSp]) {
+          itemSphereOpts = sphereOpts.replace('value="' + esc(rawSp) + '"', 'value="' + esc(rawSp) + '" selected');
+        } else if (rawSp) {
+          itemSphereOpts = '<option value="" selected>Choose sphere (suggested: ' + esc(rawSp) + ')</option>' + sphereOpts;
+        }
+        var truncNote = d.truncated ? ' &middot; <span class="bad">clipped to 28 KB for extraction</span>' : '';
         var h = '<div class="dump-item" data-dump-box="' + esc(d.id) + '">' +
-          '<div>' + badge('needs input') + ' <strong>' + esc(d.title || d.kind || 'Pasted text') + '</strong> <span class="muted">' + fmtTime(d.created) + ' &middot; ' + esc(String(d.text_len || 0)) + ' B</span></div>' +
+          '<div>' + badge('needs input') + ' <strong>' + esc(d.title || d.kind || 'Pasted text') + '</strong> <span class="muted">' + fmtTime(d.created) + ' &middot; ' + esc(String(d.text_len || 0)) + ' B' + truncNote + '</span></div>' +
           (d.summary ? '<p>' + esc(d.summary) + '</p>' : '') +
           '<p class="bad">' + esc(d.question || 'Where should this go?') + '</p>' +
           (d.preview ? '<pre class="dump-preview">' + esc(d.preview) + '</pre>' : '');
@@ -1067,7 +1078,7 @@
         h += '<p><label class="field">or pick body <select data-dump-select="' + esc(d.id) + '">' + targetOpts + '</select></label> ' +
           '<button class="small" data-dump-pick-id="' + esc(d.id) + '">attach here</button></p>' +
           '<p><label class="field">or new situation <input data-dump-new-name="' + esc(d.id) + '" value="' + esc(sugName) + '"></label> ' +
-          '<label class="field">sphere <select data-dump-new-sphere="' + esc(d.id) + '">' + sphereOpts.replace('value="' + esc(sugSphere) + '"', 'value="' + esc(sugSphere) + '" selected') + '</select></label> ' +
+          '<label class="field">sphere <select data-dump-new-sphere="' + esc(d.id) + '">' + itemSphereOpts + '</select></label> ' +
           '<button class="small" data-dump-create-id="' + esc(d.id) + '">create &amp; file</button> ' +
           '<button class="small danger" data-dump-drop="' + esc(d.id) + '">discard</button></p></div>';
         return h;
@@ -1081,13 +1092,15 @@
         var tgtLink = d.target ? '<a href="#body/' + esc(d.target) + '">' + esc((byId[d.target] && byId[d.target].name) || d.target) + '</a>' : '';
         var stLabel = d.status === 'processing' ? 'processing\u2026' : (d.status || 'filed');
         var counts = d.status === 'filed' ? ' &middot; ' + (d.filed_obs || 0) + ' facts, ' + (d.filed_acts || 0) + ' actions' : '';
+        var truncNote = d.truncated ? ' &middot; <span class="bad">clipped to 28 KB for extraction</span>' : '';
+        var retryBtn = d.status === 'error' ? '<button class="small" data-dump-retry="' + esc(d.id) + '">retry</button> ' : '';
         return '<div class="dump-item">' +
           '<div>' + badge(stLabel) + ' <strong>' + esc(d.title || d.kind || 'Pasted text') + '</strong>' +
           (tgtLink ? ' &rarr; ' + tgtLink + (d.created_situation ? ' <span class="muted">(new situation)</span>' : '') : '') +
-          ' <span class="muted">' + fmtTime(d.created) + counts + '</span></div>' +
+          ' <span class="muted">' + fmtTime(d.created) + counts + truncNote + '</span></div>' +
           (d.summary ? '<p>' + esc(d.summary) + '</p>' : '') +
           (d.error ? '<p class="bad">' + esc(d.error) + '</p>' : '') +
-          '<p><button class="small" data-dump-view="' + esc(d.id) + '">view text</button> ' +
+          '<p>' + retryBtn + '<button class="small" data-dump-view="' + esc(d.id) + '">view text</button> ' +
           '<button class="small danger" data-dump-drop="' + esc(d.id) + '">delete</button></p>' +
           '<div id="dump-raw-' + esc(d.id) + '"></div></div>';
       }).join('');
@@ -1941,6 +1954,13 @@
     var n = dumps.filter(function (d) { return d.status === 'needs_target' || d.status === 'processing'; }).length;
     dumpCountEl.textContent = n ? String(n) : '';
   }
+  function dumpListsEditing() {
+    var slot = document.getElementById('dump-lists');
+    if (!slot) return false;
+    var ae = document.activeElement;
+    if (ae && slot.contains(ae) && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT' || ae.tagName === 'TEXTAREA')) return true;
+    return false;
+  }
   function scheduleDumpPoll(dumps) {
     if (dumpPollTimer) { clearTimeout(dumpPollTimer); dumpPollTimer = null; }
     if (!Array.isArray(dumps) || !dumps.some(function (d) { return d.status === 'processing'; })) return;
@@ -1951,7 +1971,8 @@
       api('/dumps').then(function (list) {
         updateDumpBadge(list);
         var slot = document.getElementById('dump-lists');
-        if (slot) slot.innerHTML = dumpLists(list, lastState);
+        // M1: never clobber a clarification form while the owner is typing or picking
+        if (slot && !dumpListsEditing() && !dirty) slot.innerHTML = dumpLists(list, lastState);
         scheduleDumpPoll(list);
       }).catch(function () {});
     }, 3000);
@@ -2358,19 +2379,22 @@
     }
     return out + '</div>';
   }
-  function fillReins() {
+  function fillReins(force) {
     var slot = document.getElementById('reins-slot');
     if (!slot) return;
     api('/reins').then(function (r) {
       var now = document.getElementById('reins-slot');
-      if (now) now.innerHTML = reinsCard(r);
+      if (!now) return;
+      var ae = document.activeElement;
+      if (!force && (dirty || (ae && now.contains(ae)))) return;
+      now.innerHTML = reinsCard(r);
     }).catch(function () {});
   }
-  function fillDumps() {
+  function fillDumps(force) {
     api('/dumps').then(function (list) {
       updateDumpBadge(list);
       var slot = document.getElementById('dump-lists');
-      if (slot) slot.innerHTML = dumpLists(list, lastState);
+      if (slot && (force || (!dumpListsEditing() && !dirty))) slot.innerHTML = dumpLists(list, lastState);
       scheduleDumpPoll(list);
     }).catch(oops);
   }
@@ -2942,7 +2966,7 @@
         model: (rcard.querySelector('input[name="model"]').value || '').trim(),
         account: (rcard.querySelector('input[name="account"]').value || '').trim(),
       };
-      post('/reins', payload, 'PUT').then(function () { say('Reins settings saved'); fillReins(); }).catch(oops);
+      post('/reins', payload, 'PUT').then(function () { dirty = false; say('Reins settings saved'); fillReins(true); }).catch(oops);
     } else if (b.dataset.testReins) {
       var outEl = document.getElementById('reins-test-out');
       b.disabled = true;
@@ -2974,12 +2998,12 @@
         if (titleEl) titleEl.value = '';
         dirty = false;
         say('processing pasted text\u2026');
-        fillDumps();
+        fillDumps(true);
       }).catch(function (e) { b.disabled = false; oops(e); });
     } else if (b.dataset.dumpAssignId) {
       b.disabled = true;
       post('/dumps/' + seg(b.dataset.dumpAssignId) + '/assign', { target: b.dataset.dumpTarget })
-        .then(function (d) { say('filed into ' + (d && d.target || 'situation') + ' (' + ((d && d.filed_obs) || 0) + ' facts, ' + ((d && d.filed_acts) || 0) + ' actions)'); fillDumps(); })
+        .then(function (d) { dirty = false; say('filed into ' + (d && d.target || 'situation') + ' (' + ((d && d.filed_obs) || 0) + ' facts, ' + ((d && d.filed_acts) || 0) + ' actions)'); fillDumps(true); })
         .catch(function (e) { b.disabled = false; oops(e); });
     } else if (b.dataset.dumpPickId) {
       var did = b.dataset.dumpPickId;
@@ -2988,7 +3012,7 @@
       if (!val) { say('pick a body first', true); return; }
       b.disabled = true;
       post('/dumps/' + seg(did) + '/assign', { target: val })
-        .then(function (d) { say('filed into ' + (d && d.target || val)); fillDumps(); })
+        .then(function (d) { dirty = false; say('filed into ' + (d && d.target || val)); fillDumps(true); })
         .catch(function (e) { b.disabled = false; oops(e); });
     } else if (b.dataset.dumpCreateId) {
       var cid = b.dataset.dumpCreateId;
@@ -2997,8 +3021,13 @@
       var nm = nmEl ? nmEl.value.trim() : '';
       if (!nm) { say('give the new situation a name', true); return; }
       b.disabled = true;
-      post('/dumps/' + seg(cid) + '/assign', { create_new: true, name: nm, sphere: spEl ? spEl.value : 'sphere/home' })
-        .then(function (d) { say('created ' + (d && d.target || nm) + ' and filed'); fillDumps(); })
+      post('/dumps/' + seg(cid) + '/assign', { create_new: true, name: nm, sphere: spEl ? spEl.value : '' })
+        .then(function (d) { dirty = false; say('created ' + (d && d.target || nm) + ' and filed'); fillDumps(true); })
+        .catch(function (e) { b.disabled = false; oops(e); });
+    } else if (b.dataset.dumpRetry) {
+      b.disabled = true;
+      post('/dumps/' + seg(b.dataset.dumpRetry) + '/retry', {})
+        .then(function () { dirty = false; say('retrying dump\u2026'); fillDumps(true); })
         .catch(function (e) { b.disabled = false; oops(e); });
     } else if (b.dataset.dumpView) {
       var vid = b.dataset.dumpView;
@@ -3008,7 +3037,7 @@
         if (rawBox) rawBox.innerHTML = '<pre class="dump-preview">' + esc((d && d.text) || '') + '</pre>';
       }).catch(oops);
     } else if (b.dataset.dumpDrop) {
-      api('/dumps/' + seg(b.dataset.dumpDrop), { method: 'DELETE' }).then(function () { say('dump removed'); fillDumps(); }).catch(oops);
+      api('/dumps/' + seg(b.dataset.dumpDrop), { method: 'DELETE' }).then(function () { dirty = false; say('dump removed'); fillDumps(true); }).catch(oops);
     } else if (b.dataset.export) {
       say('downloading snapshot');
       location.href = API + '/export';
@@ -3298,18 +3327,33 @@
       await new Promise(function (r) { setTimeout(r, 3000); });
     }
   }
+  function clipUtf8Bytes(txt, maxBytes) {
+    if (typeof TextEncoder !== 'function') {
+      var cut0 = txt.length > maxBytes;
+      return { text: cut0 ? txt.slice(0, maxBytes) : txt, bytes: txt.length, cut: cut0 };
+    }
+    var enc = new TextEncoder();
+    var raw = enc.encode(txt);
+    if (raw.length <= maxBytes) return { text: txt, bytes: raw.length, cut: false };
+    var end = maxBytes;
+    while (end > 0 && (raw[end] & 0xc0) === 0x80) end -= 1;
+    return { text: new TextDecoder().decode(raw.subarray(0, end)), bytes: raw.length, cut: true };
+  }
+  function loadDumpFile(f, ta) {
+    f.text().then(function (txt) {
+      var res = clipUtf8Bytes(txt, 262144);
+      if (ta) { ta.value = res.text; dirty = true; edits += 1; }
+      var titleEl = view.querySelector('#dump-form input[name="title"]');
+      if (titleEl && !titleEl.value.trim()) titleEl.value = f.name.replace(/\.[^.]+$/, '');
+      say('loaded ' + f.name + ' (' + res.bytes + ' B' + (res.cut ? '; trimmed to 256 KB' : '') + ')', res.cut);
+    }).catch(oops);
+  }
   view.addEventListener('change', function (ev) {
     var fin = ev.target;
     if (!fin || !fin.dataset || !fin.dataset.dumpFile) return;
     var f = fin.files && fin.files[0];
     if (!f) return;
-    f.text().then(function (txt) {
-      var ta = document.getElementById('dump-text');
-      if (ta) { ta.value = txt.slice(0, 262144); dirty = true; edits += 1; }
-      var titleEl = view.querySelector('#dump-form input[name="title"]');
-      if (titleEl && !titleEl.value.trim()) titleEl.value = f.name.replace(/\.[^.]+$/, '');
-      say('loaded ' + f.name + ' (' + txt.length + ' chars)');
-    }).catch(oops);
+    loadDumpFile(f, document.getElementById('dump-text'));
   });
   view.addEventListener('dragover', function (ev) {
     if (ev.target && ev.target.id === 'dump-text') ev.preventDefault();
@@ -3319,13 +3363,7 @@
     var f = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
     if (!f) return;
     ev.preventDefault();
-    f.text().then(function (txt) {
-      ev.target.value = txt.slice(0, 262144);
-      dirty = true; edits += 1;
-      var titleEl = view.querySelector('#dump-form input[name="title"]');
-      if (titleEl && !titleEl.value.trim()) titleEl.value = f.name.replace(/\.[^.]+$/, '');
-      say('loaded ' + f.name + ' (' + txt.length + ' chars)');
-    }).catch(oops);
+    loadDumpFile(f, ev.target);
   });
   refresh(true);
   api('/dumps').then(updateDumpBadge).catch(function () {});

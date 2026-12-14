@@ -198,6 +198,7 @@
           [%fall %& [/ %'read.sig'] [[/ %sig] ~]]
           ::  %reins inference settings & pasted text dumps (version 158)
           [%fall %& [/ %'reins.json'] [[/ %json] [%o ~]]]
+          [%fall %& [/ %'reins-active.json'] [[/ %json] [%o ~]]]
           [%fall %| /dumps empty-dir:loader]
           [%fall %& [/dumps %rev] [[/ %json] (numb:enjs:format 0)]]
           [%fall %& [/ %'dump.sig'] [[/ %sig] ~]]
@@ -1115,6 +1116,7 @@
   ?:  =('drop-read' op)  (do-drop-read jon)
   ?:  =('set-reins' op)  (do-set-reins jon)
   ?:  =('drop-dump' op)  (do-drop-dump jon)
+  ?:  =('assign-dump' op)  (do-assign-dump jon)
   ?:  =('touch-client' op)  (do-touch-client jon)
   (refuse op 'unknown op')
 ::  +do-set-preferences: the owner's style and standing preferences laid
@@ -1709,6 +1711,7 @@
     %get-dump               (serve-dump-one eyre-id s2)
     %post-dump              (serve-post-dump eyre-id jon)
     %post-dump-assign       (serve-dump-assign eyre-id s2 jon)
+    %post-dump-retry        (serve-dump-retry eyre-id s2)
     %delete-dump            (serve-dump-drop eyre-id s2)
     %post-share             (serve-share eyre-id jon)
     %delete-share           (serve-revoke eyre-id s2 s3 s4)
@@ -12947,6 +12950,22 @@
   =/  todo=(list @ta)  export-dirs:orr
   |-
   ?~  todo  (pure:m ~)
+  ::  M2: preserve /dumps/%rev so dump.sig stays subscribed across import
+  ?:  =(%dumps i.todo)
+    ;<  ~  bind:m  (clear-inbox-dir /dumps)
+    =/  items=(list [@ta json])  ~(tap by (fall (~(get by dirs) %dumps) ~))
+    ;<  err=(unit tang)  bind:m
+      =/  n  (fiber:fiber:nexus ,(unit tang))
+      |-  ^-  form:n
+      ?~  items  (pure:n ~)
+      ?:  =(%rev -.i.items)  $(items t.items)
+      ;<  e=(unit tang)  bind:n  (make-soft:io (rf 0 /dumps -.i.items) |+[[[/ %json] +.i.items] ~])
+      ?^  e  (pure:n e)
+      $(items t.items)
+    ?^  err  (pure:m err)
+    ;<  now=@da  bind:m  get-time:io
+    ;<  ~  bind:m  (over:io (rf 0 /dumps %rev) [[/ %json] (numb:enjs:format (ms-of:orr now))])
+    $(todo t.todo)
   ;<  err=(unit tang)  bind:m  (replace-dir /[i.todo] (json-bole (fall (~(get by dirs) i.todo) ~)))
   ?^  err  (pure:m err)
   $(todo t.todo)
@@ -12970,7 +12989,6 @@
   ;<  ~  bind:m  (clear-inbox-dir /telegram-inbox)
   ;<  ~  bind:m  (clear-inbox-dir /read-inbox)
   ;<  ~  bind:m  (clear-inbox-dir /browsing-inbox)
-  ;<  *  bind:m  (make-soft:io (rf 0 /dumps %rev) |+[[[/ %json] (numb:enjs:format 0)] ~])
   ;<  ~  bind:m  (put-export-docs docs.b)
   ;<  ~  bind:m  clear-share-docs
   ;<  ~  bind:m  upgrade-schema
@@ -13007,11 +13025,59 @@
   =/  rc=reins-config:orr  (de-reins-config:orr rj)
   ?.  enabled.rc
     (post-json (cat 3 url.cfg '/chat/completions') api-key.cfg (chat-body-with:orr cfg sys parts) dur wire)
-  ;<  got=[status=@ud body=@t secs=@ud]  bind:m  (reins-complete up rc sys parts (min dur ~m4))
-  ?:  =(200 status.got)  (pure:m got)
+  ::  M9: cap interactive web-request turns more tightly than background passes
+  =/  cap=@dr  ?:(?=(?(%instruct %refine) wire) ~s90 ~m4)
+  ;<  got=[status=@ud body=@t secs=@ud]  bind:m  (reins-complete up rc sys parts (min dur cap))
+  ::  H1: for structured JSON callers, verify the Reins answer parses as JSON
+  ::  before treating 200 as success so error prose falls back to OpenRouter
+  =/  need-json=?  ?=(?(%model %reader %dump %instruct %refine) wire)
+  =/  ok-reins=?
+    ?.  =(200 status.got)  |
+    =/  ans  (answer-of:orr (fall (de:json:html body.got) [%o ~]))
+    ?:  ?=(%| -.ans)  |
+    ?.  need-json  &
+    ?=(^ (parse-answer:orr text.p.ans))
+  ?:  ok-reins  (pure:m got)
+  =/  err-got=[status=@ud body=@t secs=@ud]
+    ?:  =(200 status.got)  [0 'reins returned non-JSON output' secs.got]
+    got
   ?:  &(fallback-openrouter.rc !=('' api-key.cfg))
     (post-json (cat 3 url.cfg '/chat/completions') api-key.cfg (chat-body-with:orr cfg sys parts) dur wire)
-  (pure:m got)
+  (pure:m err-got)
+++  reins-poke
+  |=  [our=@p host=@p cmd=json]
+  =/  m  (fiber:fiber:nexus ,(unit @t))
+  ^-  form:m
+  ::  C1: poke %reins with %json (builtin /mar/clay/base/json.hoon marc)
+  (gall-poke-wait our %reins %json (reins-do-json:orr host cmd))
+++  reins-teardown
+  |=  [up=@ud our=@p host=@p key=@uv]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  =/  sid-j=json  (reins-sid-json:orr our key)
+  ;<  *  bind:m  (reins-poke our host (pairs:enjs:format ~[['action' s+'end-session'] ['sid' sid-j]]))
+  ;<  t0=@da  bind:m  get-time:io
+  ;<  ~  bind:m  (wait:io (add t0 ~s2))
+  ;<  e1=(unit @t)  bind:m  (reins-poke our host (pairs:enjs:format ~[['action' s+'forget-session'] ['sid' sid-j]]))
+  ::  M3: retry forget once if the session was still winding down after 2s
+  ;<  ~  bind:m
+    =/  p  (fiber:fiber:nexus ,~)
+    ?~  e1  (pure:p ~)
+    ;<  t1=@da  bind:p  get-time:io
+    ;<  ~  bind:p  (wait:io (add t1 ~s3))
+    ;<  *  bind:p  (reins-poke our host (pairs:enjs:format ~[['action' s+'forget-session'] ['sid' sid-j]]))
+    (pure:p ~)
+  ;<  *  bind:m  (over-as-soft:io (rf up / %'reins-active.json') [[/ %json] [%o ~]] [/ %json])
+  (pure:m ~)
+++  reins-reap-stale
+  |=  [up=@ud our=@p]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ;<  act=json  bind:m  (read-json (rf up / %'reins-active.json'))
+  =/  hp=(unit @p)  (slaw %p (gs:orr act 'host'))
+  =/  kp=(unit @uv)  (slaw %uv (gs:orr act 'key'))
+  ?:  |(?=(~ hp) ?=(~ kp))  (pure:m ~)
+  (reins-teardown up our u.hp u.kp)
 ++  reins-live
   =/  m  (fiber:fiber:nexus ,(unit ?))
   ^-  form:m
@@ -13044,31 +13110,51 @@
   ;<  our=@p  bind:m  get-our:io
   ;<  tgt=(each [host=@p agent=@ta] @t)  bind:m  (reins-resolve cfg)
   ?:  ?=(%| -.tgt)  (pure:m [0 (cat 3 'reins: ' p.tgt) 0])
+  ::  M3: reap any leaked ephemeral session from a previous interrupted run
+  ;<  ~  bind:m  (reins-reap-stale up our)
   =/  host=@p  host.p.tgt
   =/  agent=@ta  agent.p.tgt
   ;<  eny=@uvJ  bind:m  get-entropy:io
   =/  raw-k=@  (end [3 8] eny)
   =/  key=@uv  ?:(=(0 raw-k) 0v1 `@uv`raw-k)
-  =/  sid=[@p @uv]  [our key]
+  =/  sid-j=json  (reins-sid-json:orr our key)
   =/  opts=@t  (reins-start-opts:orr cfg)
-  ;<  e1=(unit @t)  bind:m  (gall-poke-wait our %reins %reins-do [host [%start-session sid agent '' opts]])
+  ;<  *  bind:m
+    %:  over-as-soft:io  (rf up / %'reins-active.json')
+      [[/ %json] (pairs:enjs:format ~[['host' s+(scot %p host)] ['key' s+(scot %uv key)]])]
+      [/ %json]
+    ==
+  =/  start-cmd=json
+    %-  pairs:enjs:format
+    :~  ['action' s+'start-session']
+        ['sid' sid-j]
+        ['agentId' s+agent]
+        ['cwd' s+'']
+        ['opts' s+opts]
+    ==
+  ;<  e1=(unit @t)  bind:m  (reins-poke our host start-cmd)
   ?^  e1
+    ::  M3: always tear down even when start-session timed out
+    ;<  ~  bind:m  (reins-teardown up our host key)
     ;<  t1=@da  bind:m  get-time:io
     (pure:m [0 (cat 3 'reins start-session failed: ' u.e1) (div (sub t1 t0) ~s1)])
   =/  prompt=@t  (reins-prompt-text:orr sys parts)
-  ;<  e2=(unit @t)  bind:m  (gall-poke-wait our %reins %reins-do [host [%send-turn sid prompt ~]])
+  =/  turn-cmd=json
+    %-  pairs:enjs:format
+    :~  ['action' s+'send-turn']
+        ['sid' sid-j]
+        ['text' s+prompt]
+    ==
+  ;<  e2=(unit @t)  bind:m  (reins-poke our host turn-cmd)
   ?^  e2
-    ;<  *  bind:m  (gall-poke-wait our %reins %reins-do [host [%end-session sid]])
+    ;<  ~  bind:m  (reins-teardown up our host key)
     ;<  t1=@da  bind:m  get-time:io
-    ;<  ~  bind:m  (wait:io (add t1 ~s2))
-    ;<  *  bind:m  (gall-poke-wait our %reins %reins-do [host [%forget-session sid]])
     (pure:m [0 (cat 3 'reins send-turn failed: ' u.e2) (div (sub t1 t0) ~s1)])
   =/  deadline=@da  (add t0 (max ~s30 dur))
   =/  seq=@ud  0
   =/  txt=@t  ''
   =/  work=?  |
   =/  usg=(unit json)  ~
-  =/  err=(unit @t)  ~
   ;<  res=[txt=@t usg=(unit json) err=(unit @t)]  bind:m
     =/  n  (fiber:fiber:nexus ,[txt=@t usg=(unit json) err=(unit @t)])
     |-  ^-  form:n
@@ -13085,17 +13171,20 @@
       =/  ps=(list @t)  perm-ids.f
       |-  ^-  form:p
       ?~  ps  (pure:p ~)
-      ;<  *  bind:p
-        (gall-poke-wait our %reins %reins-do [host [%answer-permission sid i.ps %deny]])
+      =/  deny-cmd=json
+        %-  pairs:enjs:format
+        :~  ['action' s+'answer-permission']
+            ['sid' sid-j]
+            ['reqId' s+i.ps]
+            ['verdict' s+'deny']
+        ==
+      ;<  *  bind:p  (reins-poke our host deny-cmd)
       $(ps t.ps)
     ?^  failed.f  (pure:n [text.f usage.f failed.f])
     ?:  done.f    (pure:n [text.f usage.f ~])
     $(seq next-seq.f, txt text.f, work saw-work.f, usg usage.f)
   ::  always tear down the ephemeral session cleanly so Reins stays tidy
-  ;<  *  bind:m  (gall-poke-wait our %reins %reins-do [host [%end-session sid]])
-  ;<  td=@da  bind:m  get-time:io
-  ;<  ~  bind:m  (wait:io (add td ~s2))
-  ;<  *  bind:m  (gall-poke-wait our %reins %reins-do [host [%forget-session sid]])
+  ;<  ~  bind:m  (reins-teardown up our host key)
   ;<  t1=@da  bind:m  get-time:io
   =/  secs=@ud  (div (sub t1 t0) ~s1)
   ?^  err.res  (pure:m [0 (cat 3 'reins: ' u.err.res) secs])
@@ -13176,7 +13265,7 @@
   ;<  rj=json  bind:m  (read-json (rf 1 / %'reins.json'))
   =/  cfg=reins-config:orr  (de-reins-config:orr rj)
   ;<  got=[status=@ud body=@t secs=@ud]  bind:m
-    (reins-complete 1 cfg 'You are testing connectivity.' ~['Reply with exactly: OK'] ~m2)
+    (reins-complete 1 cfg 'You are testing connectivity.' ~['Reply with exactly: OK'] ~s60)
   ?.  =(200 status.got)
     %^  send-json  eyre-id  200
     (pairs:enjs:format ~[['ok' b+|] ['error' s+body.got] ['secs' (numb:enjs:format secs.got)]])
@@ -13242,6 +13331,7 @@
   ?.  tok  (send-err eyre-id 404 (cat 3 'no such target body ' target))
   ;<  now=@da  bind:m  get-time:io
   =/  id=@ta  `@ta`(rap 3 (crip ((d-co:co 13) (ms-of:orr now))) '-' (scot %ux (end [3 4] (sham text now))) ~)
+  =/  tlen=@ud  (met 3 text)
   =/  doc=json
     %-  pairs:enjs:format
     :~  ['id' s+id]
@@ -13262,11 +13352,17 @@
         ['pending_acts' [%a ~]]
         ['filed_obs' (numb:enjs:format 0)]
         ['filed_acts' (numb:enjs:format 0)]
+        ['truncated' b+(gth tlen 28.000)]
+        ['truncated_bytes' (numb:enjs:format tlen)]
+        ['sending' b+|]
+        ['crashes' (numb:enjs:format 0)]
         ['error' s+'']
     ==
-  ;<  *  bind:m  (make-soft:io (rf 1 /dumps id) |+[[[/ %json] doc] ~])
+  ::  Low 8: report 500 if writing the dump grub fails
+  ;<  err=(unit tang)  bind:m  (make-soft:io (rf 1 /dumps id) |+[[[/ %json] doc] ~])
+  ?^  err  (send-err eyre-id 500 'failed to save dump')
   ;<  ~  bind:m  (over:io (rf 1 /dumps %rev) [[/ %json] (numb:enjs:format (ms-of:orr now))])
-  (send-json eyre-id 202 (pairs:enjs:format ~[['ok' b+&] ['id' s+id] ['status' s+'processing']]))
+  (send-json eyre-id 202 (pairs:enjs:format ~[['ok' b+&] ['id' s+id] ['status' s+'processing'] ['truncated' b+(gth tlen 28.000)]]))
 ++  dump-commit
   |=  $:  up=@ud
           target=bid:orr
@@ -13277,30 +13373,40 @@
           new-body=(unit [body=json obs=(list json)])
           obs=(list json)
           acts=(list json)
+          known=(set @t)
+          policy=json
           now=@da
       ==
-  =/  m  (fiber:fiber:nexus ,[n-obs=@ud n-acts=@ud])
+  =/  m  (fiber:fiber:nexus ,[ok=? n-obs=@ud n-acts=@ud])
   ^-  form:m
-  =/  re  (rebind-dump-ops:orr target dump-id kind title summary obs acts now)
+  =/  re  (rebind-dump-ops:orr target dump-id kind title summary obs acts known policy now)
   =/  bs=(list json)  ?~(new-body ~ ~[body.u.new-body])
   =/  all-obs=(list json)  ?~(new-body obs.re (weld obs.u.new-body obs.re))
   =/  op1=json  (pairs:enjs:format ~[['op' s+'observe'] ['bodies' a+bs] ['observations' a+all-obs]])
-  ;<  *  bind:m  (poke-soft:io (rf up / %'main.sig') [[/ %json] op1])
-  ;<  *  bind:m
-    ?~  acts.re  (pure:(fiber:fiber:nexus ,*) ~)
+  ;<  e1=(unit tang)  bind:m  (poke-soft:io (rf up / %'main.sig') [[/ %json] op1])
+  ?^  e1  (pure:m [| 0 0])
+  ;<  e2=(unit tang)  bind:m
+    =/  p  (fiber:fiber:nexus ,(unit tang))
+    ?~  acts.re  (pure:p ~)
     (poke-soft:io (rf up / %'main.sig') [[/ %json] (pairs:enjs:format ~[['op' s+'acts'] ['actions' a+acts.re]])])
+  ?^  e2  (pure:m [| (lent all-obs) 0])
   ;<  ~  bind:m  (writer-sync up)
-  (pure:m [(lent all-obs) (lent acts.re)])
-++  serve-dump-assign
-  |=  [eyre-id=@ta id=@ta jon=json]
-  =/  m  (fiber:fiber:nexus ,~)
+  (pure:m [& (lent all-obs) (lent acts.re)])
+::  H2: atomic dump assignment inside the writer so double-clicks can never double-file
+++  do-assign-dump
+  |=  jon=json
+  =/  m  (fiber:fiber:nexus ,?)
   ^-  form:m
-  ?.  ?=([%o *] jon)  (send-err eyre-id 400 'a JSON object is required')
-  ?:  |(=('' id) =(%rev id))  (send-err eyre-id 400 'bad dump id')
-  ;<  ex=?  bind:m  (peek-exists:io (rf 1 /dumps id))
-  ?.  ex  (send-err eyre-id 404 'no such dump')
-  ;<  doc=json  bind:m  (read-json (rf 1 /dumps id))
+  =/  id=@t  (gs:orr jon 'id')
+  ?:  |(=('' id) =('rev' id) !((sane %ta) id))  (refuse 'assign-dump' 'bad dump id')
+  =/  did=@ta  `@ta`id
+  ;<  ex=?  bind:m  (peek-exists:io (rf 0 /dumps did))
+  ?.  ex  (refuse 'assign-dump' 'no such dump')
+  ;<  doc=json  bind:m  (read-json (rf 0 /dumps did))
+  ?.  =('needs_target' (gs:orr doc 'status'))
+    (refuse 'assign-dump' 'dump is not waiting for a target')
   ;<  now=@da  bind:m  get-time:io
+  =/  nonce=@t  (gs:orr jon 'nonce')
   =/  create-new=?  ?=([%b %.y] (gj:orr jon 'create_new'))
   =/  kind=@t  (gs:orr doc 'kind')
   =/  title=@t  (gs:orr doc 'title')
@@ -13313,7 +13419,7 @@
       =/  tgt=@t  (trim-cord:orr (gs:orr jon 'target'))
       =/  pk  (parse-bid:orr tgt)
       ?~  pk  (pure:n [%| 'target: expected a valid body id'])
-      ;<  bex=?  bind:n  (peek-exists:io (rf 1 (body-dir kind.u.pk slug.u.pk) %body))
+      ;<  bex=?  bind:n  (peek-exists:io (rf 0 (body-dir kind.u.pk slug.u.pk) %body))
       ?.  bex  (pure:n [%| (cat 3 'no such body ' tgt)])
       (pure:n [%& tgt ~])
     =/  nm=@t  (cut-utf8:orr (trim-cord:orr (gs:orr jon 'name')) 120)
@@ -13323,36 +13429,139 @@
     ?:  &(!=('' sp-in) ?=(~ sp))  (pure:n [%| 'sphere: bad sphere'])
     =/  base=@t  (slug:orr nm)
     =/  slg0=@t  ?:(&(!=('' base) (ok-slug:orr base)) base (cat 3 'dump-' (crip (hex8:orr [nm now]))))
-    ;<  col=?  bind:n  (peek-exists:io (rf 1 (body-dir %situation `@ta`slg0) %body))
+    ;<  col=?  bind:n  (peek-exists:io (rf 0 (body-dir %situation `@ta`slg0) %body))
     =/  slg=@t  ?.(col slg0 (rap 3 slg0 '-' (crip (scag 4 (hex8:orr [nm now]))) ~))
     =/  sid=bid:orr  (cat 3 'situation/' slg)
     =/  bjson=json  (pairs:enjs:format ~[['id' s+sid] ['name' s+nm]])
-    =/  bobs=(list json)  ~[(obs-row:orr sid 'status' s+'open' now ~ 100 ['dump' id] 'owner')]
-    =?  bobs  ?=(^ sp)  (snoc bobs (obs-row:orr sid 'sphere' (pairs:enjs:format ~[['ref' s+u.sp]]) now ~ 100 ['dump' id] 'owner'))
+    =/  bobs=(list json)  ~[(obs-row:orr sid 'status' s+'open' now ~ 100 ['dump' did] 'owner')]
+    =?  bobs  ?=(^ sp)  (snoc bobs (obs-row:orr sid 'sphere' (pairs:enjs:format ~[['ref' s+u.sp]]) now ~ 100 ['dump' did] 'owner'))
     (pure:n [%& sid `[bjson bobs]])
-  ?:  ?=(%| -.resolved)  (send-err eyre-id 400 p.resolved)
-  ;<  cnt=[n-obs=@ud n-acts=@ud]  bind:m
-    (dump-commit 1 target.p.resolved id kind title summary new-body.p.resolved p-obs p-acts now)
+  ?:  ?=(%| -.resolved)  (refuse 'assign-dump' p.resolved)
+  ;<  schema=json  bind:m  (read-json (rf 0 / %'schema.json'))
+  ;<  policy=json  bind:m  (read-json (rf 0 / %'policy.json'))
+  ;<  all=(list loaded:orr)  bind:m  (load-current 0 (multi-of:orr schema))
+  =/  known=(set @t)  (sy (turn all |=(l=loaded:orr id.l)))
+  =/  re
+    %:  rebind-dump-ops:orr
+      target.p.resolved  did  kind  title  summary
+      p-obs  p-acts  known  policy  now
+    ==
+  =/  bs=(list json)  ?~(new-body.p.resolved ~ ~[body.u.new-body.p.resolved])
+  =/  all-obs=(list json)  ?~(new-body.p.resolved obs.re (weld obs.u.new-body.p.resolved obs.re))
+  =/  op1=json  (pairs:enjs:format ~[['op' s+'observe'] ['bodies' a+bs] ['observations' a+all-obs]])
+  ;<  ch1=?  bind:m  (do-observe op1)
+  ;<  ch2=?  bind:m
+    =/  p  (fiber:fiber:nexus ,?)
+    ?~  acts.re  (pure:p |)
+    (file-acts acts.re)
   =/  upd=json
     =.  doc  (set-key:orr doc 'status' s+'filed')
     =.  doc  (set-key:orr doc 'target' s+target.p.resolved)
     =.  doc  (set-key:orr doc 'created_situation' b+?=(^ new-body.p.resolved))
     =.  doc  (set-key:orr doc 'updated' s+(en-iso:orr now))
-    =.  doc  (set-key:orr doc 'filed_obs' (numb:enjs:format n-obs.cnt))
-    =.  doc  (set-key:orr doc 'filed_acts' (numb:enjs:format n-acts.cnt))
+    =.  doc  (set-key:orr doc 'filed_obs' (numb:enjs:format (lent all-obs)))
+    =.  doc  (set-key:orr doc 'filed_acts' (numb:enjs:format (lent acts.re)))
     =.  doc  (set-key:orr doc 'pending_obs' [%a ~])
     =.  doc  (set-key:orr doc 'pending_acts' [%a ~])
+    =.  doc  (set-key:orr doc 'assign_nonce' s+nonce)
     (set-key:orr doc 'error' s+'')
-  ;<  ~  bind:m  (over:io (rf 1 /dumps id) [[/ %json] upd])
+  ;<  ~  bind:m  (over:io (rf 0 /dumps did) [[/ %json] upd])
+  ;<  ~  bind:m  (note 'assign-dump' & target.p.resolved)
+  (pure:m |(ch1 ch2))
+++  serve-dump-assign
+  |=  [eyre-id=@ta id=@ta jon=json]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ?.  ?=([%o *] jon)  (send-err eyre-id 400 'a JSON object is required')
+  ?:  |(=('' id) =(%rev id))  (send-err eyre-id 400 'bad dump id')
+  ;<  ex=?  bind:m  (peek-exists:io (rf 1 /dumps id))
+  ?.  ex  (send-err eyre-id 404 'no such dump')
+  ;<  doc0=json  bind:m  (read-json (rf 1 /dumps id))
+  ?.  =('needs_target' (gs:orr doc0 'status'))
+    (send-err eyre-id 409 'dump is not waiting for a target')
+  =/  create-new=?  ?=([%b %.y] (gj:orr jon 'create_new'))
+  ?.  create-new
+    =/  tgt=@t  (trim-cord:orr (gs:orr jon 'target'))
+    =/  pk  (parse-bid:orr tgt)
+    ?~  pk  (send-err eyre-id 400 'target: expected a valid body id')
+    ;<  bex=?  bind:m  (peek-exists:io (rf 1 (body-dir kind.u.pk slug.u.pk) %body))
+    ?.  bex  (send-err eyre-id 400 (cat 3 'no such body ' tgt))
+    ;<  now=@da  bind:m  get-time:io
+    =/  nonce=@t  (rap 3 (scot %ud (ms-of:orr now)) '-' eyre-id ~)
+    =/  op=json
+      %-  pairs:enjs:format
+      :~  ['op' s+'assign-dump']
+          ['id' s+id]
+          ['nonce' s+nonce]
+          ['create_new' b+|]
+          ['target' s+tgt]
+      ==
+    ;<  perr=(unit tang)  bind:m  (poke-soft:io (rf 1 / %'main.sig') [[/ %json] op])
+    ?^  perr  (send-err eyre-id 500 'writer refused assign-dump')
+    ;<  ~  bind:m  (writer-sync 1)
+    ;<  doc1=json  bind:m  (read-json (rf 1 /dumps id))
+    ?.  &(=(s+'filed' (gj:orr doc1 'status')) =(nonce (gs:orr doc1 'assign_nonce')))
+      (send-err eyre-id 409 'dump was already assigned')
+    %^  send-json  eyre-id  200
+    %-  pairs:enjs:format
+    :~  ['ok' b+&]
+        ['id' s+id]
+        ['target' (gj:orr doc1 'target')]
+        ['created_situation' (gj:orr doc1 'created_situation')]
+        ['filed_obs' (gj:orr doc1 'filed_obs')]
+        ['filed_acts' (gj:orr doc1 'filed_acts')]
+    ==
+  =/  nm=@t  (cut-utf8:orr (trim-cord:orr (gs:orr jon 'name')) 120)
+  ?:  =('' nm)  (send-err eyre-id 400 'name: required to create a new situation')
+  =/  sp-in=@t  (trim-cord:orr (gs:orr jon 'sphere'))
+  =/  sp=(unit @t)  ?:(=('' sp-in) ~ (sphere-of:orr s+sp-in))
+  ?:  &(!=('' sp-in) ?=(~ sp))  (send-err eyre-id 400 'sphere: bad sphere')
+  ;<  now=@da  bind:m  get-time:io
+  =/  nonce=@t  (rap 3 (scot %ud (ms-of:orr now)) '-' eyre-id ~)
+  =/  op=json
+    %-  pairs:enjs:format
+    :~  ['op' s+'assign-dump']
+        ['id' s+id]
+        ['nonce' s+nonce]
+        ['create_new' b+&]
+        ['name' s+nm]
+        ['sphere' s+sp-in]
+    ==
+  ;<  perr=(unit tang)  bind:m  (poke-soft:io (rf 1 / %'main.sig') [[/ %json] op])
+  ?^  perr  (send-err eyre-id 500 'writer refused assign-dump')
+  ;<  ~  bind:m  (writer-sync 1)
+  ;<  doc1=json  bind:m  (read-json (rf 1 /dumps id))
+  ?.  &(=(s+'filed' (gj:orr doc1 'status')) =(nonce (gs:orr doc1 'assign_nonce')))
+    (send-err eyre-id 409 'dump was already assigned')
   %^  send-json  eyre-id  200
   %-  pairs:enjs:format
   :~  ['ok' b+&]
       ['id' s+id]
-      ['target' s+target.p.resolved]
-      ['created_situation' b+?=(^ new-body.p.resolved)]
-      ['filed_obs' (numb:enjs:format n-obs.cnt)]
-      ['filed_acts' (numb:enjs:format n-acts.cnt)]
+      ['target' (gj:orr doc1 'target')]
+      ['created_situation' (gj:orr doc1 'created_situation')]
+      ['filed_obs' (gj:orr doc1 'filed_obs')]
+      ['filed_acts' (gj:orr doc1 'filed_acts')]
   ==
+++  serve-dump-retry
+  |=  [eyre-id=@ta id=@ta]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ?:  |(=('' id) =(%rev id))  (send-err eyre-id 400 'bad dump id')
+  ;<  ex=?  bind:m  (peek-exists:io (rf 1 /dumps id))
+  ?.  ex  (send-err eyre-id 404 'no such dump')
+  ;<  doc=json  bind:m  (read-json (rf 1 /dumps id))
+  ?.  =('error' (gs:orr doc 'status'))
+    (send-err eyre-id 409 'only errored dumps can be retried')
+  ;<  now=@da  bind:m  get-time:io
+  =/  upd=json
+    =.  doc  (set-key:orr doc 'status' s+'processing')
+    =.  doc  (set-key:orr doc 'error' s+'')
+    =.  doc  (set-key:orr doc 'sending' b+|)
+    =.  doc  (set-key:orr doc 'crashes' (numb:enjs:format 0))
+    (set-key:orr doc 'updated' s+(en-iso:orr now))
+  ;<  ~  bind:m  (over:io (rf 1 /dumps id) [[/ %json] upd])
+  ;<  ~  bind:m  (over:io (rf 1 /dumps %rev) [[/ %json] (numb:enjs:format (ms-of:orr now))])
+  (send-json eyre-id 200 (pairs:enjs:format ~[['ok' b+&] ['id' s+id] ['status' s+'processing']]))
 ++  serve-dump-drop
   |=  [eyre-id=@ta id=@ta]
   =/  m  (fiber:fiber:nexus ,~)
@@ -13370,37 +13579,67 @@
   ?~  fil.ball.vw  (pure:m ~)
   =/  names=(list @ta)
     (sort (skip (turn ~(tap by contents.u.fil.ball.vw) head) |=(n=@ta =(%rev n))) aor)
-  ?~  names  (pure:m ~)
+  ?:  =(~ names)  (pure:m ~)
   ;<  now=@da  bind:m  get-time:io
   =/  todo=(list @ta)  names
   |-  ^-  form:m
   ?~  todo  (pure:m ~)
+  ;<  ex=?  bind:m  (peek-exists:io (rf 0 /dumps i.todo))
+  ?.  ex  $(todo t.todo)
   ;<  doc=json  bind:m  (read-json (rf 0 /dumps i.todo))
   =/  st=@t  (gs:orr doc 'status')
-  ::  prune filed or errored dumps older than 30 days
+  ::  Low 6: prune filed, errored, or unresolved dumps older than 30 days
   =/  cr=(unit @da)  (de-iso:orr (gs:orr doc 'created'))
-  ?:  &(|(=('filed' st) =('error' st)) ?=(^ cr) (gth now (add u.cr ~d30)))
+  ?:  &(|(=('filed' st) =('error' st) =('needs_target' st)) ?=(^ cr) (gth now (add u.cr ~d30)))
     ;<  *  bind:m  (cull-soft:io (rf 0 /dumps i.todo))
     $(todo t.todo)
   ?.  =('processing' st)  $(todo t.todo)
-  ;<  ~  bind:m  (dump-one i.todo doc)
+  ::  H5: crash-loop guard mirrored from read-drain so one failing dump never blocks newer dumps
+  =/  sending=?  =([%b %.y] (gj:orr doc 'sending'))
+  =/  crashes=@ud
+    =/  base=@ud  (fall (gn:orr doc 'crashes') 0)
+    ?:(sending +(base) base)
+  ?:  &(sending (gte crashes 2))
+    =/  aside=json
+      =.  doc  (set-key:orr doc 'status' s+'error')
+      =.  doc  (set-key:orr doc 'sending' b+|)
+      =.  doc  (set-key:orr doc 'crashes' (numb:enjs:format crashes))
+      =.  doc  (set-key:orr doc 'error' s+'processing this dump crashed twice; click Retry or Delete')
+      (set-key:orr doc 'updated' s+(en-iso:orr now))
+    ;<  ~  bind:m  (over:io (rf 0 /dumps i.todo) [[/ %json] aside])
+    $(todo t.todo)
+  =/  marked=json  (set-key:orr (set-key:orr doc 'sending' b+&) 'crashes' (numb:enjs:format crashes))
+  ;<  ~  bind:m  (over:io (rf 0 /dumps i.todo) [[/ %json] marked])
+  ;<  ~  bind:m  (dump-one i.todo marked)
   $(todo t.todo)
 ++  dump-one
   |=  [id=@ta doc=json]
   =/  m  (fiber:fiber:nexus ,~)
   ^-  form:m
   ;<  now=@da  bind:m  get-time:io
+  =/  save-if-present
+    |=  upd=json
+    =/  p  (fiber:fiber:nexus ,~)
+    ^-  form:p
+    ::  M5: never overwrite if the user deleted the dump mid-run
+    ;<  still=?  bind:p  (peek-exists:io (rf 0 /dumps id))
+    ?.  still  (pure:p ~)
+    (over:io (rf 0 /dumps id) [[/ %json] (set-key:orr upd 'sending' b+|)])
   =/  fail-dump
     |=  why=@t
-    =/  n  (fiber:fiber:nexus ,~)
     =/  upd=json
       (set-key:orr (set-key:orr (set-key:orr doc 'status' s+'error') 'error' s+why) 'updated' s+(en-iso:orr now))
-    (over:io (rf 0 /dumps id) [[/ %json] upd])
+    (save-if-present upd)
   ;<  cfg-j=json  bind:m  (gen-doc 0)
   =/  cfg=config:orr  (de-config:orr cfg-j)
   ;<  ready=?  bind:m  (model-ready 0 cfg)
   ?.  ready  (fail-dump 'no model configured (enable Reins or set api_key)')
+  ::  H4: enforce daily model call cap on dumps
+  ;<  gl=json  bind:m  (read-json (rf 0 / %'generator-last.json'))
+  =/  calls=@ud  (day-count:orr gl 'calls_today' now)
+  ?:  (gte calls max-daily.cfg)  (fail-dump 'daily model call limit reached')
   ;<  schema=json  bind:m  (read-json (rf 0 / %'schema.json'))
+  ;<  policy=json  bind:m  (read-json (rf 0 / %'policy.json'))
   ;<  all=(list loaded:orr)  bind:m  (load-current 0 (multi-of:orr schema))
   ;<  rules=(list @t)  bind:m  lattice-rules
   =/  ctx=reader-ctx:orr  (reader-context:orr all (with-rules:orr schema rules) now)
@@ -13409,9 +13648,22 @@
   =/  kind=@t  (gs:orr doc 'kind')
   =/  hint=@t  (gs:orr doc 'target_hint')
   =/  text=@t  (gs:orr doc 'text')
-  =/  user=@t  (dump-user:orr ctx title kind hint text now tz)
+  =/  user=@t  (dump-user:orr ctx id title kind hint text now tz)
+  ::  M7: retry once after a brief backoff on transient 429/5xx model outages
   ;<  got=[status=@ud body=@t secs=@ud]  bind:m
+    =/  p  (fiber:fiber:nexus ,[status=@ud body=@t secs=@ud])
+    ;<  g1=[status=@ud body=@t secs=@ud]  bind:p
+      (call-model 0 cfg dump-prompt:orr ~[user] ~m4 %dump)
+    ?.  |(=(429 status.g1) (gte status.g1 500))  (pure:p g1)
+    ;<  t1=@da  bind:p  get-time:io
+    ;<  ~  bind:p  (wait:io (add t1 ~s10))
     (call-model 0 cfg dump-prompt:orr ~[user] ~m4 %dump)
+  ::  H4: count every dump model call toward today's cap and monthly spend
+  ;<  now2=@da  bind:m  get-time:io
+  ;<  ~  bind:m  (count-call 0 now2 (gj:orr (fall (de:json:html body.got) ~) 'usage'))
+  ::  M5: abort cleanly if user deleted the dump while waiting on the model
+  ;<  still=?  bind:m  (peek-exists:io (rf 0 /dumps id))
+  ?.  still  (pure:m ~)
   ?.  =(200 status.got)
     (fail-dump ?:(=(0 status.got) (cat 3 'model error: ' (cut-utf8:orr body.got 240)) (rap 3 'model answered ' (crip (a-co:co status.got)) ~)))
   =/  ans  (answer-of:orr (fall (de:json:html body.got) [%o ~]))
@@ -13419,17 +13671,22 @@
   =/  parsed=(unit json)  (parse-answer:orr text.p.ans)
   ?~  parsed  (fail-dump 'model answered without valid JSON')
   =/  plan=dump-plan:orr  (de-dump-answer:orr u.parsed)
+  ::  M6: reject mismatched dump_id echoes from late cross-wired answers
+  ?:  &(!=('' dump-id.plan) !=(`@t`id dump-id.plan))
+    (fail-dump 'mismatched dump_id in model response')
   =/  known=(set @t)  (sy (turn all |=(l=loaded:orr id.l)))
-  ;<  now2=@da  bind:m  get-time:io
-  ::  case 1: explicit target hint, or confident match to existing body
+  ::  case 1: explicit target hint, or confident match to existing situation/activity (M10)
   =/  auto-existing=(unit bid:orr)
     ?:  &(!=('' hint) (~(has in known) hint))  `hint
-    ?:  &(?=(%existing decision.plan) (gte conf.plan 75) (~(has in known) target.plan))
-      `target.plan
+    ?.  &(?=(%existing decision.plan) (gte conf.plan 75) (~(has in known) target.plan))  ~
+    =/  pk  (parse-bid:orr target.plan)
+    ?~  pk  ~
+    ?:  ?=(?(%situation %activity) kind.u.pk)  `target.plan
     ~
   ?^  auto-existing
-    ;<  cnt=[n-obs=@ud n-acts=@ud]  bind:m
-      (dump-commit 0 u.auto-existing id kind title summary.plan ~ obs.plan acts.plan now2)
+    ;<  cnt=[ok=? n-obs=@ud n-acts=@ud]  bind:m
+      (dump-commit 0 u.auto-existing id kind title summary.plan ~ obs.plan acts.plan known policy now2)
+    ?.  ok.cnt  (fail-dump 'writer refused to file dump observations or actions')
     =/  upd=json
       =.  doc  (set-key:orr doc 'status' s+'filed')
       =.  doc  (set-key:orr doc 'target' s+u.auto-existing)
@@ -13438,7 +13695,7 @@
       =.  doc  (set-key:orr doc 'updated' s+(en-iso:orr now2))
       =.  doc  (set-key:orr doc 'filed_obs' (numb:enjs:format n-obs.cnt))
       (set-key:orr doc 'filed_acts' (numb:enjs:format n-acts.cnt))
-    (over:io (rf 0 /dumps id) [[/ %json] upd])
+    (save-if-present upd)
   ::  case 2: confident new situation creation
   ?:  &(?=(%new decision.plan) (gte conf.plan 75) !=('' new-name.plan))
     =/  base=@t  (slug:orr new-name.plan)
@@ -13452,12 +13709,14 @@
     =/  bobs=(list json)  ~[(obs-row:orr sid 'status' s+'open' now2 ~ 90 ['dump' id] 'dump')]
     =?  bobs  ?=(^ sp)  (snoc bobs (obs-row:orr sid 'sphere' (pairs:enjs:format ~[['ref' s+u.sp]]) now2 ~ 90 ['dump' id] 'dump'))
     =?  bobs  !=('' new-starts.plan)  (snoc bobs (obs-row:orr sid 'starts' s+new-starts.plan now2 ~ 85 ['dump' id] 'dump'))
+    ::  Low 2: only link participants that exist in known bodies
     =.  bobs
-      %+  roll  new-parts.plan
+      %+  roll  (skim new-parts.plan |=(p=@t (~(has in known) p)))
       |=  [p=@t acc=_bobs]
       (snoc acc (obs-row:orr sid 'participants' (pairs:enjs:format ~[['ref' s+p]]) now2 ~ 85 ['dump' id] 'dump'))
-    ;<  cnt=[n-obs=@ud n-acts=@ud]  bind:m
-      (dump-commit 0 sid id kind title summary.plan `[bjson bobs] obs.plan acts.plan now2)
+    ;<  cnt=[ok=? n-obs=@ud n-acts=@ud]  bind:m
+      (dump-commit 0 sid id kind title summary.plan `[bjson bobs] obs.plan acts.plan known policy now2)
+    ?.  ok.cnt  (fail-dump 'writer refused to create situation or file dump')
     =/  upd=json
       =.  doc  (set-key:orr doc 'status' s+'filed')
       =.  doc  (set-key:orr doc 'target' s+sid)
@@ -13466,12 +13725,12 @@
       =.  doc  (set-key:orr doc 'updated' s+(en-iso:orr now2))
       =.  doc  (set-key:orr doc 'filed_obs' (numb:enjs:format n-obs.cnt))
       (set-key:orr doc 'filed_acts' (numb:enjs:format n-acts.cnt))
-    (over:io (rf 0 /dumps id) [[/ %json] upd])
+    (save-if-present upd)
   ::  case 3: ambiguous or low confidence -> ask the owner in the UI
   =/  sug=json
     %-  pairs:enjs:format
     :~  ['name' s+?:(=('' new-name.plan) ?:(=('' title) 'New situation' title) new-name.plan)]
-        ['sphere' s+?:(=('' new-sphere.plan) 'sphere/home' new-sphere.plan)]
+        ['sphere' s+new-sphere.plan]
         ['starts' s+new-starts.plan]
     ==
   =/  q=@t  ?:(=('' question.plan) 'Where should Orrery file this text?' question.plan)
@@ -13484,6 +13743,6 @@
     =.  doc  (set-key:orr doc 'pending_obs' a+obs.plan)
     =.  doc  (set-key:orr doc 'pending_acts' a+acts.plan)
     (set-key:orr doc 'updated' s+(en-iso:orr now2))
-  ;<  ~  bind:m  (over:io (rf 0 /dumps id) [[/ %json] upd])
+  ;<  ~  bind:m  (save-if-present upd)
   (notify-owner (cat 3 'orrery-dump-' id) 'Orrery needs a target' (cut-utf8:orr q 140))
 --

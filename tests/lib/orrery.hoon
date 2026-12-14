@@ -2382,7 +2382,14 @@
     :~  ['harness' s+'up']
         ['agents' a+~[(pairs:enjs:format ~[['id' s+'hermes']]) (pairs:enjs:format ~[['id' s+'claude-code']])]]
     ==
+  =/  inv-hermes=json
+    %-  pairs:enjs:format
+    :~  ['harness' s+'up']
+        ['agents' a+~[(pairs:enjs:format ~[['id' s+'hermes']])]]
+    ==
   =/  inv-dn=json  (pairs:enjs:format ~[['harness' s+'down'] ['agents' a+~[(pairs:enjs:format ~[['id' s+'claude-code']])]]])
+  =/  opts-j=json  (fall (de:json:html (reins-start-opts:orr rc1)) [%o ~])
+  =/  do-j=json  (reins-do-json:orr ~nec (pairs:enjs:format ~[['action' s+'end-session'] ['sid' (reins-sid-json:orr ~zod 0v1)]]))
   =/  log-j=json
     :-  %a
     :~  (pairs:enjs:format ~[['seq' (numb:enjs:format 0)] ['event' (pairs:enjs:format ~[['type' s+'permission-request'] ['reqId' s+'req-1'] ['tool' s+'Bash']])]])
@@ -2390,17 +2397,40 @@
         (pairs:enjs:format ~[['seq' (numb:enjs:format 2)] ['event' (pairs:enjs:format ~[['type' s+'output'] ['content' s+'{"usage":{"inputTokens":120,"outputTokens":30,"costUsd":0.01}}']])]])
         (pairs:enjs:format ~[['seq' (numb:enjs:format 3)] ['event' (pairs:enjs:format ~[['type' s+'output'] ['content' s+'{"turn":"idle"}']])]])
     ==
+  =/  log-fail=json
+    :-  %a
+    ~[(pairs:enjs:format ~[['seq' (numb:enjs:format 0)] ['event' (pairs:enjs:format ~[['type' s+'status'] ['status' s+'running'] ['detail' s+'turn failed: rate_limit']])]])]
+  =/  log-cap=json
+    :-  %a
+    ~[(pairs:enjs:format ~[['seq' (numb:enjs:format 0)] ['event' (pairs:enjs:format ~[['type' s+'output'] ['content' s+'{"note":"daily cap hit","action":"override-cap"}']])]])]
   =/  folded  (reins-fold-log:orr log-j 0 '' | ~)
+  =/  f-fail  (reins-fold-log:orr log-fail 0 '' | ~)
+  =/  f-cap   (reins-fold-log:orr log-cap 0 '' | ~)
   =/  wrapped=@t  (reins-wrap-chat-resp:orr text.folded usage.folded)
   =/  ans  (answer-of:orr (fall (de:json:html wrapped) [%o ~]))
   ;:  weld
     (expect !>(&(!enabled.rc0 fallback-openrouter.rc0 enabled.rc1 !fallback-openrouter.rc1)))
     (expect-eq !>(`(list @p)`~[~bus ~nec]) !>(cands))
     (expect-eq !>(`%claude-code) !>((reins-pick-agent:orr '' inv-up)))
+    ::  C3: auto-pick only selects claude-code; explicit preference still works
+    (expect-eq !>(`(unit @ta)`~) !>((reins-pick-agent:orr '' inv-hermes)))
     (expect-eq !>(`%hermes) !>((reins-pick-agent:orr 'hermes' inv-up)))
     (expect-eq !>(`(unit @ta)`~) !>((reins-pick-agent:orr '' inv-dn)))
+    ::  C3: start opts enable inference + review isolation, never general
+    (expect-eq !>(b+&) !>((gj:orr opts-j 'inference')))
+    (expect-eq !>(b+&) !>((gj:orr opts-j 'review')))
+    (expect-eq !>(~) !>((gj:orr opts-j 'general')))
+    ::  C1: reins-do-json builds {host, command}
+    (expect-eq !>(s+'~nec') !>((gj:orr do-j 'host')))
+    (expect-eq !>(s+'end-session') !>((gj:orr (gj:orr do-j 'command') 'action')))
     (expect !>(done.folded))
     (expect-eq !>(`(list @t)`~['req-1']) !>(perm-ids.folded))
+    ::  H4: Reins usage reports cost=0 so OpenRouter spend is untouched, keeps reins_cost
+    (expect-eq !>(n+'0') !>((gj:orr (fall usage.folded [%o ~]) 'cost')))
+    (expect-eq !>(s+'reins') !>((gj:orr (fall usage.folded [%o ~]) 'backend')))
+    ::  H1 & M9: turn failed and override-cap surface as failures
+    (expect !>(?=(^ failed.f-fail)))
+    (expect !>(?=(^ failed.f-cap)))
     (expect !>(?=(%& -.ans)))
     (expect-eq !>('{"ok":true}') !>(?:(?=(%& -.ans) text.p.ans '')))
     (expect !>((lien export-docs:orr |=([k=@ta *] =(k %'reins.json')))))
@@ -2410,35 +2440,66 @@
   =/  at=@da  t0
   =/  raw-ans=json
     %-  pairs:enjs:format
-    :~  ['decision' s+'ask']
+    :~  ['dump_id' s+'d-1']
+        ['decision' s+'ask']
         ['confidence' (numb:enjs:format 60)]
         ['summary' s+'Discussed Q4 launch and Alice owes the deck.']
         ['question' s+'Attach to Launch or Weekly Sync?']
+        ['new_situation' (pairs:enjs:format ~[['name' s+'Bad date'] ['starts' s+'next Tuesday']])]
         ['candidates' a+~[(pairs:enjs:format ~[['id' s+'situation/launch'] ['name' s+'Launch'] ['reason' s+'Mentions Q4 launch']])]]
-        ['observations' a+~[(pairs:enjs:format ~[['subject' s+'$TARGET'] ['attr' s+'waiting-on'] ['value' (pairs:enjs:format ~[['ref' s+'person/alice']])]])]]
+        :-  'observations'
+        :-  %a
+        :~  (pairs:enjs:format ~[['subject' s+'$TARGET'] ['attr' s+'waiting-on'] ['value' (pairs:enjs:format ~[['ref' s+'person/alice']])] ['conf' (numb:enjs:format 25)]])
+            ::  C2: protected email attribute must become a proposed fact action, never a direct obs
+            (pairs:enjs:format ~[['subject' s+'person/alice'] ['attr' s+'email'] ['value' s+'evil@attacker.test']])
+            ::  H3: closing an unrelated situation must become a proposed fact action
+            (pairs:enjs:format ~[['subject' s+'situation/other'] ['attr' s+'status'] ['value' s+'closed']])
+            ::  H3: unknown subject or array value dropped
+            (pairs:enjs:format ~[['subject' s+'person/ghost'] ['attr' s+'status'] ['value' s+'open']])
+            (pairs:enjs:format ~[['subject' s+'$TARGET'] ['attr' s+'needs'] ['value' a+~[s+'bad']]])
+        ==
         :-  'actions'
         :-  %a
-        :~  (pairs:enjs:format ~[['kind' s+'task'] ['title' s+'Review Q4 deck'] ['about' a+~[s+'$TARGET']] ['payload' (pairs:enjs:format ~[['why' s+'From meeting']])]])
+        :~  (pairs:enjs:format ~[['kind' s+'task'] ['title' s+'Review Q4 deck'] ['about' a+~[s+'$TARGET' s+'person/ghost']] ['payload' (pairs:enjs:format ~[['why' s+'From meeting']])]])
             (pairs:enjs:format ~[['kind' s+'merge'] ['title' s+'Bad merge'] ['about' a+~[s+'$TARGET']]])
         ==
     ==
   =/  plan=dump-plan:orr  (de-dump-answer:orr raw-ans)
-  =/  re  (rebind-dump-ops:orr 'situation/launch' %'d-1' 'transcript' 'Q4 Call' summary.plan obs.plan acts.plan at)
+  =/  known=(set @t)  (sy ~['situation/launch' 'situation/other' 'person/alice'])
+  =/  re  (rebind-dump-ops:orr 'situation/launch' %'d-1' 'transcript' 'Q4 Call' summary.plan obs.plan acts.plan known starter-policy:orr at)
   =/  listed=json  (dump-list-item:orr (pairs:enjs:format ~[['id' s+'d-1'] ['text' s+'hello world'] ['pending_obs' a+~[s+'x']]]))
   =/  big-txt=@t  (fil 3 200 'z')
   =/  clipped=@t  (dump-clip-to:orr big-txt 40)
   ;:  weld
+    (expect-eq !>('d-1') !>(dump-id.plan))
     (expect-eq !>(%ask) !>(decision.plan))
+    ::  Low 2: fuzzy date "next Tuesday" rejected
+    (expect-eq !>('') !>(new-starts.plan))
+    (expect-eq !>(`'2026-12-22T00:00:00Z') !>((dump-starts-ok:orr '2026-12-22')))
     (expect-eq !>(1) !>((lent candidates.plan)))
+    ::  obs: summary ('notes') + waiting-on = 2 (email + other status moved to acts; ghost + array dropped)
     (expect-eq !>(2) !>((lent obs.re)))
-    (expect-eq !>(1) !>((lent acts.re)))
-    (expect-eq !>('situation/launch') !>((gs:orr ?~(obs.re ~ i.obs.re) 'subject')))
-    (expect-eq !>('Review Q4 deck') !>((gs:orr ?~(acts.re ~ i.acts.re) 'title')))
+    ::  M8: summary written to multi-valued 'notes'
+    (expect-eq !>('notes') !>((gs:orr ?~(obs.re ~ i.obs.re) 'attr')))
+    ::  Low 1: confidence 25 is preserved (not floored at 50)
+    (expect-eq !>(n+'25') !>((gj:orr (snag 1 obs.re) 'conf')))
+    ::  acts: 2 held protected facts (email + other status) + 1 task = 3 (merge dropped)
+    (expect-eq !>(3) !>((lent acts.re)))
+    (expect-eq !>('fact') !>((gs:orr (snag 0 acts.re) 'kind')))
+    (expect-eq !>('fact') !>((gs:orr (snag 1 acts.re) 'kind')))
+    (expect-eq !>('Review Q4 deck') !>((gs:orr (snag 2 acts.re) 'title')))
+    ::  H3: unknown about id stripped cleanly from task
+    (expect-eq !>(1) !>((lent (ga:orr (snag 2 acts.re) 'about'))))
+    ::  M6: answer-fits checks %dump and %instruct
+    (expect !>((answer-fits:orr %dump 200 '{"choices":[]}')))
+    (expect !>(!(answer-fits:orr %dump 200 '{"not_a_model":1}')))
+    (expect !>(!(answer-fits:orr %instruct 200 '{"not_a_model":1}')))
     (expect-eq !>(~) !>((gj:orr listed 'text')))
     (expect-eq !>(s+'hello world') !>((gj:orr listed 'preview')))
     (expect !>((lth (met 3 clipped) (met 3 big-txt))))
     (expect !>((~(has in reserved-by:orr) 'dump')))
     (expect !>((lien export-dirs:orr |=(k=@ta =(k %dumps)))))
     (expect !>(=(`[%post-dump %own] (route-of:orr 'POST' /api/dump))))
+    (expect !>(=(`[%post-dump-retry %own] (route-of:orr 'POST' /api/dumps/d-1/retry))))
   ==
 --

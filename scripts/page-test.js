@@ -724,6 +724,11 @@ const dumpHtml = render.dumpView([
   {
     id: 'd-done', status: 'filed', kind: 'chat-log', title: 'Chat', created: '2026-12-14T14:00:00Z',
     target: 'situation/launch', created_situation: true, filed_obs: 3, filed_acts: 1, summary: 'Filed cleanly.',
+    truncated: true,
+  },
+  {
+    id: 'd-err', status: 'error', kind: 'notes', title: 'Failed Dump', created: '2026-12-14T13:00:00Z',
+    error: 'model answered 503',
   },
 ], { bodies: [{ id: 'situation/launch', kind: 'situation', name: 'Q4 Launch' }, { id: 'sphere/work', kind: 'sphere', name: 'Work' }] });
 ok('dumpView renders paste box, clarification candidates, create-new form, and recent filed dumps',
@@ -731,4 +736,19 @@ ok('dumpView renders paste box, clarification candidates, create-new form, and r
   && dumpHtml.includes('Needs your input (1)') && dumpHtml.includes('Q4 &lt;Sync&gt;')
   && dumpHtml.includes('data-dump-assign-id="d-ask"') && dumpHtml.includes('data-dump-create-id="d-ask"')
   && dumpHtml.includes('(new situation)') && dumpHtml.includes('3 facts, 1 actions'));
+const dumpUnmatched = render.dumpView([
+  {
+    id: 'd-sp', status: 'needs_target', kind: 'notes', title: 'Hobby', created: '2026-12-14T15:00:00Z',
+    text_len: 500, preview: 'notes', summary: 's', question: 'Where?',
+    suggested_new: { name: 'Boat', sphere: 'sphere/boating' },
+  },
+], { bodies: [{ id: 'situation/launch', kind: 'situation', name: 'Q4 Launch' }] });
+ok('dumpView guards picker placeholder, unmatched sphere, truncation notice, retry button, poll focus, and byte clipping',
+  dumpHtml.includes('<option value="">Pick a body\u2026</option>')
+  && dumpHtml.includes('clipped to 28 KB for extraction')
+  && dumpHtml.includes('data-dump-retry="d-err"')
+  && dumpUnmatched.includes('Choose sphere (suggested: sphere/boating)')
+  && src.includes('!dumpListsEditing() && !dirty')
+  && src.includes('function clipUtf8Bytes(')
+  && src.includes("dirty = false; say('Reins settings saved'); fillReins(true)"));
 console.log('ALL OK (' + n + ' checks)');
