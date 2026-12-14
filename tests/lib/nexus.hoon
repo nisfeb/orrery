@@ -44,6 +44,8 @@
     ['GET' `path`~['orrery.js'] %get-js %own]
     ['GET' `path`~[%api %state] %get-state %any]
     ['GET' `path`~[%api %body 'x0' 'x1'] %get-body %any]
+    ['GET' `path`~[%api %body 'x0' 'x1' %prep] %get-body-prep %any]
+    ['GET' `path`~[%api %radar] %get-radar %any]
     ['DELETE' `path`~[%api %body 'x0' 'x1'] %delete-body %own]
     ['GET' `path`~[%api %query] %get-query %any]
     ['GET' `path`~[%api %resolve] %get-resolve %any]

@@ -1650,6 +1650,8 @@
     %get-js                 (serve-file eyre-id %'orrery.js')
     %get-state              (serve-state eyre-id args act)
     %get-body               (serve-body eyre-id s2 s3 args act)
+    %get-body-prep          (serve-body-prep eyre-id s2 s3 act)
+    %get-radar              (serve-radar eyre-id act)
     %delete-body            (serve-delete-body eyre-id s2 s3)
     %get-query              (serve-query eyre-id args act)
     %get-resolve            (serve-resolve eyre-id args act)
@@ -2743,6 +2745,37 @@
 ::  +serve-query: GET /api/query?q=...&kind=&sphere=&since=&limit=:
 ::  full-text search over bodies and actions in this actor's scope
 ::
+::  +serve-body-prep: GET /api/body/<kind>/<slug>/prep: pre-meeting
+::  dossier for a situation or body, scoped to the caller
+::
+++  serve-body-prep
+  |=  [eyre-id=@ta kind=@ta slug=@ta act=actor]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  =/  id=bid:orr  (rap 3 kind '/' slug ~)
+  ;<  now=@da  bind:m  get-time:io
+  ;<  schema=json  bind:m  (read-json (rf 1 / %'schema.json'))
+  ;<  policy=json  bind:m  (read-json (rf 1 / %'policy.json'))
+  ;<  all0=(list loaded:orr)  bind:m  (load-bodies 1)
+  ;<  acts0=(list [id=@ta a=action:orr])  bind:m  (load-actions 1)
+  =/  seen  (view-of act all0 acts0 (hidden-for act policy))
+  =/  got=(unit json)  (prep-json:orr id all.seen acts.seen (multi-of:orr schema) now)
+  ?~  got  (send-err eyre-id 404 (cat 3 'no such body ' id))
+  (send-json eyre-id 200 u.got)
+::  +serve-radar: GET /api/radar: stale waiting-on, stale situations,
+::  stale approved tasks, and upcoming renewals, scoped to the caller
+::
+++  serve-radar
+  |=  [eyre-id=@ta act=actor]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ;<  now=@da  bind:m  get-time:io
+  ;<  schema=json  bind:m  (read-json (rf 1 / %'schema.json'))
+  ;<  policy=json  bind:m  (read-json (rf 1 / %'policy.json'))
+  ;<  all0=(list loaded:orr)  bind:m  (load-bodies 1)
+  ;<  acts0=(list [id=@ta a=action:orr])  bind:m  (load-actions 1)
+  =/  seen  (view-of act all0 acts0 (hidden-for act policy))
+  (send-json eyre-id 200 (radar-json:orr all.seen acts.seen (multi-of:orr schema) now))
 ++  serve-query
   |=  [eyre-id=@ta args=quay:eyre act=actor]
   =/  m  (fiber:fiber:nexus ,~)
@@ -9430,6 +9463,9 @@
       =?  out  (has-key:orr u.u 'last')  (set-key:orr out 'last' (gj:orr u.u 'last'))
       =?  out  (has-key:orr u.u 'done')  (set-key:orr out 'done' (gj:orr u.u 'done'))
       =?  out  (has-key:orr u.u 'found')  (set-key:orr out 'found' (gj:orr u.u 'found'))
+      =?  out  (has-key:orr u.u 'triggered_at')  (set-key:orr out 'triggered_at' (gj:orr u.u 'triggered_at'))
+      =?  out  (has-key:orr u.u 'last_hash')  (set-key:orr out 'last_hash' (gj:orr u.u 'last_hash'))
+      =?  out  (has-key:orr u.u 'last_val')  (set-key:orr out 'last_val' (gj:orr u.u 'last_val'))
       out
     ;<  ~  bind:m  (over:io (rf 0 / %'watches.json') [[/ %json] (set-key:orr cur-wj 'watches' a+merged-ws)])
     =/  sorted=(list @da)  (sort `(list @da)`nexts lth)
@@ -9452,9 +9488,12 @@
   |=  [cfg=watch-config:orr w=json now=@da]
   =/  m  (fiber:fiber:nexus ,json)
   ^-  form:m
-  =/  cadence=@dr  (mul ~m1 (max 15 (fall (gn:orr w 'cadence_min') 180)))
+  =/  cadence=@dr
+    =/  ih=(unit @ud)  (gn:orr w 'interval_hours')
+    ?^  ih  (mul ~h1 (max 1 (min 168 u.ih)))
+    (mul ~m1 (max 15 (fall (gn:orr w 'cadence_min') 180)))
   =/  w1=json  (set-key:orr w 'next' s+(en-iso:orr (add now cadence)))
-  =/  kind=@t  (gs:orr w 'kind')
+  =/  kind=@t  (watch-kind:orr w)
   ?:  =('flight' kind)
     ;<  w2=json  bind:m  (check-flight cfg w1 now)
     =/  v=(unit flight-view:orr)  (de-flight-view:orr (gj:orr w2 'last'))
@@ -9463,6 +9502,69 @@
     ?~  every  (pure:m (set-key:orr w2 'done' b+&))
     (pure:m (set-key:orr w2 'next' s+(en-iso:orr (add now u.every))))
   ?:  =('page' kind)  (check-page w1 now)
+  ?:  =('commitment' kind)  (check-commitment w1 now)
+  ?:  =('renewal' kind)  (check-renewal w1 now)
+  ?:  =('url' kind)  (check-url w1 now)
+  (pure:m w1)
+++  check-commitment
+  |=  [w=json now=@da]
+  =/  m  (fiber:fiber:nexus ,json)
+  ^-  form:m
+  ;<  schema=json  bind:m  (read-json (rf 0 / %'schema.json'))
+  ;<  all=(list loaded:orr)  bind:m  (load-bodies 0)
+  =/  res  (eval-commitment-watch:orr w all (multi-of:orr schema) now)
+  =/  w1=json  (set-key:orr w 'note' s+note.res)
+  ?.  triggered.res  (pure:m w1)
+  ;<  *  bind:m
+    ?~  action.res  (pure:(fiber:fiber:nexus ,*) ~)
+    (file-ops-on ~[(pairs:enjs:format ~[['op' s+'act'] ['action' (fill-act-as:orr u.action.res now 'watch')]])] /watch)
+  (pure:m (set-key:orr w1 'triggered_at' s+(en-iso:orr now)))
+++  check-renewal
+  |=  [w=json now=@da]
+  =/  m  (fiber:fiber:nexus ,json)
+  ^-  form:m
+  =/  res  (eval-renewal-watch:orr w now)
+  =/  w1=json  (set-key:orr w 'note' s+note.res)
+  ?.  triggered.res  (pure:m w1)
+  ;<  *  bind:m
+    ?~  action.res  (pure:(fiber:fiber:nexus ,*) ~)
+    (file-ops-on ~[(pairs:enjs:format ~[['op' s+'act'] ['action' (fill-act-as:orr u.action.res now 'watch')]])] /watch)
+  (pure:m (set-key:orr w1 'triggered_at' s+(en-iso:orr now)))
+++  check-url
+  |=  [w=json now=@da]
+  =/  m  (fiber:fiber:nexus ,json)
+  ^-  form:m
+  =/  url=@t  (trim-cord:orr (gs:orr w 'url'))
+  ?:  =('' url)  (pure:m (set-key:orr w 'note' s+'no url set'))
+  ?.  (cred-url-ok:orr url)  (pure:m (set-key:orr w 'note' s+'url refused: https only'))
+  ;<  got=[status=@ud body=@t secs=@ud]  bind:m  (fetch-json [%'GET' url ~ ~] ~s30 %watch-url)
+  ?.  =(200 status.got)
+    (pure:m (set-key:orr w 'note' s+(rap 3 'url answered ' (crip (a-co:co status.got)) ~)))
+  =/  diff  (eval-url-diff:orr body.got (gs:orr w 'json_path') (gs:orr w 'last_hash'))
+  =/  w1=json
+    (set-key:orr (set-key:orr (set-key:orr w 'last_hash' s+hash.diff) 'last_val' s+val.diff) 'note' s+?:(changed.diff 'changed' 'unchanged'))
+  ?.  changed.diff  (pure:m w1)
+  =/  subj=@t  (trim-cord:orr (gs:orr w 'subject'))
+  =/  label=@t  =/(lb (gs:orr w 'label') ?:(=('' lb) url lb))
+  =/  ops=(list json)
+    =/  note-act=json
+      %-  pairs:enjs:format
+      :~  ['op' s+'act']
+          :-  'action'
+          %+  fill-act-as:orr
+            %-  pairs:enjs:format
+            :~  ['kind' s+'note']
+                ['title' s+(rap 3 'Watch changed: ' label ~)]
+                ['about' ?:(=('' subj) [%a ~] a+~[s+subj])]
+                ['payload' (pairs:enjs:format ~[['why' s+(cut-utf8:orr val.diff 400)] ['watch_id' s+(gs:orr w 'id')] ['quiet' b+&]])]
+            ==
+          [now 'watch']
+      ==
+    ?:  |(=('' subj) ?=(~ (parse-bid:orr subj)))  ~[note-act]
+    =/  attr=@t  =/(a (gs:orr w 'attr') ?:(=('' a) 'note' a))
+    =/  obs=json  (obs-row:orr subj attr s+val.diff now ~ 90 ['watch' (gs:orr w 'id')] 'watch')
+    [(pairs:enjs:format ~[['op' s+'observe'] ['bodies' [%a ~]] ['observations' a+~[obs]]]) note-act]
+  ;<  *  bind:m  (file-ops-on ops /watch)
   (pure:m w1)
 ::  +check-flight: ask the flight API for the flight on its date and tell
 ::  the owner when the status, a revised time or the gate moved. The key
@@ -9500,6 +9602,7 @@
   ^-  form:m
   =/  url=@t  (gs:orr w 'url')
   ?:  =('' url)  (pure:m (set-key:orr w 'note' s+'no url set'))
+  ?.  (cred-url-ok:orr url)  (pure:m (set-key:orr w 'note' s+'url refused: https only'))
   ;<  got=[status=@ud body=@t secs=@ud]  bind:m  (fetch-json [%'GET' url ~ ~] ~s30 %watch)
   ?.  =(200 status.got)
     (pure:m (set-key:orr w 'note' s+(rap 3 'page answered ' (crip (a-co:co status.got)) ~)))
@@ -9534,6 +9637,14 @@
   ?.  ?=([%o *] jon)  (send-err eyre-id 400 'a JSON object is required')
   ?.  (cred-url-ok:orr (gs:orr (gj:orr jon 'flight_api') 'url'))
     (send-err eyre-id 400 'flight_api.url: https only, or http to this machine')
+  =/  werr=(unit @t)
+    =/  ws=(list json)  (ga:orr jon 'watches')
+    |-  ^-  (unit @t)
+    ?~  ws  ~
+    =/  v  (validate-watch:orr i.ws)
+    ?:  ?=(%| -.v)  `p.v
+    $(ws t.ws)
+  ?^  werr  (send-err eyre-id 400 u.werr)
   =/  pk=json  (pairs:enjs:format ~[['op' s+'set-watches'] ['doc' jon]])
   %^  write-then  eyre-id  pk
   ;<  ~  bind:m  (writer-sync 1)
@@ -9557,6 +9668,14 @@
   ?.  ?=([%o *] doc)  (refuse 'set-watches' 'doc: expected an object')
   ?.  (cred-url-ok:orr (gs:orr (gj:orr doc 'flight_api') 'url'))
     (refuse 'set-watches' 'flight_api.url: https only, or http to this machine')
+  =/  werr=(unit @t)
+    =/  ws=(list json)  (ga:orr doc 'watches')
+    |-  ^-  (unit @t)
+    ?~  ws  ~
+    =/  v  (validate-watch:orr i.ws)
+    ?:  ?=(%| -.v)  `p.v
+    $(ws t.ws)
+  ?^  werr  (refuse 'set-watches' u.werr)
   ;<  cur=json  bind:m  (read-json (rf 0 / %'watches.json'))
   =/  cur-api=json  (gj:orr cur 'flight_api')
   =/  new-api=json  (gj:orr doc 'flight_api')

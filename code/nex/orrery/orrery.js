@@ -370,6 +370,9 @@
       out += '</tbody></table>';
     }
     out += '</div>';
+    if (v.kind === 'situation' && phase(v) !== 'closed' && phase(v) !== 'cancelled') {
+      out += '<div id="body-prep" data-id="' + esc(v.id) + '"></div>';
+    }
     if (v.involved && v.involved.length) out += '<div class="card"><h2>Involved in</h2>' + situationCards(v.involved, state) + '</div>';
     out += '<div class="card" id="body-sharing" data-id="' + esc(v.id) + '"><h2>Sharing</h2><p class="muted">Loading who this is shared with.</p></div>';
     if (v.actions && v.actions.length) {
@@ -1420,10 +1423,40 @@
     return '<div id="explore-search"><p><input data-search="q" value="' + esc(q || '') + '" placeholder="search bodies, facts, actions\u2026" aria-label="search orrery"> ' +
       '<button data-search-go="1">search</button></p><div id="search-results">' + searchResults(ans) + '</div></div>';
   }
+  function prepCard(p) {
+    if (!p) return '';
+    var parts = p.participants || [], wait = p.waiting_on_them || [], owe = p.owe_them || [];
+    if (!parts.length && !wait.length && !owe.length) return '';
+    var out = '<div class="card" id="body-prep"><h2>Prep dossier</h2>';
+    if (parts.length) {
+      out += '<h3>People</h3><ul>' + parts.map(function (x) {
+        var meta = [x.relationship, x.employer, x.status].filter(Boolean).join(' \u00b7 ');
+        return '<li><a href="#body/' + esc(x.id) + '">' + esc(x.name || x.id) + '</a>' + (meta ? ' <span class="muted">' + esc(meta) + '</span>' : '') + '</li>';
+      }).join('') + '</ul>';
+    }
+    if (owe.length) {
+      out += '<h3>You owe / open</h3><ul>' + owe.map(function (x) { return '<li>' + esc(x.title || '') + '</li>'; }).join('') + '</ul>';
+    }
+    if (wait.length) {
+      out += '<h3>Waiting on them</h3><ul>' + wait.map(function (x) { return '<li>' + fmtValue(x.value) + ' <span class="muted">since ' + fmtTime(x.since) + '</span></li>'; }).join('') + '</ul>';
+    }
+    return out + '</div>';
+  }
+  function radarCard(r) {
+    if (!r) return '';
+    var sw = r.stale_waiting || [], ss = r.stale_situations || [], st = r.stale_tasks || [], rn = r.upcoming_renewals || [];
+    if (!sw.length && !ss.length && !st.length && !rn.length) return '';
+    var out = '<div id="radar-card">';
+    if (sw.length) out += '<details class="look"><summary>' + sw.length + ' overdue waiting-on</summary><ul>' + sw.map(function (x) { return '<li><a href="#body/' + esc(x.id) + '">' + esc(x.name || x.id) + '</a>: ' + esc(x.waiting_on || '') + ' <span class="muted">since ' + fmtTime(x.since) + '</span></li>'; }).join('') + '</ul></details>';
+    if (ss.length) out += '<details class="look"><summary>' + ss.length + ' quiet situation' + (ss.length === 1 ? '' : 's') + ' (14+ days)</summary><ul>' + ss.map(function (x) { return '<li><a href="#body/' + esc(x.id) + '">' + esc(x.name || x.id) + '</a> <span class="muted">last activity ' + fmtTime(x.last_activity) + '</span></li>'; }).join('') + '</ul></details>';
+    if (st.length) out += '<details class="look"><summary>' + st.length + ' stale approved task' + (st.length === 1 ? '' : 's') + ' (7+ days)</summary><ul>' + st.map(function (x) { return '<li>' + esc(x.title || '') + ' <span class="muted">since ' + fmtTime(x.last_change) + '</span></li>'; }).join('') + '</ul></details>';
+    if (rn.length) out += '<details class="look"><summary>' + rn.length + ' upcoming renewal' + (rn.length === 1 ? '' : 's') + '</summary><ul>' + rn.map(function (x) { return '<li><a href="#body/' + esc(x.id) + '">' + esc(x.name || x.id) + '</a> <span class="muted">renews ' + esc(x.renews_on || '') + (x.amount ? ' \u00b7 ' + esc(x.amount) : '') + '</span></li>'; }).join('') + '</ul></details>';
+    return out + '</div>';
+  }
   function explore(state, acts, rec, verdicts, now, facts) {
     return '<h1>Explore</h1>' +
       '<div class="card"><h2>Search</h2>' + searchCard(null, '') + '</div>' +
-      '<div class="card"><h2>Needs a look</h2><div id="look">' + needsLook(state, acts, rec, verdicts, now) + '</div></div>' +
+      '<div class="card"><h2>Needs a look</h2><div id="look">' + needsLook(state, acts, rec, verdicts, now) + '</div><div id="radar-slot"></div></div>' +
       '<div class="card"><h2>What the ship knows</h2>' + exploreTable(state, exploreFilter, now) + '</div>' +
       '<div class="card"><h2>Facts, where they came from</h2>' + factsCard(state, facts, factsFilter) + '</div>' +
       '<div class="card"><h2>The parts</h2><div id="parts">' + partsCard(rec, verdicts) + '</div></div>';
@@ -1431,7 +1464,7 @@
 
   var render = {
     phase: phase,
-    explore: explore, searchCard: searchCard, searchResults: searchResults, needsLook: needsLook, exploreTable: exploreTable, exploreRows: exploreRows, partsCard: partsCard, exploreFilter: exploreFilter,
+    explore: explore, searchCard: searchCard, searchResults: searchResults, prepCard: prepCard, radarCard: radarCard, needsLook: needsLook, exploreTable: exploreTable, exploreRows: exploreRows, partsCard: partsCard, exploreFilter: exploreFilter,
     factsCard: factsCard, factsRows: factsRows, factsQuery: factsQuery,
     bodies: bodies, body: body, inbox: inbox, settings: settings, keys: keys, spheres: spheres, locationCard: locationCard, pairingCard: pairingCard, browsingCard: browsingCard, transferCard: transferCard, importPreview: importPreview, byWho: byWho, sharing: sharing, bodySharingCard: bodySharingCard, forWhom: forWhom, assignBox: assignBox,
     personPicker: personPicker, matchScore: matchScore, pickMatches: pickMatches, pickList: pickList, payloadLine: payloadLine, namedText: namedText, esc: esc, fmtValue: fmtValue,
@@ -1773,7 +1806,7 @@
   function drawView(v, d, show) {
     if (v.name !== 'bodies') unmountGraph();
     if (v.name !== 'settings') pendingImport = null;
-    if (v.name === 'body') { var drewBody = show(body(d[0], d[1])); if (drewBody) fillBodySharing(); return drewBody; }
+    if (v.name === 'body') { var drewBody = show(body(d[0], d[1])); if (drewBody) { fillBodySharing(); fillBodyPrep(); } return drewBody; }
     if (v.name === 'sharing') return show(sharing(d[0], d[1], d[2], d[3], d[4], d[5]));
     if (v.name === 'inbox') return show(inbox(openActions(d), d));
     if (v.name === 'settings') {
@@ -1785,7 +1818,7 @@
     }
     if (v.name === 'keys') return show(keys(d[0], d[1], minted));
     if (v.name === 'spheres') { var shown = show(spheres(d)); if (shown) fillPairing(); return shown; }
-    if (v.name === 'explore') { var ex = d[1][1] || {}; return show(explore(d[0], d[1][0], exploreRec(ex), ex.verdicts || {}, undefined, factsHeld)); }
+    if (v.name === 'explore') { var ex = d[1][1] || {}; var drewEx = show(explore(d[0], d[1][0], exploreRec(ex), ex.verdicts || {}, undefined, factsHeld)); if (drewEx) fillRadar(); return drewEx; }
     // the graph drawn already takes the new state in place: a redraw
     // would drop the hand on it and the find box's words
     if (drawn === v.here && document.getElementById('graph')) {
@@ -2167,6 +2200,23 @@
       }).join('') + '</ul>' : '<p class="muted">No rows of yours here.</p>';
     }
     return out + '</div>';
+  }
+  function fillBodyPrep() {
+    var slot = document.getElementById('body-prep');
+    if (!slot || !slot.dataset.id) return;
+    var id = slot.dataset.id;
+    api('/body/' + seg(id) + '/prep').then(function (p) {
+      var now = document.getElementById('body-prep');
+      if (now && now.dataset.id === id) now.outerHTML = prepCard(p);
+    }).catch(function () {});
+  }
+  function fillRadar() {
+    var slot = document.getElementById('radar-slot');
+    if (!slot) return;
+    api('/radar').then(function (r) {
+      var now = document.getElementById('radar-slot');
+      if (now) now.innerHTML = radarCard(r);
+    }).catch(function () {});
   }
   function fillBodySharing() {
     var slot = document.getElementById('body-sharing');

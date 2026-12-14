@@ -2124,4 +2124,70 @@
     (expect !>((is-quiet-action:orr msg-a)))
     (expect-eq !>(1) !>((lent (ga:orr bj 'batched'))))
   ==
+++  test-prep-radar-monitors
+  =/  at=@da  t0
+  =/  ob
+    |=  [id=@t attr=@t v=json when=@da]
+    ^-  row:orr
+    [(rap 3 id '-' attr '-' (scot %da when) ~) [id attr v when ~ 90 ['user' ''] 'owner' when | '']]
+  =/  alice=loaded:orr
+    :+  'person/alice'  [%person 'Alice' ~ at ~]
+    :~  (ob 'person/alice' 'relationship' s+'colleague' at)
+        (ob 'person/alice' 'status' s+'in Boston' (add at ~h1))
+    ==
+  =/  sit-soon=loaded:orr
+    :+  'situation/sync'  [%situation 'Sync with Alice' ~ at ~]
+    :~  (ob 'situation/sync' 'status' s+'open' at)
+        (ob 'situation/sync' 'starts' s+(en-iso:orr (add at ~h2)) at)
+        (ob 'situation/sync' 'participants' (pairs:enjs:format ~[['ref' s+'person/alice']]) at)
+        (ob 'situation/sync' 'needs' s+'review Q4 deck' at)
+        (ob 'situation/sync' 'waiting-on' (pairs:enjs:format ~[['ref' s+'person/alice'] ['days' (numb:enjs:format 3)]]) (sub at ~d5))
+    ==
+  =/  sit-quiet=loaded:orr
+    :+  'situation/old'  [%situation 'Old Project' ~ (sub at ~d20) ~]
+    ~[(ob 'situation/old' 'status' s+'open' (sub at ~d20))]
+  =/  sub-org=loaded:orr
+    :+  'org/cloud'  [%org 'Cloud Host' ~ at ~]
+    :~  (ob 'org/cloud' 'renews-on' s+(en-iso:orr (add at ~d5)) at)
+        (ob 'org/cloud' 'amount' s+'$99' at)
+    ==
+  =/  stale-task=[id=@ta a=action:orr]
+    ['t1' [%task 'Send invoice' [%o ~] (sy ~['situation/sync']) ~ 'owner' (sub at ~d10) %approved '' ~]]
+  =/  all=(list loaded:orr)  ~[alice sit-soon sit-quiet sub-org]
+  =/  acts=(list [id=@ta a=action:orr])  ~[stale-task]
+  =/  multi=(set @t)  (sy ~['participants'])
+  =/  prep=(unit json)  (prep-json:orr 'situation/sync' all acts multi at)
+  =/  radar=json  (radar-json:orr all acts multi at)
+  ::  monitors: validate-watch rejects SSRF, accepts valid url/commitment/renewal
+  =/  bad-url  (validate-watch:orr (pairs:enjs:format ~[['id' s+'w1'] ['type' s+'url'] ['url' s+'http://user@127.0.0.1/x']]))
+  =/  ok-url   (validate-watch:orr (pairs:enjs:format ~[['id' s+'w2'] ['type' s+'url'] ['url' s+'https://example.com/status.json']]))
+  =/  cm-w=json
+    %-  pairs:enjs:format
+    :~  ['id' s+'c1']  ['type' s+'commitment']  ['subject' s+'situation/old']
+        ['since' (en-time:orr (sub at ~d10))]  ['by' (en-time:orr (sub at ~d1))]
+    ==
+  =/  cm-res  (eval-commitment-watch:orr cm-w all multi at)
+  =/  rn-w=json
+    %-  pairs:enjs:format
+    :~  ['id' s+'r1']  ['type' s+'renewal']  ['subject' s+'org/cloud']
+        ['renews_on' (en-time:orr (add at ~d5))]  ['lead_days' (numb:enjs:format 14)]
+    ==
+  =/  rn-res  (eval-renewal-watch:orr rn-w at)
+  =/  d1  (eval-url-diff:orr '{"price": {"usd": "42"}}' 'price.usd' '')
+  =/  d2  (eval-url-diff:orr '{"price": {"usd": "39"}}' 'price.usd' hash.d1)
+  ;:  weld
+    (expect !>(?=(^ prep)))
+    (expect-eq !>(1) !>((lent (ga:orr (fall prep ~) 'participants'))))
+    (expect-eq !>(1) !>((lent (ga:orr radar 'stale_waiting'))))
+    (expect-eq !>(1) !>((lent (ga:orr radar 'stale_situations'))))
+    (expect-eq !>(1) !>((lent (ga:orr radar 'stale_tasks'))))
+    (expect-eq !>(1) !>((lent (ga:orr radar 'upcoming_renewals'))))
+    (expect !>(?=(%| -.bad-url)))
+    (expect !>(?=(%& -.ok-url)))
+    (expect !>(triggered.cm-res))
+    (expect !>(triggered.rn-res))
+    (expect !>(!changed.d1))
+    (expect !>(changed.d2))
+    (expect-eq !>('39') !>(val.d2))
+  ==
 --

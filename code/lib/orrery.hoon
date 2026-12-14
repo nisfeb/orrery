@@ -3254,6 +3254,308 @@
 ::  that read the full view first ran out of room before its first
 ::  write
 ::
+::  ==  meeting / situation prep dossiers & stale-commitment / renewal radar
+::
+++  prep-json
+  |=  [id=bid all=(list loaded) acts=(list [id=@ta a=action]) multi=(set @t) now=@da]
+  ^-  (unit json)
+  =/  target=(unit loaded)  (loaded-of all id)
+  ?~  target  ~
+  =/  w=(map @t (list row))  (fold rows.u.target multi now)
+  =/  open-acts=(list [id=@ta a=action])
+    (skim acts |=([* a=action] &((is-open a) (~(has in about.a) id))))
+  ::  collect participants from live participants, waiting-on ref, and open action abouts
+  =/  pids=(set bid)
+    =/  ps=(list bid)
+      %+  murn  (fall (~(get by w) 'participants') ~)
+      |=(r=row =/(t (ref-or-text value.obs.r) ?:(=('' t) ~ `t)))
+    =/  wo=(list bid)
+      %+  murn  (fall (~(get by w) 'waiting-on') ~)
+      |=(r=row =/(t (gs value.obs.r 'ref') ?:(=('' t) ~ `t)))
+    =/  ab=(list bid)
+      %-  zing
+      (turn open-acts |=([* a=action] ~(tap in about.a)))
+    =/  raw=(set bid)  (sy :(weld ps wo ab))
+    (~(del in (~(del in raw) id)) 'person/me')
+  =/  parts=(list json)
+    %+  murn  (sort ~(tap in pids) aor)
+    |=  pid=bid
+    ^-  (unit json)
+    =/  pl=(unit loaded)  (loaded-of all pid)
+    ?~  pl  ~
+    =/  pw=(map @t (list row))  (fold rows.u.pl multi now)
+    =/  all-live=(list row)
+      %+  roll  ~(val by pw)
+      |=  [rs=(list row) acc=(list row)]
+      %+  roll  rs
+      |=  [r=row out=_acc]
+      ?:  |(=('twin' attr.obs.r) =('sphere' attr.obs.r) =('shared-with' attr.obs.r))  out
+      [r out]
+    =/  live=(list row)
+      (sort all-live |=([a=row b=row] (gth at.obs.a at.obs.b)))
+    =/  rec=(list json)
+      %+  turn  (scag 4 live)
+      |=  r=row
+      (pairs:enjs:format ~[['attr' s+attr.obs.r] ['value' value.obs.r] ['at' (en-time at.obs.r)]])
+    :-  ~
+    %-  pairs:enjs:format
+    :~  ['id' s+pid]
+        ['name' s+name.body.u.pl]
+        ['kind' s+kind.body.u.pl]
+        ['relationship' s+(winner-text pw 'relationship')]
+        ['status' s+(winner-text pw 'status')]
+        ['employer' s+(winner-text pw 'employer')]
+        ['recent' a+rec]
+    ==
+  =/  waiting=(list json)
+    %+  murn  (fall (~(get by w) 'waiting-on') ~)
+    |=  r=row
+    ^-  (unit json)
+    ?~  value.obs.r  ~
+    `(pairs:enjs:format ~[['subject' s+id] ['value' value.obs.r] ['since' (en-time at.obs.r)]])
+  =/  owe=(list json)
+    =/  n-txt=@t  (winner-text w 'needs')
+    =/  from-acts=(list json)
+      %+  turn  open-acts
+      |=  [aid=@ta a=action]
+      (pairs:enjs:format ~[['id' s+aid] ['kind' s+kind.a] ['title' s+title.a] ['status' s+status.a] ['due' (en-maybe-time due.a)]])
+    ?:  =('' n-txt)  from-acts
+    [(pairs:enjs:format ~[['kind' s+'needs'] ['title' s+n-txt]]) from-acts]
+  =/  loc=(list row)  (fall (~(get by w) 'location') ~)
+  =/  loc-j=json  ?~(loc ~ value.obs.i.loc)
+  =/  sp=(list row)  (fall (~(get by w) 'sphere') ~)
+  =/  sp-t=@t  ?~(sp '' (ref-or-text value.obs.i.sp))
+  :-  ~
+  %-  pairs:enjs:format
+  :~  ['id' s+id]
+      ['name' s+name.body.u.target]
+      ['kind' s+kind.body.u.target]
+      ['starts' s+(winner-text w 'starts')]
+      ['ends' s+(winner-text w 'ends')]
+      ['location' loc-j]
+      ['sphere' s+sp-t]
+      ['needs' s+(winner-text w 'needs')]
+      ['participants' a+parts]
+      ['waiting_on_them' a+waiting]
+      ['owe_them' a+owe]
+      ['open_actions' a+(turn open-acts |=([aid=@ta a=action] (en-action aid a)))]
+  ==
+++  upcoming-prep
+  |=  [all=(list loaded) acts=(list [id=@ta a=action]) multi=(set @t) now=@da]
+  ^-  (list json)
+  =/  horizon=@da  (add now ~d1)
+  =/  soon=(list [at=@da id=bid])
+    %+  murn  (situations all multi now)
+    |=  [id=bid w=(map @t (list row))]
+    ^-  (unit [at=@da id=bid])
+    ?:  (is-closed w)  ~
+    =/  st=(unit @da)  (de-iso-any (winner-text w 'starts'))
+    ?~  st  ~
+    ?.  &((gte u.st now) (lte u.st horizon))  ~
+    `[u.st id]
+  =/  sorted=(list [at=@da id=bid])
+    (sort soon |=([a=[at=@da id=bid] b=[at=@da id=bid]] (lth at.a at.b)))
+  %+  murn  (scag 5 sorted)
+  |=  [* id=bid]
+  (prep-json id all acts multi now)
+++  radar-json
+  |=  [all=(list loaded) acts=(list [id=@ta a=action]) multi=(set @t) now=@da]
+  ^-  json
+  ::  1. stale waiting-on rows past their days threshold (default 7 days)
+  =/  stale-wait=(list json)
+    %+  roll  all
+    |=  [l=loaded acc=(list json)]
+    ^-  (list json)
+    =/  w=(map @t (list row))  (fold rows.l multi now)
+    ?:  &(=(%situation kind.body.l) (is-closed w))  acc
+    %+  roll  (fall (~(get by w) 'waiting-on') ~)
+    |=  [r=row out=_acc]
+    ^-  (list json)
+    ?~  value.obs.r  out
+    =/  days=@ud  (max 1 (fall (gn value.obs.r 'days') 7))
+    =/  due=@da  (add at.obs.r (mul ~d1 days))
+    ?.  (gth now due)  out
+    :_  out
+    %-  pairs:enjs:format
+    :~  ['id' s+id.l]
+        ['name' s+name.body.l]
+        ['waiting_on' s+(ref-or-text value.obs.r)]
+        ['since' (en-time at.obs.r)]
+        ['days_threshold' (numb:enjs:format days)]
+    ==
+  ::  2. open situations with no observation or action activity for >14 days
+  =/  act-latest=(map bid @da)
+    %+  roll  acts
+    |=  [[* a=action] acc=(map bid @da)]
+    =/  c=@da  (last-change a)
+    %+  roll  ~(tap in about.a)
+    |=  [b=bid m=_acc]
+    (~(put by m) b (max c (~(gut by m) b *@da)))
+  =/  stale-sits=(list json)
+    %+  murn  (situations all multi now)
+    |=  [id=bid w=(map @t (list row))]
+    ^-  (unit json)
+    ?:  (is-closed w)  ~
+    =/  st=(unit @da)  (de-iso-any (winner-text w 'starts'))
+    ?:  &(?=(^ st) (gth u.st now))  ~
+    =/  l=(unit loaded)  (loaded-of all id)
+    ?~  l  ~
+    =/  obs-last=@da
+      (roll rows.u.l |=([r=row best=@da] (max seen.obs.r best)))
+    =/  last=@da  (max (max obs-last created.body.u.l) (~(gut by act-latest) id *@da))
+    ?.  (gth now (add last ~d14))  ~
+    :-  ~
+    %-  pairs:enjs:format
+    :~  ['id' s+id]
+        ['name' s+name.body.u.l]
+        ['last_activity' (en-time last)]
+    ==
+  ::  3. approved tasks untouched for >7 days
+  =/  stale-tasks=(list json)
+    %+  murn  acts
+    |=  [aid=@ta a=action]
+    ^-  (unit json)
+    ?.  &(=(%approved status.a) =(%task kind.a))  ~
+    =/  last=@da  (last-change a)
+    ?.  (gth now (add last ~d7))  ~
+    :-  ~
+    %-  pairs:enjs:format
+    :~  ['id' s+aid]
+        ['title' s+title.a]
+        ['last_change' (en-time last)]
+        ['due' (en-maybe-time due.a)]
+    ==
+  ::  4. upcoming renewals on org/thing bodies within 14 days
+  =/  renewals=(list json)
+    %+  murn  all
+    |=  l=loaded
+    ^-  (unit json)
+    ?.  |(=(%org kind.body.l) =(%thing kind.body.l))  ~
+    =/  w=(map @t (list row))  (fold rows.l multi now)
+    =/  ren-s=@t  (winner-text w 'renews-on')
+    =/  ren=(unit @da)  (de-iso-any ren-s)
+    ?~  ren  ~
+    ?.  &((gte u.ren now) (lte u.ren (add now ~d14)))  ~
+    :-  ~
+    %-  pairs:enjs:format
+    :~  ['id' s+id.l]
+        ['name' s+name.body.l]
+        ['kind' s+kind.body.l]
+        ['renews_on' s+ren-s]
+        ['amount' s+(winner-text w 'amount')]
+        ['cadence' s+(winner-text w 'cadence')]
+    ==
+  %-  pairs:enjs:format
+  :~  ['stale_waiting' a+stale-wait]
+      ['stale_situations' a+stale-sits]
+      ['stale_tasks' a+stale-tasks]
+      ['upcoming_renewals' a+renewals]
+  ==
+::  ==  generalized monitors (flight, page, commitment, renewal, url)
+::
+++  watch-kind
+  |=  w=json
+  ^-  @t
+  =/  t=@t  (gs w 'type')
+  ?.  =('' t)  t
+  =/  k=@t  (gs w 'kind')
+  ?.  =('' k)  k
+  'flight'
+++  validate-watch
+  |=  w=json
+  ^-  (each json @t)
+  ?.  ?=([%o *] w)  [%| 'watch: expected an object']
+  =/  id=@t  (trim-cord (gs w 'id'))
+  ?:  =('' id)  [%| 'watch: id is required']
+  =/  k=@t  (watch-kind w)
+  ?:  |(=('url' k) =('page' k))
+    =/  u=@t  (trim-cord (gs w 'url'))
+    ?:  =('' u)  [%| 'watch: url is required']
+    ?.  (cred-url-ok u)  [%| 'watch.url: https only, or http to this machine']
+    [%& w]
+  ?:  =('commitment' k)
+    =/  subj=@t  (trim-cord (gs w 'subject'))
+    ?:  ?=(~ (parse-bid subj))  [%| 'commitment watch: valid subject body id is required']
+    ?:  ?=(~ (de-iso-any (gs w 'by')))  [%| 'commitment watch: valid by timestamp is required']
+    [%& w]
+  ?:  =('renewal' k)
+    =/  subj=@t  (trim-cord (gs w 'subject'))
+    ?:  ?=(~ (parse-bid subj))  [%| 'renewal watch: valid subject body id is required']
+    ?:  ?=(~ (de-iso-any (gs w 'renews_on')))  [%| 'renewal watch: valid renews_on date is required']
+    [%& w]
+  ?:  =('flight' k)  [%& w]
+  [%| (cat 3 'watch: unknown type ' k)]
+++  eval-commitment-watch
+  |=  [w=json all=(list loaded) multi=(set @t) now=@da]
+  ^-  [triggered=? note=@t action=(unit json)]
+  ?:  !=('' (gs w 'triggered_at'))  [| 'already triggered' ~]
+  =/  subj=@t  (gs w 'subject')
+  =/  from=@t  (gs w 'from')
+  =/  since=@da  (fall (de-iso-any (gs w 'since')) *@da)
+  =/  by=(unit @da)  (de-iso-any (gs w 'by'))
+  ?~  by  [| 'missing by timestamp' ~]
+  =/  l=(unit loaded)  (loaded-of all subj)
+  =/  replied=?
+    ?~  l  |
+    %+  lien  rows.u.l
+    |=  r=row
+    &(!retracted.obs.r (gth seen.obs.r since) |(=('' from) =(from by.obs.r) =(from (ref-or-text value.obs.r))))
+  ?:  replied  [| 'update received' ~]
+  ?:  (lth now u.by)  [| 'waiting' ~]
+  =/  label=@t  =/(lb (gs w 'label') ?:(=('' lb) subj lb))
+  =/  act=json
+    %-  pairs:enjs:format
+    :~  ['kind' s+'task']
+        ['title' s+(cat 3 'Follow up: ' label)]
+        ['about' a+~[s+subj]]
+        ['by' s+'watch']
+        ['payload' (pairs:enjs:format ~[['why' s+'commitment watch overdue with no reply'] ['watch_id' s+(gs w 'id')]])]
+    ==
+  [& 'overdue: follow-up proposed' `act]
+++  eval-renewal-watch
+  |=  [w=json now=@da]
+  ^-  [triggered=? note=@t action=(unit json)]
+  ?:  !=('' (gs w 'triggered_at'))  [| 'already triggered' ~]
+  =/  subj=@t  (gs w 'subject')
+  =/  ren=(unit @da)  (de-iso-any (gs w 'renews_on'))
+  ?~  ren  [| 'missing renews_on' ~]
+  =/  lead=@ud  (max 1 (min 90 (fall (gn w 'lead_days') 14)))
+  =/  trig=@da  (sub u.ren (min u.ren (mul ~d1 lead)))
+  ?:  (lth now trig)  [| 'not due yet' ~]
+  =/  label=@t  =/(lb (gs w 'label') ?:(=('' lb) subj lb))
+  =/  act=json
+    %-  pairs:enjs:format
+    :~  ['kind' s+'task']
+        ['title' s+(rap 3 'Review renewal: ' label ' (' (gs w 'renews_on') ')' ~)]
+        ['about' a+~[s+subj]]
+        ['by' s+'watch']
+        ['due' (en-time u.ren)]
+        ['payload' (pairs:enjs:format ~[['why' s+'upcoming renewal watch triggered'] ['watch_id' s+(gs w 'id')]])]
+    ==
+  [& 'renewal window reached' `act]
+++  json-path-get
+  |=  [j=json path-s=@t]
+  ^-  json
+  =/  segs=(list @t)
+    (murn (split-char '.' (trip (trim-cord path-s))) |=(t=tape ?:(=("" t) ~ `(crip t))))
+  =/  cur=json  j
+  |-  ^-  json
+  ?~  segs  cur
+  $(segs t.segs, cur (gj cur i.segs))
+++  eval-url-diff
+  |=  [body=@t json-path=@t prev-hash=@t]
+  ^-  [changed=? hash=@t val=@t]
+  =/  raw=@t
+    ?:  =('' (trim-cord json-path))  (cut-utf8 (trim-cord body) 500)
+    =/  parsed=(unit json)  (de:json:html body)
+    ?~  parsed  (cut-utf8 (trim-cord body) 500)
+    =/  got=json  (json-path-get u.parsed json-path)
+    ?+  got  (cut-utf8 (en:json:html got) 500)
+      ~       ''
+      [%s *]  (cut-utf8 p.got 500)
+    ==
+  =/  h=@t  (crip (hex8 raw))
+  [&(!=('' prev-hash) !=(h prev-hash)) h raw]
 ++  brief-json
   |=  $:  all=(list loaded)
           acts=(list [id=@ta a=action])
@@ -3346,6 +3648,8 @@
       ['situations' a+situations]
       ['actions' a+actions]
       ['batched' a+batched]
+      ['prep' a+(upcoming-prep all acts multi when)]
+      ['radar' (radar-json all acts multi when)]
       ['kinds' kinds]
   ==
 ::
@@ -13248,6 +13552,8 @@
   ?:  &(=('GET' meth) ?=([%'orrery.js' ~] suffix))              `[%get-js %own]
   ?:  &(=('GET' meth) ?=([%api %state ~] suffix))               `[%get-state %any]
   ?:  &(=('GET' meth) ?=([%api %body @ @ ~] suffix))            `[%get-body %any]
+  ?:  &(=('GET' meth) ?=([%api %body @ @ %prep ~] suffix))      `[%get-body-prep %any]
+  ?:  &(=('GET' meth) ?=([%api %radar ~] suffix))               `[%get-radar %any]
   ?:  &(=('DELETE' meth) ?=([%api %body @ @ ~] suffix))         `[%delete-body %own]
   ?:  &(=('GET' meth) ?=([%api %query ~] suffix))               `[%get-query %any]
   ?:  &(=('GET' meth) ?=([%api %resolve ~] suffix))             `[%get-resolve %any]

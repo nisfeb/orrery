@@ -679,4 +679,16 @@ ok('rulesCard renders standing rules, inbox offers always allow, and settings of
   rulesHtml.includes('kind=calendar, sphere=sphere/work') && rulesHtml.includes('data-drop-rule="r-1"')
   && inboxHtml.includes('data-approve-rule="')
   && render.settings({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {}, { rhythm: { paused: true } }).includes('resume proactive work'));
+const prepHtml = render.prepCard({
+  participants: [{ id: 'person/alice', name: 'Alice', relationship: 'colleague' }],
+  owe_them: [{ title: 'review deck' }],
+  waiting_on_them: [{ value: { ref: 'person/alice' }, since: '2026-10-01T10:00:00Z' }],
+});
+const radarHtml = render.radarCard({
+  stale_waiting: [{ id: 'situation/s1', name: 'Roof', waiting_on: 'person/bob', since: '2026-10-01T10:00:00Z' }],
+  upcoming_renewals: [{ id: 'org/cloud', name: 'Cloud', renews_on: '2026-12-20', amount: '$99' }],
+});
+ok('prepCard and radarCard render dossier and radar alerts',
+  prepHtml.includes('Prep dossier') && prepHtml.includes('review deck')
+  && radarHtml.includes('overdue waiting-on') && radarHtml.includes('upcoming renewal'));
 console.log('ALL OK (' + n + ' checks)');
