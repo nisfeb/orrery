@@ -691,4 +691,9 @@ const radarHtml = render.radarCard({
 ok('prepCard and radarCard render dossier and radar alerts',
   prepHtml.includes('Prep dossier') && prepHtml.includes('review deck')
   && radarHtml.includes('overdue waiting-on') && radarHtml.includes('upcoming renewal'));
+const tmplHtml = render.templatesCard({ trip: { name: 'Trip', steps: [{ title: 'Book' }, { title: 'Pack' }] } });
+const waitInbox = render.inbox([{ id: 'w1', kind: 'task', title: 'Pack bags', status: 'waiting', proposed: '', by: 'owner', about: [], payload: { depends_on: 'step-1' }, history: [] }]);
+ok('templatesCard renders templates and inbox shows waiting prerequisite',
+  tmplHtml.includes('Trip') && tmplHtml.includes('(2 steps)') && tmplHtml.includes('data-apply-template="trip"')
+  && waitInbox.includes('waiting on step-1'));
 console.log('ALL OK (' + n + ' checks)');

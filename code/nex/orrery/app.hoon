@@ -266,6 +266,7 @@
           ::  watches (version NN): the flight API and page watches, and
           ::  the hourly fiber that checks them
           [%fall %& [/ %'watches.json'] [[/ %json] [%o ~]]]
+          [%fall %& [/ %'templates.json'] [[/ %json] [%o ~]]]
           [%fall %& [/ %'watch.sig'] [[/ %sig] ~]]
           ::  rise.json: per fiber, its crashes in a row and when it tries
           ::  again (+rise-later, version 60)
@@ -1079,6 +1080,8 @@
   ?:  =('add-rule' op)  (do-add-rule jon)
   ?:  =('drop-rule' op)  (do-drop-rule jon)
   ?:  =('set-pause' op)  (do-set-pause jon)
+  ?:  =('put-template' op)  (do-put-template jon)
+  ?:  =('drop-template' op)  (do-drop-template jon)
   ?:  =('set-policy' op)  (do-set-doc %'policy.json' 'set-policy' jon)
   ?:  =('set-generator' op)  (do-set-generator jon)
   ?:  =('set-telegram' op)  (do-set-telegram jon)
@@ -1679,6 +1682,10 @@
     %post-rules             (serve-add-rule eyre-id jon)
     %delete-rules           (serve-drop-rule eyre-id s2)
     %post-pause             (serve-pause eyre-id jon)
+    %get-templates          (serve-doc eyre-id %'templates.json')
+    %put-template           (serve-put-template eyre-id s2 jon)
+    %delete-template        (serve-drop-template eyre-id s2)
+    %post-template-apply    (serve-apply-template eyre-id s2 jon)
     %post-share             (serve-share eyre-id jon)
     %delete-share           (serve-revoke eyre-id s2 s3 s4)
     %get-shares             (serve-shares eyre-id)
@@ -2340,11 +2347,16 @@
   ::  a todo the owner typed is approved as it is filed (+own-todo); one
   ::  another ship sent waits for the owner here, whatever the policy, as
   ::  does a todo from a calendar others write (security audit, D2)
+  =/  dep-chk  (check-depends-on:orr (act-id:orr p.got) (depends-of:orr p.got) all)
+  ?:  ?=(%| -.dep-chk)  (pure:m [~ ~[(say 'act' | p.dep-chk '')]])
   =/  own=?  (own-todo:orr p.got)
   ;<  schema=json  bind:m  (read-json (rf 0 / %'schema.json'))
   ;<  bodies=(list loaded:orr)  bind:m  (load-current 0 (multi-of:orr schema))
-  =/  st=@tas  (resolve-initial-status:orr p.got policy bodies (multi-of:orr schema) now)
+  =/  st=@tas
+    ?:  p.dep-chk  %waiting
+    (resolve-initial-status:orr p.got policy bodies (multi-of:orr schema) now)
   =/  a=action:orr
+    ?:  =(%waiting st)  p.got(status %waiting)
     ?.  =(%approved st)  p.got
     ?:  own  (transition:orr p.got %approved 'calendar' 'typed in the calendar' now)
     (transition:orr p.got %approved 'policy' '' now)
@@ -2357,9 +2369,9 @@
   ;<  *  bind:m
     (make-gained-soft:io (rf 0 /actions id) |+[[[/orrery %action] `stored-action:orr`[%2 a]] ~])
   ::  a task adopted from a todo the owner typed is the owner's own
-  ::  words; quiet-first actions batch into the brief without buzzing
+  ::  words; quiet-first and waiting actions do not push immediately
   ;<  pushed=(list json)  bind:m
-    ?:  |(=('calendar' by.a) (is-quiet-action:orr a))  (pure:(fiber:fiber:nexus ,(list json)) ~)
+    ?:  ?|(=('calendar' by.a) (is-quiet-action:orr a) =(%waiting status.a))  (pure:(fiber:fiber:nexus ,(list json)) ~)
     ?.  (should-push:orr (push-mode-of:orr policy) status.a)  (pure:(fiber:fiber:nexus ,(list json)) ~)
     ;<  sent=?  bind:(fiber:fiber:nexus ,(list json))  (push-quiet a id)
     (pure:(fiber:fiber:nexus ,(list json)) ~[(say 'push' sent ?:(sent title.a 'push refused') by.a)])
@@ -2414,8 +2426,30 @@
   ?^  no  (refuse 'set-action' u.no)
   =/  next=action:orr  (transition:orr a `@tas`want who why now)
   ;<  ~  bind:m  (over:io road [[/orrery %action] `stored-action:orr`[%2 next]])
+  ;<  ~  bind:m  ?.(=(%done `@tas`want) (pure:(fiber:fiber:nexus ,~) ~) (promote-dependents `@ta`id now))
   ;<  ~  bind:m  (note-by 'set-action' & '' who)
   (pure:m &)
+::  +promote-dependents: when a prerequisite action hits done, unlock any
+::  waiting actions whose depends_on names it into proposed (or approved
+::  when a standing rule matches)
+::
+++  promote-dependents
+  |=  [done-id=@ta now=@da]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ;<  all=(list [id=@ta a=action:orr])  bind:m  (load-actions 0)
+  =/  deps=(list [id=@ta a=action:orr])  (dependents-of:orr done-id all)
+  ?~  deps  (pure:m ~)
+  ;<  policy=json  bind:m  (read-json (rf 0 / %'policy.json'))
+  ;<  schema=json  bind:m  (read-json (rf 0 / %'schema.json'))
+  ;<  bodies=(list loaded:orr)  bind:m  (load-current 0 (multi-of:orr schema))
+  =/  xs=(list [id=@ta a=action:orr])  deps
+  |-  ^-  form:m
+  ?~  xs  (pure:m ~)
+  =/  st=@tas  (resolve-initial-status:orr a.i.xs policy bodies (multi-of:orr schema) now)
+  =/  upd=action:orr  (transition:orr a.i.xs st 'chain' (cat 3 'unlocked by ' done-id) now)
+  ;<  ~  bind:m  (over:io (rf 0 /actions id.i.xs) [[/orrery %action] `stored-action:orr`[%2 upd]])
+  $(xs t.xs)
 ::  +do-mark-action: an open action's priority or snooze, kept in its
 ::  payload (version 110): {"id", "priority": "high"} marks it and
 ::  {"priority": ""} unmarks it; {"id", "snooze_until": "<iso>"} holds
@@ -2901,9 +2935,14 @@
   ?^  twin
     %^  send-json  eyre-id  200
     (pairs:enjs:format ~[['id' s+id.u.twin] ['status' s+status.a.u.twin] ['existing' b+&]])
+  =/  dep-chk  (check-depends-on:orr (act-id:orr p.got) (depends-of:orr p.got) all0)
+  ?:  ?=(%| -.dep-chk)  (send-err eyre-id 400 p.dep-chk)
   ;<  schema=json  bind:m  (read-json (rf 1 / %'schema.json'))
   ;<  bodies=(list loaded:orr)  bind:m  (load-current 1 (multi-of:orr schema))
-  =/  a=action:orr  p.got(status (resolve-initial-status:orr p.got policy bodies (multi-of:orr schema) now))
+  =/  st=@tas
+    ?:  p.dep-chk  %waiting
+    (resolve-initial-status:orr p.got policy bodies (multi-of:orr schema) now)
+  =/  a=action:orr  p.got(status st)
   ::  the writer's own decode of stamped runs the same channel rule on
   ::  the same 'to', so this echoes the id the writer will actually
   ::  store under, ship or no ship
@@ -9563,7 +9602,7 @@
     ?:  |(=('' subj) ?=(~ (parse-bid:orr subj)))  ~[note-act]
     =/  attr=@t  =/(a (gs:orr w 'attr') ?:(=('' a) 'note' a))
     =/  obs=json  (obs-row:orr subj attr s+val.diff now ~ 90 ['watch' (gs:orr w 'id')] 'watch')
-    [(pairs:enjs:format ~[['op' s+'observe'] ['bodies' [%a ~]] ['observations' a+~[obs]]]) note-act]
+    ~[(pairs:enjs:format ~[['op' s+'observe'] ['bodies' [%a ~]] ['observations' a+~[obs]]]) note-act]
   ;<  *  bind:m  (file-ops-on ops /watch)
   (pure:m w1)
 ::  +check-flight: ask the flight API for the flight on its date and tell
@@ -10683,6 +10722,66 @@
   =/  op=json  (pairs:enjs:format ~[['op' s+'set-pause'] ['paused' b+p] ['paused_until' s+u.pu]])
   %^  write-then  eyre-id  op
   (send-json eyre-id 200 (pairs:enjs:format ~[['paused' b+p] ['paused_until' ?:(=('' u.pu) ~ s+u.pu)] ['ok' b+&]]))
+++  do-put-template
+  |=  jon=json
+  =/  m  (fiber:fiber:nexus ,?)
+  ^-  form:m
+  =/  id=@ta  `@ta`(gs:orr jon 'id')
+  =/  v  (validate-template:orr (gj:orr jon 'template'))
+  ?:  ?=(%| -.v)  (refuse 'put-template' p.v)
+  ;<  cur=json  bind:m  (read-json (rf 0 / %'templates.json'))
+  =/  next=json  (set-key:orr ?:(?=([%o *] cur) cur [%o ~]) id p.v)
+  ;<  ~  bind:m  (over:io (rf 0 / %'templates.json') [[/ %json] next])
+  ;<  ~  bind:m  (note 'put-template' & id)
+  (pure:m &)
+++  do-drop-template
+  |=  jon=json
+  =/  m  (fiber:fiber:nexus ,?)
+  ^-  form:m
+  =/  id=@ta  `@ta`(gs:orr jon 'id')
+  ;<  cur=json  bind:m  (read-json (rf 0 / %'templates.json'))
+  ?.  &(?=([%o *] cur) (~(has by p.cur) id))  (note-then-no 'drop-template' 'no such template')
+  ;<  ~  bind:m  (over:io (rf 0 / %'templates.json') [[/ %json] (del-key:orr cur id)])
+  ;<  ~  bind:m  (note 'drop-template' & id)
+  (pure:m &)
+++  serve-put-template
+  |=  [eyre-id=@ta id=@ta jon=json]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ?:  |(=('' id) !((sane %ta) id))  (send-err eyre-id 400 'id: bad template id')
+  =/  v  (validate-template:orr jon)
+  ?:  ?=(%| -.v)  (send-err eyre-id 400 p.v)
+  %^  write-then  eyre-id  (pairs:enjs:format ~[['op' s+'put-template'] ['id' s+id] ['template' p.v]])
+  (send-json eyre-id 200 (set-key:orr p.v 'id' s+id))
+++  serve-drop-template
+  |=  [eyre-id=@ta id=@ta]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ;<  cur=json  bind:m  (read-json (rf 1 / %'templates.json'))
+  ?.  &(?=([%o *] cur) (~(has by p.cur) id))  (send-err eyre-id 404 (cat 3 'no template ' id))
+  %^  write-then  eyre-id  (pairs:enjs:format ~[['op' s+'drop-template'] ['id' s+id]])
+  (send-json eyre-id 200 (pairs:enjs:format ~[['id' s+id] ['ok' b+&]]))
+++  serve-apply-template
+  |=  [eyre-id=@ta id=@ta jon=json]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ;<  cur=json  bind:m  (read-json (rf 1 / %'templates.json'))
+  =/  tmpl=json  (gj:orr cur id)
+  ?.  ?=([%o *] tmpl)  (send-err eyre-id 404 (cat 3 'no template ' id))
+  ;<  now=@da  bind:m  get-time:io
+  =/  plan  (apply-template-ops:orr tmpl jon now)
+  ?:  ?=(%| -.plan)  (send-err eyre-id 400 p.plan)
+  =/  obs-op=json
+    (pairs:enjs:format ~[['op' s+'observe'] ['bodies' a+~[body.p.plan]] ['observations' a+obs.p.plan]])
+  ;<  err1=(unit tang)  bind:m  (poke-writer 1 obs-op)
+  ?^  err1  (send-err eyre-id 500 'the writer refused the body')
+  ;<  err2=(unit tang)  bind:m
+    ?~  acts.p.plan  (pure:(fiber:fiber:nexus ,(unit tang)) ~)
+    (poke-writer 1 (pairs:enjs:format ~[['op' s+'acts'] ['actions' a+acts.p.plan]]))
+  ?^  err2  (send-err eyre-id 500 'the writer refused the actions')
+  ;<  ~  bind:m  (writer-sync 1)
+  %^  send-json  eyre-id  200
+  (pairs:enjs:format ~[['id' s+id.p.plan] ['steps' (numb:enjs:format (lent acts.p.plan))] ['ok' b+&]])
 ++  serve-rhythm
   |=  eyre-id=@ta
   =/  m  (fiber:fiber:nexus ,~)

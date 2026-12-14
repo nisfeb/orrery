@@ -1404,19 +1404,166 @@
 ++  is-open
   |=  a=action
   ^-  ?
-  |(=(%proposed status.a) =(%approved status.a) =(%claimed status.a))
-::  +transition-ok: proposed to approved or dismissed; approved to
-::  claimed, done, failed or dismissed; claimed to done, failed,
-::  dismissed or claimed again. Nothing leaves done, failed or dismissed.
+  ?|(=(%proposed status.a) =(%approved status.a) =(%claimed status.a) =(%waiting status.a))
+::  +transition-ok: waiting to proposed, approved or dismissed; proposed
+::  to approved or dismissed; approved to claimed, done, failed or
+::  dismissed; claimed to done, failed, dismissed or claimed again.
+::  Nothing leaves done, failed or dismissed.
 ::
 ++  transition-ok
   |=  [cur=@tas want=@tas]
   ^-  ?
   ?+  cur  |
+    %waiting   ?|(=(%proposed want) =(%approved want) =(%dismissed want))
     %proposed  |(=(%approved want) =(%dismissed want))
     %approved  |(=(%claimed want) =(%done want) =(%failed want) =(%dismissed want))
     %claimed   |(=(%claimed want) =(%done want) =(%failed want) =(%dismissed want))
   ==
+::  ==  action chaining (depends_on) & situation templates
+::
+++  depends-of
+  |=  a=action
+  ^-  (unit @ta)
+  =/  d=@t  (trim-cord (gs payload.a 'depends_on'))
+  ?:  |(=('' d) !((sane %ta) d))  ~
+  ``@ta`d
+++  check-depends-on
+  |=  [new-id=@ta dep=(unit @ta) acts=(list [id=@ta a=action])]
+  ^-  (each ? @t)
+  ?~  dep  [%& |]
+  ?:  =(new-id u.dep)  [%| 'depends_on: action cannot depend on itself']
+  =/  by-id=(map @ta action)  (~(gas by *(map @ta action)) acts)
+  =/  prereq=(unit action)  (~(get by by-id) u.dep)
+  ?~  prereq  [%| (cat 3 'depends_on: no such action ' u.dep)]
+  ::  walk upstream links to detect any cycle
+  =/  seen=(set @ta)  (sy ~[new-id u.dep])
+  =/  cur=(unit @ta)  (depends-of u.prereq)
+  =/  hops=@ud  0
+  =/  cyc=?
+    |-  ^-  ?
+    ?:  |(?=(~ cur) (gte hops 32))  |
+    ?:  (~(has in seen) u.cur)  &
+    =/  nx=(unit action)  (~(get by by-id) u.cur)
+    ?~  nx  |
+    $(seen (~(put in seen) u.cur), cur (depends-of u.nx), hops +(hops))
+  ?:  cyc  [%| 'depends_on: cycle detected']
+  ?:  =(%done status.u.prereq)  [%& |]
+  ?:  |(=(%dismissed status.u.prereq) =(%failed status.u.prereq))
+    [%| 'depends_on: prerequisite action is already dismissed or failed']
+  [%& &]
+++  dependents-of
+  |=  [done-id=@ta acts=(list [id=@ta a=action])]
+  ^-  (list [id=@ta a=action])
+  %+  skim  acts
+  |=  [* a=action]
+  &(=(%waiting status.a) =(`done-id (depends-of a)))
+++  replace-sub
+  |=  [hay=tape ndl=tape rep=tape]
+  ^-  tape
+  =/  n=@ud  (lent ndl)
+  ?:  =(0 n)  hay
+  =/  rest=tape  hay
+  =|  out=tape
+  |-  ^-  tape
+  =/  at=(unit @ud)  (find ndl rest)
+  ?~  at  (weld out rest)
+  $(out :(weld out (scag u.at rest) rep), rest (slag (add u.at n) rest))
+++  sub-vars
+  |=  [txt=@t name=@t starts=@t]
+  ^-  @t
+  =/  t1=tape  (replace-sub (trip txt) (trip '{{name}}') (trip name))
+  (crip (replace-sub t1 (trip '{{starts}}') (trip starts)))
+++  validate-template
+  |=  j=json
+  ^-  (each json @t)
+  ?.  ?=([%o *] j)  [%| 'template: expected an object']
+  =/  name=@t  (trim-cord (gs j 'name'))
+  ?:  =('' name)  [%| 'template: name is required']
+  =/  sp=@t  (trim-cord (gs j 'sphere'))
+  ?:  &(!=('' sp) ?=(~ (sphere-of s+sp)))  [%| 'template: bad sphere']
+  =/  steps=(list json)  (ga j 'steps')
+  =/  n=@ud  (lent steps)
+  =/  i=@ud  0
+  =/  err=(unit @t)
+    |-  ^-  (unit @t)
+    ?~  steps  ~
+    ?.  ?=([%o *] i.steps)  `'template.steps: each step must be an object'
+    ?:  =('' (trim-cord (gs i.steps 'title')))  `'template.steps: title is required'
+    =/  dep=(unit @ud)  (gn i.steps 'depends_on_step')
+    ?:  &(?=(^ dep) (gte u.dep i))  `'template.steps: depends_on_step must reference an earlier step'
+    $(steps t.steps, i +(i))
+  ?^  err  [%| u.err]
+  [%& j]
+++  apply-template-ops
+  |=  [tmpl=json req=json now=@da]
+  ^-  (each [id=bid body=json obs=(list json) acts=(list json)] @t)
+  ?.  ?=([%o *] req)  [%| 'apply: expected an object']
+  =/  name=@t  (trim-cord (gs req 'name'))
+  ?:  =('' name)  [%| 'name: required']
+  =/  starts=@t  (trim-cord (gs req 'starts'))
+  =/  ends=@t    (trim-cord (gs req 'ends'))
+  =/  raw-slug=@t  (trim-cord (gs req 'slug'))
+  =/  slg=@t
+    ?:  &(!=('' raw-slug) (ok-slug raw-slug))  raw-slug
+    =/  base=@t  (slug name)
+    ?:  &(!=('' base) (ok-slug base))  base
+    (cat 3 'sit-' (crip (hex8 [name now])))
+  =/  id=bid  (cat 3 'situation/' slg)
+  =/  sp-in=@t  (trim-cord (gs req 'sphere'))
+  =/  sp-raw=@t  ?:(!=('' sp-in) sp-in (trim-cord (gs tmpl 'sphere')))
+  =/  sp=(unit @t)  ?:(=('' sp-raw) ~ (sphere-of s+sp-raw))
+  ?:  &(!=('' sp-raw) ?=(~ sp))  [%| 'sphere: bad sphere']
+  =/  body=json  (pairs:enjs:format ~[['id' s+id] ['name' s+name]])
+  =/  mk-obs
+    |=  [a=@t v=json]
+    ^-  json
+    (obs-row id a v now ~ 100 ['template' (gs tmpl 'name')] 'owner')
+  =/  obs=(list json)  ~[(mk-obs 'status' s+'open')]
+  =?  obs  !=(~ sp)        (snoc obs (mk-obs 'sphere' (pairs:enjs:format ~[['ref' s+(need sp)]])))
+  =?  obs  !=('' starts)   (snoc obs (mk-obs 'starts' s+starts))
+  =?  obs  !=('' ends)     (snoc obs (mk-obs 'ends' s+ends))
+  =.  obs
+    %+  roll  (strings (ga req 'participants'))
+    |=  [p=@t acc=_obs]
+    ?~  (parse-bid p)  acc
+    (snoc acc (mk-obs 'participants' (pairs:enjs:format ~[['ref' s+p]])))
+  =/  tattrs=json  (gj tmpl 'attrs')
+  =.  obs
+    ?.  ?=([%o *] tattrs)  obs
+    %+  roll  ~(tap by p.tattrs)
+    |=  [[k=@t v=json] acc=_obs]
+    =/  sv=json  ?:(?=([%s *] v) s+(sub-vars p.v name starts) v)
+    (snoc acc (mk-obs k sv))
+  ::  build step actions in order, wiring depends_on_step to earlier step's act-id
+  =/  steps=(list json)  (ga tmpl 'steps')
+  =/  step-ids=(map @ud @ta)  ~
+  =|  acts=(list json)
+  =/  idx=@ud  0
+  |-  ^-  (each [id=bid body=json obs=(list json) acts=(list json)] @t)
+  ?~  steps  [%& [id body obs (flop acts)]]
+  =/  st=json  i.steps
+  =/  k=@t  =/(x (trim-cord (gs st 'kind')) ?:(=('' x) 'task' x))
+  =/  ttl=@t  (sub-vars (trim-cord (gs st 'title')) name starts)
+  =/  pl0=json  =/(p (gj st 'payload') ?:(?=([%o *] p) p [%o ~]))
+  =/  pl=json
+    ?.  ?=([%o *] pl0)  [%o ~]
+    :-  %o
+    (~(run by p.pl0) |=(v=json ?:(?=([%s *] v) s+(sub-vars p.v name starts) v)))
+  =/  dep-idx=(unit @ud)  (gn st 'depends_on_step')
+  =/  dep-id=(unit @ta)  ?~(dep-idx ~ (~(get by step-ids) u.dep-idx))
+  =?  pl  ?=(^ dep-id)  (set-key pl 'depends_on' s+u.dep-id)
+  =/  act-j=json
+    %-  pairs:enjs:format
+    :~  ['kind' s+k]
+        ['title' s+ttl]
+        ['about' a+~[s+id]]
+        ['by' s+'owner']
+        ['proposed' (en-time (add now idx))]
+        ['payload' pl]
+    ==
+  =/  dec  (de-action act-j (add now idx) 'owner')
+  =/  aid=@ta  ?:(?=(%& -.dec) (act-id p.dec) `@ta`(cat 3 'st-' (crip (a-co:co idx))))
+  $(steps t.steps, step-ids (~(put by step-ids) idx aid), acts [act-j acts], idx +(idx))
 ::  +claim-lease: how long one actor's claim holds an action
 ::
 ++  claim-lease  ~m10
@@ -13581,6 +13728,10 @@
   ?:  &(=('POST' meth) ?=([%api %rules ~] suffix))              `[%post-rules %own]
   ?:  &(=('DELETE' meth) ?=([%api %rules @ ~] suffix))          `[%delete-rules %own]
   ?:  &(=('POST' meth) ?=([%api %pause ~] suffix))              `[%post-pause %own]
+  ?:  &(=('GET' meth) ?=([%api %templates ~] suffix))           `[%get-templates %own]
+  ?:  &(=('PUT' meth) ?=([%api %templates @ ~] suffix))         `[%put-template %own]
+  ?:  &(=('DELETE' meth) ?=([%api %templates @ ~] suffix))      `[%delete-template %own]
+  ?:  &(=('POST' meth) ?=([%api %templates @ %apply ~] suffix))  `[%post-template-apply %own]
   ?:  &(=('POST' meth) ?=([%api %share ~] suffix))              `[%post-share %own]
   ?:  &(=('DELETE' meth) ?=([%api %share @ @ @ ~] suffix))      `[%delete-share %own]
   ?:  &(=('GET' meth) ?=([%api %shares ~] suffix))              `[%get-shares %own]
@@ -15112,6 +15263,7 @@
       [%'weather.json' [%o ~]]
       [%'parks-last.json' [%o ~]]
       [%'watches.json' [%o ~]]
+      [%'templates.json' [%o ~]]
       [%'search.json' [%o ~]]
       [%'search-last.json' [%o ~]]
       [%'sphere-trust.json' [%o ~]]

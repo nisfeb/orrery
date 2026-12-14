@@ -59,9 +59,14 @@
           |=(v=json &(=(`@t`kind.p.got (gs:orr v 'kind')) =(title.p.got (gs:orr v 'title'))))
       ==
     (pure:m (fail:om 'an open action with this kind and title exists on the other ship'))
+  =/  dep-chk  (check-depends-on:orr (act-id:orr p.got) (depends-of:orr p.got) all)
+  ?:  ?=(%| -.dep-chk)  (pure:m (fail:om p.dep-chk))
   ;<  schema=json  bind:m  (read-json:om / %'schema.json')
   ;<  bodies=(list loaded:orr)  bind:m  load-bodies:om
-  =/  a=action:orr  p.got(status (resolve-initial-status:orr p.got policy bodies (multi-of:orr schema) now))
+  =/  st=@tas
+    ?:  p.dep-chk  %waiting
+    (resolve-initial-status:orr p.got policy bodies (multi-of:orr schema) now)
+  =/  a=action:orr  p.got(status st)
   ::  the writer runs the channel rule before it stores the action, and
   ::  a rewritten via changes the id: the answer names the one it stores
   =.  a  a:(route-message:orr a (ship-of:orr bodies (gs:orr payload.a 'to') now))

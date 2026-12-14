@@ -415,7 +415,7 @@
       '<p><button data-instruct="' + k + '">do it</button> <button data-instruct="' + k + '" data-propose="1">propose</button> <span class="muted" data-instruct-note="' + k + '">' + esc(replied[about + '|' + action] || '') + '</span></p></div>';
   }
 
-  var MOVES = { proposed: ['approved', 'dismissed'], approved: ['done', 'failed', 'dismissed'], claimed: ['dismissed'] };
+  var MOVES = { waiting: ['dismissed'], proposed: ['approved', 'dismissed'], approved: ['done', 'failed', 'dismissed'], claimed: ['dismissed'] };
   var ASSIGNABLE = ['task', 'note'];
   // whose an action is: for someone else, or sent from another ship
   function forWhom(a, state) {
@@ -502,6 +502,7 @@
       var open = a.status === 'proposed' || a.status === 'approved';
       out += '<li class="card' + (late ? ' late' : '') + '">' + badge(a.status) + (high ? ' <span class="status bad">high</span>' : '') +
         (a.status === 'claimed' ? ' <span class="muted">claimed by ' + esc(claimant(a)) + '</span>' : '') +
+        (a.status === 'waiting' && a.payload && a.payload.depends_on ? ' <span class="muted">waiting on ' + esc(a.payload.depends_on) + '</span>' : '') +
         ' <strong>' + namedText(a.title, byId) + '</strong> <span class="muted">' + esc(a.kind) +
         ' &middot; proposed ' + fmtTime(a.proposed) + ' by ' + byWho(a.by, state) + (a.due ? ' &middot; due ' + fmtTime(a.due) : '') + '</span>' + forWhom(a, state) +
         (late ? ' <span class="bad">late by ' + span(late) + '</span>' : '') +
@@ -979,8 +980,22 @@
         ' <button class="small danger" data-drop-rule="' + esc(r.id || '') + '">remove</button></li>';
     }).join('') + '</ul></div>';
   }
+  function templatesCard(tmpls) {
+    tmpls = (tmpls && typeof tmpls === 'object') ? tmpls : {};
+    var ids = Object.keys(tmpls).sort();
+    var out = '<div class="card" id="templates-card"><h2>Templates</h2>' +
+      '<p class="muted">Reusable situation templates with pre-wired attributes and chained checklist steps.</p>';
+    if (!ids.length) return out + '<p class="muted">No templates yet. Add one via <code>PUT /api/templates/&lt;id&gt;</code>.</p></div>';
+    return out + '<ul>' + ids.map(function (id) {
+      var t = tmpls[id] || {};
+      var steps = Array.isArray(t.steps) ? t.steps.length : 0;
+      return '<li><strong>' + esc(t.name || id) + '</strong> <span class="muted">(' + steps + ' step' + (steps === 1 ? '' : 's') + ')</span> ' +
+        '<button class="small" data-apply-template="' + esc(id) + '">start</button> ' +
+        '<button class="small danger" data-drop-template="' + esc(id) + '">delete</button></li>';
+    }).join('') + '</ul></div>';
+  }
   function settings(schema, policy, generator, last, reconcile, telegram, telegramLast, execLast, chat, chatLast, dms, channels, calLast, mail, mailLast, briefLast, read, readLast, reasons, tally, corrections, travel, travelLast, week) {
-    return '<h1>Settings</h1>' + prefsCard(schema, reasons) + correctionsCard(corrections) + rulesCard(policy) + armillaryCard(week && week.armillary) + generatorCard(generator, last) + qualityCard(tally) + reconcileCard(reconcile) + executorCard(execLast, calLast, policy) + travelCard(travel, travelLast) + weekCard(week) + telegramCard(telegram, telegramLast) + chatCard(chat, chatLast, dms, channels) + mailCard(mail, mailLast) + readCard(read, readLast) + browsingCard(week && week.browsing, week && week.browsingLast, week && week.browsingInterests) + briefCard(briefLast) + transferCard() +
+    return '<h1>Settings</h1>' + prefsCard(schema, reasons) + correctionsCard(corrections) + rulesCard(policy) + '<div id="templates-slot">' + templatesCard(week && week.templates) + '</div>' + armillaryCard(week && week.armillary) + generatorCard(generator, last) + qualityCard(tally) + reconcileCard(reconcile) + executorCard(execLast, calLast, policy) + travelCard(travel, travelLast) + weekCard(week) + telegramCard(telegram, telegramLast) + chatCard(chat, chatLast, dms, channels) + mailCard(mail, mailLast) + readCard(read, readLast) + browsingCard(week && week.browsing, week && week.browsingLast, week && week.browsingInterests) + briefCard(briefLast) + transferCard() +
       '<div class="card"><h2>schema.json</h2><textarea id="schema" aria-label="schema.json">' + esc(JSON.stringify(schema, null, 2)) + '</textarea>' +
       '<p><button data-save="schema">save schema</button></p></div>' +
       '<div class="card"><h2>policy.json</h2><textarea id="policy" aria-label="policy.json">' + esc(JSON.stringify(policy, null, 2)) + '</textarea>' +
@@ -1468,7 +1483,7 @@
     factsCard: factsCard, factsRows: factsRows, factsQuery: factsQuery,
     bodies: bodies, body: body, inbox: inbox, settings: settings, keys: keys, spheres: spheres, locationCard: locationCard, pairingCard: pairingCard, browsingCard: browsingCard, transferCard: transferCard, importPreview: importPreview, byWho: byWho, sharing: sharing, bodySharingCard: bodySharingCard, forWhom: forWhom, assignBox: assignBox,
     personPicker: personPicker, matchScore: matchScore, pickMatches: pickMatches, pickList: pickList, payloadLine: payloadLine, namedText: namedText, esc: esc, fmtValue: fmtValue,
-    seg: seg, route: route, sseEvent: sseEvent, graphOf: graphOf, nodePane: nodePane, edgePane: edgePane, dupesOf: dupesOf, tidyCard: tidyCard, prefsCard: prefsCard, rulesCard: rulesCard, qualityCard: qualityCard, correctionsCard: correctionsCard, instructBox: instructBox, notTrue: notTrue,
+    seg: seg, route: route, sseEvent: sseEvent, graphOf: graphOf, nodePane: nodePane, edgePane: edgePane, dupesOf: dupesOf, tidyCard: tidyCard, prefsCard: prefsCard, rulesCard: rulesCard, templatesCard: templatesCard, qualityCard: qualityCard, correctionsCard: correctionsCard, instructBox: instructBox, notTrue: notTrue,
   };
   if (typeof module !== 'undefined' && module.exports) { module.exports = render; }
   if (typeof document === 'undefined') { return; }
@@ -1813,7 +1828,7 @@
       var l = d.chat_lists || {};
       var drew = show(settings(d.schema, d.policy, d.generator, d.generator_last, d.reconcile_last, d.telegram, d.telegram_last, d.exec_last, d.chat, d.chat_last, l.dms, l.channels, d.calendar_last, d.mail, d.mail_last, d.brief_last, d.read, d.read_last, d.reasons, d.tally, d.corrections, d.travel, d.travel_last,
         { review: d.review_last, healthDays: d.health_days, health: d.health_last, work: d.work_last, nudge: d.nudge_last, rhythm: d.rhythm, outdoors: d.outdoors, weather: d.weather_last, parks: d.parks_last, search: d.search, searchLast: d.search_last, armillary: d.armillary, browsing: d.browsing, browsingLast: d.browsing_last, browsingInterests: d.browsing_interests }));
-      if (drew) fillCalendars();
+      if (drew) { fillCalendars(); fillTemplates(); }
       return drew;
     }
     if (v.name === 'keys') return show(keys(d[0], d[1], minted));
@@ -2201,6 +2216,14 @@
     }
     return out + '</div>';
   }
+  function fillTemplates() {
+    var slot = document.getElementById('templates-slot');
+    if (!slot) return;
+    api('/templates').then(function (t) {
+      var now = document.getElementById('templates-slot');
+      if (now) now.innerHTML = templatesCard(t);
+    }).catch(function () {});
+  }
   function fillBodyPrep() {
     var slot = document.getElementById('body-prep');
     if (!slot || !slot.dataset.id) return;
@@ -2426,6 +2449,14 @@
       }).then(function () { say('approved and saved standing rule'); later(); }).catch(oops);
     } else if (b.dataset.dropRule) {
       api('/rules/' + seg(b.dataset.dropRule), { method: 'DELETE' }).then(function () { say('rule removed'); refresh(true); }).catch(oops);
+    } else if (b.dataset.applyTemplate) {
+      var tname = prompt('Name for the new situation:');
+      if (!tname || !tname.trim()) return;
+      post('/templates/' + seg(b.dataset.applyTemplate) + '/apply', { name: tname.trim() })
+        .then(function (d) { say('created ' + (d && d.id ? d.id : 'situation') + ' with ' + ((d && d.steps) || 0) + ' steps'); later(); }).catch(oops);
+    } else if (b.dataset.dropTemplate) {
+      if (!confirm('Delete template "' + b.dataset.dropTemplate + '"?')) return;
+      api('/templates/' + seg(b.dataset.dropTemplate), { method: 'DELETE' }).then(function () { say('template deleted'); fillTemplates(); }).catch(oops);
     } else if (b.dataset.pauseToggle !== undefined) {
       var wantPause = b.dataset.pauseToggle === '1';
       post('/pause', { paused: wantPause }).then(function () { dirty = false; say(wantPause ? 'proactive work paused' : 'proactive work resumed'); refresh(true); }).catch(oops);

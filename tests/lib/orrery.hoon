@@ -2190,4 +2190,52 @@
     (expect !>(changed.d2))
     (expect-eq !>('39') !>(val.d2))
   ==
+++  test-templates-and-chaining
+  =/  at=@da  t0
+  ::  action chaining: depends_on validation, cycle detection, blocked vs unlocked, dependents-of
+  =/  a1=[id=@ta a=action:orr]
+    ['step-1' [%task 'Book flight' [%o ~] (sy ~['person/me']) ~ 'owner' at %approved '' ~]]
+  =/  a2=[id=@ta a=action:orr]
+    ['step-2' [%task 'Book hotel' (pairs:enjs:format ~[['depends_on' s+'step-1']]) (sy ~['person/me']) ~ 'owner' at %waiting '' ~]]
+  =/  a1-done=[id=@ta a=action:orr]
+    ['step-1' [%task 'Book flight' [%o ~] (sy ~['person/me']) ~ 'owner' at %done '' ~]]
+  =/  chk-blocked  (check-depends-on:orr %step-2 `%step-1 ~[a1])
+  =/  chk-unlocked  (check-depends-on:orr %step-2 `%step-1 ~[a1-done])
+  =/  chk-missing  (check-depends-on:orr %step-2 `%nope ~[a1])
+  =/  chk-cycle  (check-depends-on:orr %step-1 `%step-2 ~[a1 a2])
+  =/  deps=(list [id=@ta a=action:orr])  (dependents-of:orr %step-1 ~[a1 a2])
+  ::  situation templates: validation, placeholder substitution, chained step generation
+  =/  tmpl=json
+    %-  pairs:enjs:format
+    :~  ['name' s+'Trip']
+        ['sphere' s+'sphere/personal']
+        ['attrs' (pairs:enjs:format ~[['needs' s+'plan {{name}} starting {{starts}}']])]
+        :-  'steps'
+        :-  %a
+        :~  (pairs:enjs:format ~[['title' s+'Book flights for {{name}}'] ['kind' s+'task']])
+            (pairs:enjs:format ~[['title' s+'Pack for {{name}}'] ['kind' s+'task'] ['depends_on_step' (numb:enjs:format 0)]])
+        ==
+    ==
+  =/  bad-tmpl=json
+    %-  pairs:enjs:format
+    :~  ['name' s+'Bad']
+        ['steps' a+~[(pairs:enjs:format ~[['title' s+'S0'] ['depends_on_step' (numb:enjs:format 0)]])]]
+    ==
+  =/  vt1  (validate-template:orr tmpl)
+  =/  vt2  (validate-template:orr bad-tmpl)
+  =/  applied  (apply-template-ops:orr tmpl (pairs:enjs:format ~[['name' s+'Rome'] ['starts' s+'2026-12-20']]) at)
+  =/  step2=json  ?.(?=(%& -.applied) ~ ?~(acts.p.applied ~ ?~(t.acts.p.applied ~ i.t.acts.p.applied)))
+  ;:  weld
+    (expect-eq !>(`(each ? @t)`[%& &]) !>(chk-blocked))
+    (expect-eq !>(`(each ? @t)`[%& |]) !>(chk-unlocked))
+    (expect !>(?=(%| -.chk-missing)))
+    (expect !>(?=(%| -.chk-cycle)))
+    (expect-eq !>(`(list @ta)`~[%step-2]) !>((turn deps |=([id=@ta *] id))))
+    (expect !>(?=(%& -.vt1)))
+    (expect !>(?=(%| -.vt2)))
+    (expect !>(?=(%& -.applied)))
+    (expect-eq !>('Pack for Rome') !>((gs:orr step2 'title')))
+    (expect !>(!=('' (gs:orr (gj:orr step2 'payload') 'depends_on'))))
+    (expect !>((lien export-docs:orr |=([k=@ta *] =(k %'templates.json')))))
+  ==
 --
