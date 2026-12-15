@@ -74,7 +74,7 @@
         %-  pairs:enjs:format
         :~  title+s+'Orrery'
             info+s+'What is going on in your world'
-            color+s+'#1E1B4B'
+            color+s+'#2f855a'
             image+s+'/grubbery/tiles/icon/orrery'
             href+s+'/apps/orrery'
             kind+s+'app'

@@ -1,7 +1,7 @@
 {
   "title": "Orrery",
   "info": "What is going on in your world",
-  "color": "#1E1B4B",
+  "color": "#2f855a",
   "image": "/grubbery/tiles/icon/orrery",
   "href": "/apps/orrery",
   "kind": "app"
