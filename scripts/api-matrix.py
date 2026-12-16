@@ -3283,7 +3283,7 @@ curl('DELETE', API + '/body/' + EB)
 # since the reload restarts every fiber.
 RELOAD_APP = APP
 #  world.json is not here: the nudge loop rewrites it whenever the day moves
-RELOAD_FILES = ['search.json', 'search-last.json', 'sphere-trust.json', 'browsing.json', 'browsing-last.json', 'nag-last.json', 'chat-lists-seen.json', 'model-down.json']
+RELOAD_FILES = ['search.json', 'search-last.json', 'sphere-trust.json', 'browsing.json', 'browsing-last.json', 'nag-last.json', 'chat-lists-seen.json', 'model-down.json', 'reins-work.json', 'reins-work-state.json', 'reins-work-last.json']
 def reload_raw(name):
     return raw(name)[1]
 code, reload_before = curl('GET', API + '/search')

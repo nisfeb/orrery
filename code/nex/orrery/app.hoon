@@ -199,6 +199,12 @@
           ::  %reins inference settings & pasted text dumps (version 158)
           [%fall %& [/ %'reins.json'] [[/ %json] [%o ~]]]
           [%fall %& [/ %'reins-active.json'] [[/ %json] [%o ~]]]
+          ::  reins work reader (version 160): hourly reader of %reins sessions
+          ::  and cleared snapshots into sphere/coding situations
+          [%fall %& [/ %'reins-work.json'] [[/ %json] [%o ~]]]
+          [%fall %& [/ %'reins-work-state.json'] [[/ %json] [%o ~]]]
+          [%fall %& [/ %'reins-work-last.json'] [[/ %json] [%o ~]]]
+          [%fall %& [/ %'reins-work.sig'] [[/ %sig] ~]]
           [%fall %| /dumps empty-dir:loader]
           [%fall %& [/dumps %rev] [[/ %json] (numb:enjs:format 0)]]
           [%fall %& [/ %'dump.sig'] [[/ %sig] ~]]
@@ -460,6 +466,18 @@
         ;<  ~  bind:m  (set-timer:io /mail-poll (add now (mul (max 1 poll) ~m1)))
         ;<  *  bind:m  (take-gen-in /mail)
         $
+          ::  the reins work reader (version 160): every interval_minutes
+          ::  (default 60), or at once on POST /api/reins/wake, read
+          ::  %reins active and cleared sessions into sphere/coding
+          [~ %'reins-work.sig']
+        ;<  ~  bind:m  (rise-later prod "%orrery reins-work: failed")
+        |-
+        ;<  poll=@ud  bind:m  reins-work-pass
+        ;<  now=@da  bind:m  get-time:io
+        ;<  ~  bind:m  (cancel-timer:io /reins-work-poll)
+        ;<  ~  bind:m  (set-timer:io /reins-work-poll (add now (mul (max 1 poll) ~m1)))
+        ;<  *  bind:m  (take-gen-in /reins-work)
+        $
           ::  the read channel (version 59): wakes on its inbox, reads
           ::  each text a client handed in through the reader's pipeline,
           ::  and files the facts; a text the model could not read waits
@@ -646,8 +664,8 @@
         ;<  ~  bind:m  (map-pass all)
         ;<  ~  bind:m  (nudge-pass all)
         ;<  ~  bind:m  (evening-pass acts)
-        ;<  ~  bind:m  (brief-ticks-pass acts)
-        ;<  ~  bind:m  brief-checks-pass
+        ;<  ~  bind:m  (brief-ticks-pass all acts)
+        ;<  ~  bind:m  (brief-checks-pass all)
         ;<  now=@da  bind:m  get-time:io
         ;<  ~  bind:m  (set-timer:io /nudge (add now ~m5))
         ;<  ~  bind:m  (idle-until-poke /nudge)
@@ -1115,6 +1133,7 @@
   ?:  =('drop-client' op)  (do-drop-client jon)
   ?:  =('drop-read' op)  (do-drop-read jon)
   ?:  =('set-reins' op)  (do-set-reins jon)
+  ?:  =('set-reins-work' op)  (do-set-merged jon %'reins-work.json' 'set-reins-work')
   ?:  =('drop-dump' op)  (do-drop-dump jon)
   ?:  =('assign-dump' op)  (do-assign-dump jon)
   ?:  =('touch-client' op)  (do-touch-client jon)
@@ -1707,6 +1726,10 @@
     %get-reins              (serve-reins eyre-id)
     %put-reins              (serve-set-reins eyre-id jon)
     %post-reins-test        (serve-reins-test eyre-id)
+    %post-reins-wake        (serve-prod eyre-id %'reins-work.sig' 'reins-work')
+    %get-reins-work         (serve-reins-work eyre-id)
+    %put-reins-work         (serve-set-doc eyre-id 'set-reins-work' jon)
+    %get-reins-work-last    (serve-doc eyre-id %'reins-work-last.json')
     %get-dumps              (serve-dumps eyre-id)
     %get-dump               (serve-dump-one eyre-id s2)
     %post-dump              (serve-post-dump eyre-id jon)
@@ -7300,6 +7323,8 @@
   ;<  browsing=json  bind:m  (doc %'browsing.json')
   ;<  browsing-last=json  bind:m  (doc %'browsing-last.json')
   ;<  browsing-interests=json  bind:m  (doc %'browsing-interests.json')
+  ;<  reins-work=json  bind:m  (doc %'reins-work.json')
+  ;<  reins-work-last=json  bind:m  (doc %'reins-work-last.json')
   ;<  offer=(unit json)  bind:m  armillary-offer
   ;<  lists=json  bind:m  chat-lists
   ;<  acts=(list [id=@ta a=action:orr])  bind:m  (load-actions 1)
@@ -7357,11 +7382,13 @@
       ['browsing' (en-browsing-config:orr (de-browsing-config:orr browsing))]
       ['browsing_last' browsing-last]
       ['browsing_interests' browsing-interests]
+      ['reins_work' (en-reins-work-config:orr (de-reins-work-config:orr reins-work))]
+      ['reins_work_last' reins-work-last]
       :-  'armillary'
       %+  armillary-state:orr  offer
       :~  ['generator' generator]  ['mail' mail]  ['chat' chat]
           ['telegram' telegram]  ['read' read]  ['search' search]
-          ['browsing' browsing]
+          ['browsing' browsing]  ['reins_work' reins-work]
       ==
   ==
 ++  list-json  list-json:orr
@@ -10197,7 +10224,12 @@
     %+  weld  (brief-leaving:orr stops tz)
     ?:  |(=('' overlay) =('' public))  ~
     ~[(rap 3 'Map of the stops: ' public ?:(=('/' (cut 3 [(dec (max 1 (met 3 public))) 1] public)) '' '/') 'apps/orrery/api/brief/map' ~)]
-  =/  text=@t  (brief-render:orr day today leaving lines.waiting suggestions)
+  =/  base-text=@t  (brief-render:orr day today leaving lines.waiting suggestions)
+  ::  active coding workstreams under sphere/coding (version 160)
+  =/  aw=[block=@t tags=(list [tag=@t id=@t])]
+    (active-work-render:orr (coding-items:orr all multi day local now))
+  =/  text=@t  (replace-active-work:orr base-text block.aw)
+  =/  sits-j=json  [%o (~(gas by *(map @t json)) (turn tags.aw |=([tag=@t id=@t] [tag `json`s+id])))]
   =/  tags-j=json  [%o (~(gas by *(map @t json)) (turn tags.waiting |=([tag=@t id=@ta] [tag `json`s+id])))]
   ::  the day's checklist: each boxed todo's tag, its calendar todo and
   ::  its task, for +brief-checks-pass to find (version 141)
@@ -10214,6 +10246,7 @@
         ['sent' b+|]
         ['tags' tags-j]
         ['todos' todos-j]
+        ['situations' sits-j]
         ['text' s+text]
         :-  'today'
         :-  %a
@@ -10227,23 +10260,23 @@
   ::  ponytail: a couple of KB a day kept for good; prune by age if it shows
   ;<  ~  bind:m  (put-json (rf 0 /briefs `@ta`day) rec)
   (over:io (rf 0 / %'brief-last.json') [[/ %json] rec])
-::  +brief-checks-pass: the day's checklist (version 141). While today's
-::  brief stands, its page in lattice's journal is read each round, and
-::  a todo checked off there is done: its task set done, signed journal,
-::  and the calendar mirror ticks the todo within seconds. Once the day
-::  is over the page is left alone, and the next brief's is read from
-::  then. A line taken once is not taken again, so unticking it reopens
-::  nothing; a task already over is left as it is. Lattice keeps no
-::  page's author, so whoever may write the page may tick a task done
-::  (a done task, nothing more)
+::  +brief-checks-pass: the day's checklist (version 141, extended in
+::  160 for [S-<4hex>] coding situations). While today's brief stands,
+::  its page in lattice's journal is read each round. A [T<n>] todo
+::  checked off there sets its task done, signed journal, and the
+::  calendar mirror ticks the todo. An [S-xxxx] coding situation checked
+::  off there closes the matching situation in orrery without touching
+::  calendar todos. Once the day is over the page is left alone.
 ::
 ++  brief-checks-pass
+  |=  all=(list loaded:orr)
   =/  m  (fiber:fiber:nexus ,~)
   ^-  form:m
   ;<  last=json  bind:m  (read-json (rf 0 / %'brief-last.json'))
   =/  day=@t  (gs:orr last 'day')
   =/  todos=json  (gj:orr last 'todos')
-  ?.  ?=([%o ^] todos)  (pure:m ~)
+  =/  sits=json  (gj:orr last 'situations')
+  ?.  |(?=([%o ^] todos) ?=([%o ^] sits))  (pure:m ~)
   ;<  now=@da  bind:m  get-time:io
   ;<  tz=@t  bind:m  local-tz
   ?.  =(day (local-day:orr now tz))  (pure:m ~)
@@ -10254,17 +10287,44 @@
   ;<  had=json  bind:m  (read-json (rf 0 / %'brief-checks.json'))
   =/  taken=(set @t)  ?.(=(day (gs:orr had 'day')) ~ (sy (strings:orr (ga:orr had 'done'))))
   =/  fresh=(list @t)
+    ?.  ?=([%o ^] todos)  ~
     (sort (skip ~(tap in (checked-tags:orr u.text)) |=(t=@t |((~(has in taken) t) =('' (gs:orr (gj:orr todos t) 'action'))))) aor)
-  ?~  fresh  (pure:m ~)
-  ;<  acts=(list [id=@ta a=action:orr])  bind:m  (load-actions 0)
-  =/  live=(set @t)
-    (sy (murn acts |=([id=@ta a=action:orr] ?.(?=(?(%approved %claimed) status.a) ~ `id))))
-  =/  pairs=(list [tag=@t op=(unit json)])
+  =/  fresh-sits=(list @t)
+    ?.  ?=([%o ^] sits)  ~
+    (sort (skip ~(tap in (checked-sit-tags:orr u.text)) |=(t=@t |((~(has in taken) t) =('' (gs:orr sits t))))) aor)
+  ?:  &(?=(~ fresh) ?=(~ fresh-sits))  (pure:m ~)
+  ;<  todo-pairs=(list [tag=@t op=(unit json)])  bind:m
+    ?~  fresh  (pure:(fiber:fiber:nexus ,(list [tag=@t op=(unit json)])) ~)
+    ;<  acts=(list [id=@ta a=action:orr])  bind:(fiber:fiber:nexus ,(list [tag=@t op=(unit json)]))  (load-actions 0)
+    =/  live=(set @t)
+      (sy (murn acts |=([id=@ta a=action:orr] ?.(?=(?(%approved %claimed) status.a) ~ `id))))
+    %-  pure:(fiber:fiber:nexus ,(list [tag=@t op=(unit json)]))
     %+  turn  `(list @t)`fresh
     |=  tag=@t
     =/  act=@t  (gs:orr (gj:orr todos tag) 'action')
     ?.  (~(has in live) act)  [tag ~]
     [tag `(set-action-op:orr `@ta`act 'done' 'checked off in the day\'s journal' 'journal')]
+  ;<  sit-pairs=(list [tag=@t op=(unit json)])  bind:m
+    ?~  fresh-sits  (pure:(fiber:fiber:nexus ,(list [tag=@t op=(unit json)])) ~)
+    ;<  schema=json  bind:(fiber:fiber:nexus ,(list [tag=@t op=(unit json)]))  (read-json (rf 0 / %'schema.json'))
+    =/  multi=(set @t)  (multi-of:orr schema)
+    =/  over=(map @t @t)  (over-situations:orr all multi now)
+    %-  pure:(fiber:fiber:nexus ,(list [tag=@t op=(unit json)]))
+    %+  turn  `(list @t)`fresh-sits
+    |=  tag=@t
+    =/  sid=@t  (gs:orr sits tag)
+    =/  hit=(unit loaded:orr)  (loaded-of:orr all sid)
+    ?~  hit  [tag ~]
+    ?.  =(%situation kind.body.u.hit)  [tag ~]
+    ?:  (~(has by over) sid)  [tag ~]
+    =/  rows=(list json)
+      :~  (obs-row:orr sid 'status' s+'closed' now ~ 100 ['journal' day] 'journal')
+          (obs-row:orr sid 'outcome' s+'checked off in the day\'s journal' now ~ 100 ['journal' day] 'journal')
+          (obs-row:orr sid 'ended' s+(en-iso:orr now) now ~ 100 ['journal' day] 'journal')
+      ==
+    =/  ops=(list json)  (observe-ops:orr ~ rows)
+    [tag ?~(ops ~ `i.ops)]
+  =/  pairs=(list [tag=@t op=(unit json)])  (weld todo-pairs sit-pairs)
   =|  acked=(list @t)
   |-
   ?^  pairs
@@ -10278,36 +10338,265 @@
   :~  ['day' s+day]
       ['done' a+(turn (sort ~(tap in (~(gas in taken) acked)) aor) |=(t=@t `json`s+t))]
   ==
-::  +brief-ticks-pass: the checklist the other way (version 145). A
-::  boxed todo whose task is done, wherever it was done (the phone, the
-::  calendar, the page here), has its box ticked in today's brief, and
-::  the record's time moved on, so lattice's journal takes the tick into
-::  its page and keeps the owner's own text and ticks. Nothing is ever
-::  unticked: a task taken up again keeps its ticked box
+::  +brief-ticks-pass: the checklist the other way (version 145, extended
+::  in 160 for [S-xxxx] coding situations). A boxed todo whose task is
+::  done, or a boxed [S-xxxx] coding situation that is closed, has its
+::  box ticked in today's brief and the record's time moved on so
+::  lattice mirrors the tick into today's journal.
 ::
 ++  brief-ticks-pass
-  |=  acts=(list [id=@ta a=action:orr])
+  |=  [all=(list loaded:orr) acts=(list [id=@ta a=action:orr])]
   =/  m  (fiber:fiber:nexus ,~)
   ^-  form:m
   ;<  last=json  bind:m  (read-json (rf 0 / %'brief-last.json'))
   =/  day=@t  (gs:orr last 'day')
   =/  todos=json  (gj:orr last 'todos')
-  ?.  ?=([%o *] todos)  (pure:m ~)
+  =/  sits=json  (gj:orr last 'situations')
+  ?.  |(?=([%o *] todos) ?=([%o *] sits))  (pure:m ~)
   ;<  now=@da  bind:m  get-time:io
   ;<  tz=@t  bind:m  local-tz
   ?.  =(day (local-day:orr now tz))  (pure:m ~)
   =/  done=(set @t)
     (sy (murn acts |=([id=@ta a=action:orr] ?.(?=(%done status.a) ~ `(unit @t)`[~ id]))))
   =/  tags=(set @t)
+    ?.  ?=([%o *] todos)  ~
     %-  sy
     %+  murn  ~(tap by p.todos)
     |=([tag=@t j=json] ?.((~(has in done) (gs:orr j 'action')) ~ `(unit @t)`[~ tag]))
+  ;<  sit-tags=(set @t)  bind:m
+    ?.  ?=([%o *] sits)  (pure:(fiber:fiber:nexus ,(set @t)) ~)
+    ?:  =(~ p.sits)  (pure:(fiber:fiber:nexus ,(set @t)) ~)
+    ;<  schema=json  bind:(fiber:fiber:nexus ,(set @t))  (read-json (rf 0 / %'schema.json'))
+    =/  over=(map @t @t)  (over-situations:orr all (multi-of:orr schema) now)
+    %-  pure:(fiber:fiber:nexus ,(set @t))
+    %-  sy
+    %+  murn  ~(tap by p.sits)
+    |=([tag=@t j=json] ?.(&(?=([%s *] j) (~(has by over) p.j)) ~ `(unit @t)`[~ tag]))
   =/  text=@t  (gs:orr last 'text')
-  =/  new=@t  (tick-tags:orr text tags)
+  =/  new=@t  (tick-sit-tags:orr (tick-tags:orr text tags) sit-tags)
   ?:  =(text new)  (pure:m ~)
   =/  rec=json  (set-key:orr (set-key:orr last 'text' s+new) 'at' s+(en-iso:orr now))
   ;<  ~  bind:m  (put-json (rf 0 /briefs `@ta`day) rec)
   (over:io (rf 0 / %'brief-last.json') [[/ %json] rec])
+::  +refresh-brief-active-work: rewrite the managed "## Active Work"
+::  section in today's brief and advance its `at` timestamp whenever
+::  coding situations change (version 160)
+::
+++  refresh-brief-active-work
+  |=  all=(list loaded:orr)
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ;<  last=json  bind:m  (read-json (rf 0 / %'brief-last.json'))
+  =/  day=@t  (gs:orr last 'day')
+  ?:  =('' day)  (pure:m ~)
+  ;<  now=@da  bind:m  get-time:io
+  ;<  tz=@t  bind:m  local-tz
+  ?.  =(day (local-day:orr now tz))  (pure:m ~)
+  ;<  schema=json  bind:m  (read-json (rf 0 / %'schema.json'))
+  =/  multi=(set @t)  (multi-of:orr schema)
+  =/  aw=[block=@t tags=(list [tag=@t id=@t])]
+    (active-work-render:orr (coding-items:orr all multi day tz now))
+  =/  old-text=@t  (gs:orr last 'text')
+  =/  new-text=@t  (replace-active-work:orr old-text block.aw)
+  =/  new-sits=json
+    [%o (~(gas by *(map @t json)) (turn tags.aw |=([tag=@t id=@t] [tag `json`s+id])))]
+  ?:  &(=(old-text new-text) =(new-sits (gj:orr last 'situations')))
+    (pure:m ~)
+  =/  rec=json
+    %^  set-key:orr
+      (set-key:orr (set-key:orr last 'text' s+new-text) 'situations' new-sits)
+    'at'  s+(en-iso:orr now)
+  ;<  ~  bind:m  (put-json (rf 0 /briefs `@ta`day) rec)
+  (over:io (rf 0 / %'brief-last.json') [[/ %json] rec])
+::  ==  the reins work reader (version 160)
+::
+++  serve-reins-work
+  |=  eyre-id=@ta
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ;<  doc=json  bind:m  (read-json (rf 1 / %'reins-work.json'))
+  (send-json eyre-id 200 (en-reins-work-config:orr (de-reins-work-config:orr doc)))
+++  reins-work-record
+  |=  $:  now=@da  read=@ud  created=@ud  updated=@ud  closed=@ud  ignored=@ud
+          notes=(list @t)  down=(unit @t)
+      ==
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ;<  ~  bind:m
+    ?^  down  (model-health down)
+    ?:  =(0 read)  (pure:(fiber:fiber:nexus ,~) ~)
+    (model-health ~)
+  %+  over:io  (rf 0 / %'reins-work-last.json')
+  :-  [/ %json]
+  %-  pairs:enjs:format
+  :~  ['at' s+(en-iso:orr now)]
+      ['read' (numb:enjs:format read)]
+      ['created' (numb:enjs:format created)]
+      ['updated' (numb:enjs:format updated)]
+      ['closed' (numb:enjs:format closed)]
+      ['ignored' (numb:enjs:format ignored)]
+      ['notes' a+(turn (scag 20 notes) |=(n=@t `json`s+(cut-utf8:orr n 300)))]
+      ['down' ?~(down ~ (pairs:enjs:format ~[['at' s+(en-iso:orr now)] ['note' s+(cut-utf8:orr u.down 300)]]))]
+  ==
+::  +reins-work-pass: one pass of the reins coding work reader (version
+::  160). Reads %reins live sessions, incremental logs, and cleared-
+::  session snapshots; distills deltas into sphere/coding situations
+::  directly (no proposal gate); refreshes today's brief "## Active Work"
+::  block whenever coding situations change.
+::
+++  reins-work-pass
+  =/  m  (fiber:fiber:nexus ,@ud)
+  ^-  form:m
+  ;<  cfg-j=json  bind:m  (read-json (rf 0 / %'reins-work.json'))
+  =/  cfg=reins-work-config:orr  (de-reins-work-config:orr cfg-j)
+  ?.  enabled.cfg  (pure:m interval.cfg)
+  ;<  now=@da  bind:m  get-time:io
+  ;<  live=(unit ?)  bind:m  reins-live
+  ?~  live
+    ;<  ~  bind:m  (reins-work-record now 0 0 0 0 0 ~['the /sys/scry/ road is refused: approve it on the permits page'] ~)
+    (pure:m interval.cfg)
+  ?.  u.live
+    ;<  ~  bind:m  (reins-work-record now 0 0 0 0 0 ~['reins desk not installed'] ~)
+    (pure:m interval.cfg)
+  ;<  gen-j=json  bind:m  (gen-doc 0)
+  =/  gen=config:orr  (de-config:orr gen-j)
+  ;<  ready=?  bind:m  (model-ready 0 gen)
+  ?.  ready
+    ;<  ~  bind:m  (reins-work-record now 0 0 0 0 0 ~['no model configured (set api_key or enable %reins inference)'] ~)
+    (pure:m interval.cfg)
+  =/  mcfg=config:orr
+    gen(model ?:(=('' model.cfg) model.gen model.cfg), max-tokens 4.000, reasoning [%o (my ~[['enabled' b+|]])])
+  ;<  st-j=json  bind:m  (read-json (rf 0 / %'reins-work-state.json'))
+  =/  st=reins-state:orr  (de-reins-state:orr st-j)
+  ;<  sess-r=(each json @t)  bind:m  (scry-json /gx/reins/sessions/json)
+  ?:  ?=(%| -.sess-r)
+    ;<  ~  bind:m  (reins-work-record now 0 0 0 0 0 ~[(cat 3 'reins sessions: ' p.sess-r)] ~)
+    (pure:m interval.cfg)
+  =/  clr-path=path
+    ?:  =(0 last-cleared.st)  /gx/reins/cleared/json
+    /gx/reins/cleared/[`@ta`(crip (a-co:co last-cleared.st))]/json
+  ;<  clr-r=(each json @t)  bind:m  (scry-json clr-path)
+  ;<  sch-r=(each json @t)  bind:m  (scry-json /gx/reins/schedules/json)
+  =/  init-notes=(list @t)
+    ?:(?=(%& -.clr-r) ~ ~[(cat 3 'reins cleared: ' p.clr-r)])
+  =/  live-list=(list reins-sess:orr)  (de-reins-sessions:orr p.sess-r)
+  =/  live-sids=(set @t)  (sy (turn live-list |=(s=reins-sess:orr sid.s)))
+  =/  clr-list=(list reins-sess:orr)
+    ?:(?=(%& -.clr-r) (de-reins-sessions:orr p.clr-r) ~)
+  =/  sched-skip=(set @t)
+    ?:(?=(%& -.sch-r) (reins-sched-skip:orr p.sch-r) ~)
+  =/  live-todo=(list reins-sess:orr)
+    %+  skim  live-list
+    |=  s=reins-sess:orr
+    ?:  (reins-skip-sess:orr s sched-skip)  |
+    =/  cur=reins-cursor:orr  (~(gut by cursors.st) sid.s [0 |])
+    (gth events.s last-seq.cur)
+  =/  clr-todo=(list reins-sess:orr)
+    %+  skim  clr-list
+    |=  s=reins-sess:orr
+    ?:  (reins-skip-sess:orr s sched-skip)  |
+    ?:  (~(has in live-sids) sid.s)  |
+    =/  cur=reins-cursor:orr  (~(gut by cursors.st) sid.s [0 |])
+    !cleared-seen.cur
+  =/  todo=(list reins-sess:orr)
+    %+  scag  20
+    %+  sort  (weld live-todo clr-todo)
+    |=  [a=reins-sess:orr b=reins-sess:orr]
+    (lth active.a active.b)
+  =/  max-clr-all=@ud
+    (roll clr-list |=([s=reins-sess:orr m=@ud] (max m (fall cleared.s 0))))
+  ?~  todo
+    =?  last-cleared.st  (gth max-clr-all last-cleared.st)  max-clr-all
+    ;<  ~  bind:m  (over:io (rf 0 / %'reins-work-state.json') [[/ %json] (en-reins-state:orr st live-sids)])
+    ;<  ~  bind:m  (reins-work-record now 0 0 0 0 0 init-notes ~)
+    (pure:m interval.cfg)
+  ;<  schema=json  bind:m  (read-json (rf 0 / %'schema.json'))
+  =/  multi=(set @t)  (multi-of:orr schema)
+  ;<  all=(list loaded:orr)  bind:m  (load-bodies 0)
+  =/  rem=(list reins-sess:orr)  todo
+  =|  read=@ud
+  =|  created=@ud
+  =|  updated=@ud
+  =|  closed=@ud
+  =|  ignored=@ud
+  =/  mutated=?  |
+  =/  notes=(list @t)  init-notes
+  =/  down=(unit @t)  ~
+  |-
+  ?~  rem
+    =?  last-cleared.st  &(=(~ down) (gth max-clr-all last-cleared.st))  max-clr-all
+    ;<  ~  bind:m  (over:io (rf 0 / %'reins-work-state.json') [[/ %json] (en-reins-state:orr st live-sids)])
+    ;<  ~  bind:m  ?.(mutated (pure:(fiber:fiber:nexus ,~) ~) (refresh-brief-active-work all))
+    ;<  ~  bind:m  (reins-work-record now read created updated closed ignored notes down)
+    (pure:m interval.cfg)
+  =/  s=reins-sess:orr  i.rem
+  =/  cur=reins-cursor:orr  (~(gut by cursors.st) sid.s [0 |])
+  ;<  turns=(list reins-turn:orr)  bind:m
+    ?^  cleared.s
+      =/  delta=(list reins-turn:orr)  (reins-cleared-delta:orr turns.s last-seq.cur)
+      ?:  ?=(^ delta)  (pure:(fiber:fiber:nexus ,(list reins-turn:orr)) delta)
+      ::  previously seen live, now cleared with no new turns: pass up
+      ::  to 4 recent turns so the model can mark session_state cleared
+      ::  or auto-close it
+      ?:  =(0 last-seq.cur)  (pure:(fiber:fiber:nexus ,(list reins-turn:orr)) ~)
+      =/  n=@ud  (lent turns.s)
+      (pure:(fiber:fiber:nexus ,(list reins-turn:orr)) ?:((lte n 4) turns.s (slag (sub n 4) turns.s)))
+    =/  pw=(unit @p)  (slaw %p who.s)
+    =/  pk=(unit @uv)  (slaw %uv key.s)
+    ?:  |(?=(~ pw) ?=(~ pk))  (pure:(fiber:fiber:nexus ,(list reins-turn:orr)) ~)
+    =/  log-pax=path
+      /gx/reins/session/[(scot %p u.pw)]/[(scot %uv u.pk)]/log/[`@ta`(crip (a-co:co last-seq.cur))]/json
+    ;<  lg=(each json @t)  bind:(fiber:fiber:nexus ,(list reins-turn:orr))  (scry-json log-pax)
+    ?:  ?=(%| -.lg)  (pure:(fiber:fiber:nexus ,(list reins-turn:orr)) ~)
+    (pure:(fiber:fiber:nexus ,(list reins-turn:orr)) (reins-log-turns:orr p.lg))
+  ?:  &(?=(~ turns) ?=(~ cleared.s))
+    =.  cursors.st  (~(put by cursors.st) sid.s [(max events.s last-seq.cur) |])
+    $(rem t.rem)
+  ?:  &(?=(~ turns) ?=(^ cleared.s) =(0 last-seq.cur))
+    =.  cursors.st  (~(put by cursors.st) sid.s [(max events.s last-seq.cur) &])
+    =.  last-cleared.st  (max u.cleared.s last-cleared.st)
+    $(rem t.rem)
+  =/  open=(list coding-item:orr)  (reins-open-coding:orr all multi project.s now)
+  =/  user=@t  (reins-user:orr s turns open auto-close.cfg now)
+  ;<  got=[status=@ud body=@t secs=@ud]  bind:m
+    (call-model 0 mcfg reins-prompt:orr ~[user] ~m3 %reins-work)
+  ;<  ~  bind:m  (count-call 0 now (gj:orr (fall (de:json:html body.got) ~) 'usage'))
+  ?.  =(200 status.got)
+    =/  why=@t
+      ?:  =(0 status.got)  (cat 3 'no answer from the model: ' body.got)
+      (rap 3 'model: ' (crip (a-co:co status.got)) ' ' (cut-utf8:orr body.got 200) ~)
+    $(rem ~, down `why, notes [why notes])
+  =/  ans  (answer-of:orr (fall (de:json:html body.got) [%o ~]))
+  ?:  ?=(%| -.ans)
+    $(rem ~, down `p.ans, notes [p.ans notes])
+  =/  parsed=(unit json)  (parse-answer:orr text.p.ans)
+  ?~  parsed
+    =.  cursors.st  (~(put by cursors.st) sid.s [(max events.s last-seq.cur) ?=(^ cleared.s)])
+    =.  last-cleared.st  ?~(cleared.s last-cleared.st (max u.cleared.s last-cleared.st))
+    $(rem t.rem, read +(read), notes [(cat 3 'model answered without JSON for ' sid.s) notes])
+  =/  plan=reins-plan:orr  (reins-plan-reply:orr u.parsed s all multi auto-close.cfg now)
+  =/  ops=(list json)  (observe-ops:orr bodies.plan rows.plan)
+  ;<  ~  bind:m
+    ?~  ops  (pure:(fiber:fiber:nexus ,~) ~)
+    ;<  ~  bind:(fiber:fiber:nexus ,~)  (poke-each 0 ops)
+    (writer-sync 0)
+  =/  did=?  ?=(^ ops)
+  ;<  all=(list loaded:orr)  bind:m
+    ?.  did  (pure:(fiber:fiber:nexus ,(list loaded:orr)) all)
+    (load-bodies 0)
+  =.  cursors.st  (~(put by cursors.st) sid.s [(max events.s last-seq.cur) ?=(^ cleared.s)])
+  =.  last-cleared.st  ?~(cleared.s last-cleared.st (max u.cleared.s last-cleared.st))
+  %=  $
+    rem      t.rem
+    all      all
+    read     +(read)
+    created  (add created created.plan)
+    updated  (add updated updated.plan)
+    closed   (add closed closed.plan)
+    ignored  (add ignored ignored.plan)
+    mutated  |(mutated did)
+    notes    (weld notes.plan notes)
+  ==
 ::  +first-page: the text of the first of these lattice pages that can be
 ::  read, ~ when none can
 ::
@@ -13030,7 +13319,7 @@
   ;<  got=[status=@ud body=@t secs=@ud]  bind:m  (reins-complete up rc sys parts (min dur cap))
   ::  H1: for structured JSON callers, verify the Reins answer parses as JSON
   ::  before treating 200 as success so error prose falls back to OpenRouter
-  =/  need-json=?  ?=(?(%model %reader %dump %instruct %refine) wire)
+  =/  need-json=?  ?=(?(%model %reader %dump %instruct %refine %reins-work) wire)
   =/  ok-reins=?
     ?.  =(200 status.got)  |
     =/  ans  (answer-of:orr (fall (de:json:html body.got) [%o ~]))

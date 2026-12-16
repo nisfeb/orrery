@@ -3198,7 +3198,8 @@
     (expect-eq !>('v/zdr') !>((gs:orr (armillary-apply:orr 'browsing' [%o ~] with |) 'model')))
     (expect-eq !>('v/read') !>((gs:orr (armillary-apply:orr 'read' [%o ~] offer |) 'model')))
     (expect !>((lien armillary-files:orr |=([n=@t f=@ta] =('browsing' n)))))
-    (expect-eq !>(158) !>(schema-newest:orr))
+    (expect !>((lien armillary-files:orr |=([n=@t f=@ta] =('reins_work' n)))))
+    (expect-eq !>(160) !>(schema-newest:orr))
   ==
 ::  ==  what the owner has been into, and forms left (version 99)
 ::
@@ -3397,5 +3398,171 @@
     (expect-eq !>('\0a36: x') !>(`@t`(cut 3 [44 6] (gs:orr e 'text'))))
     (expect-eq !>(2.000) !>((met 3 (gs:orr e 'text'))))
     (expect-eq !>('') !>((gs:orr b 'text')))
+  ==
+::  ==  reins work reader and active work (version 160)
+::
+++  test-reins-work-config-and-state
+  =/  def=reins-work-config:orr  (de-reins-work-config:orr [%o ~])
+  =/  custom=reins-work-config:orr  (de-reins-work-config:orr (jo '{"enabled": false, "interval_minutes": 30, "auto_close": false, "model": "v/fast"}'))
+  =/  st=reins-state:orr
+    :-  (my ~[['~wyl/0v1' [12 |]] ['~wyl/0v2' [8 &]]])
+    1.765.910.000
+  =/  rt=reins-state:orr  (de-reins-state:orr (en-reins-state:orr st (sy ~['~wyl/0v1'])))
+  =/  offer=json
+    (pairs:enjs:format ~[['suggested' (pairs:enjs:format ~[['models' (pairs:enjs:format ~[['default' s+'v/def']])]])]])
+  ;:  weld
+    (expect-eq !>([& 60 & '']) !>(def))
+    (expect-eq !>([| 30 | 'v/fast']) !>(custom))
+    (expect-eq !>(1.765.910.000) !>(last-cleared.rt))
+    (expect-eq !>(`[12 |]) !>((~(get by cursors.rt) '~wyl/0v1')))
+    (expect-eq !>(`[8 &]) !>((~(get by cursors.rt) '~wyl/0v2')))
+    (expect-eq !>('v/def') !>((gs:orr (armillary-apply:orr 'reins_work' [%o ~] offer |) 'model')))
+  ==
+++  test-reins-sessions-and-filter
+  =/  s-json=json
+    %-  jo
+    '''
+    [
+      {"sid":{"controller":"~wyl","key":"0v1"},"host":"~wyl","agentId":"claude","cwd":"/home/u/reins","status":"running","events":10,"title":"watchdog","project":"reins","opts":"{}","created":100,"active":200,"git":{"branch":"watchdog","ahead":1,"behind":0,"dirty":2,"commits":3},"needsAttention":null},
+      {"sid":{"controller":"~wyl","key":"0v2"},"host":"~wyl","agentId":"shell","cwd":"/home/u","status":"running","events":4,"title":"","project":"","opts":"{}","created":100,"active":200,"git":null},
+      {"sid":{"controller":"~wyl","key":"0v3"},"host":"~wyl","agentId":"handoff-export","cwd":"/home/u","status":"done","events":4,"title":"","project":"","opts":"{}","created":100,"active":200,"git":null},
+      {"sid":{"controller":"~wyl","key":"0v4"},"host":"~wyl","agentId":"claude","cwd":"/home/u/reins","status":"done","events":5,"title":"nightly","project":"reins","opts":"{}","created":100,"active":200,"git":null,"needsAttention":null},
+      {"sid":{"controller":"~wyl","key":"0v5"},"host":"~wyl","agentId":"claude","cwd":"/home/u/reins","status":"done","events":5,"title":"nightly alert","project":"reins","opts":"{}","created":100,"active":200,"git":null,"needsAttention":{"reason":"routine: nightly"}},
+      {"sid":{"controller":"~wyl","key":"0v6"},"host":"~wyl","agentId":"claude","cwd":"/tmp","status":"running","events":4,"title":"","project":"","opts":"{\"inference\":true,\"review\":true}","created":100,"active":200,"git":null,"needsAttention":null}
+    ]
+    '''
+  =/  sched-json=json
+    %-  jo
+    '''
+    [{"quiet":true,"runs":[{"sid":{"controller":"~wyl","key":"0v4"},"outcome":"quiet"},{"sid":{"controller":"~wyl","key":"0v5"},"outcome":"flagged"}]}]
+    '''
+  =/  ss=(list reins-sess:orr)  (de-reins-sessions:orr s-json)
+  =/  skip-set=(set @t)  (reins-sched-skip:orr sched-json)
+  =/  log-json=json
+    %-  jo
+    '''
+    [
+      {"seq":1,"event":{"type":"output","content":"{\"user\":\"fix the watchdog\"}"}},
+      {"seq":2,"event":{"type":"output","content":"{\"tool\":\"bash\"}"}},
+      {"seq":3,"event":{"type":"status","status":"running","detail":"git"}},
+      {"seq":4,"event":{"type":"output","content":"{\"text\":\"Added probe script and tests.\"}"}}
+    ]
+    '''
+  =/  turns=(list reins-turn:orr)  (reins-log-turns:orr log-json)
+  =/  clr-json=json
+    %-  jo
+    '''
+    [{"sid":{"controller":"~wyl","key":"0v9"},"host":"~wyl","agentId":"claude","cwd":"/home/u/lattice","status":"done","project":"lattice","title":"acl","opts":"{}","created":100,"active":200,"cleared":300,"events":6,"git":{"branch":"feat/acl","ahead":0,"behind":0,"dirty":1,"commits":1},"turns":[{"seq":1,"role":"user","text":"first"},{"seq":5,"role":"assistant","text":"second"}]}]
+    '''
+  =/  cs=(list reins-sess:orr)  (de-reins-sessions:orr clr-json)
+  ;:  weld
+    (expect-eq !>(6) !>((lent ss)))
+    (expect !>(!(reins-skip-sess:orr (snag 0 ss) skip-set)))
+    (expect !>((reins-skip-sess:orr (snag 1 ss) skip-set)))
+    (expect !>((reins-skip-sess:orr (snag 2 ss) skip-set)))
+    (expect !>((reins-skip-sess:orr (snag 3 ss) skip-set)))
+    (expect !>(!(reins-skip-sess:orr (snag 4 ss) skip-set)))
+    (expect !>((reins-skip-sess:orr (snag 5 ss) skip-set)))
+    (expect-eq !>(2) !>((lent turns)))
+    (expect-eq !>([1 %user 'fix the watchdog']) !>((snag 0 turns)))
+    (expect-eq !>([4 %assistant 'Added probe script and tests.']) !>((snag 1 turns)))
+    (expect-eq !>(1) !>((lent (reins-cleared-delta:orr turns:(snag 0 cs) 2))))
+    (expect-eq !>(2) !>((lent (reins-cleared-delta:orr turns:(snag 0 cs) 0))))
+  ==
+++  test-reins-plan-reply-and-sphere-gate
+  =/  s=reins-sess:orr
+    :*  '~wyl/0v1'  '~wyl'  '0v1'  '~wyl'  'claude'  '/home/u/reins'  'done'
+        'reins'  'watchdog'  '{}'  10  100  200  `300
+        `['watchdog' 1 0 0 2]  ''  ~
+    ==
+  =/  reply-create=json
+    (jo '{"action":"create","project":"reins","title":"fleet watchdog alerts","description":"Off-site dead-man switch","status":"committed locally, needs deploy","branch":"watchdog"}')
+  =/  multi=(set @t)  (sy ~['sphere'])
+  =/  p1=reins-plan:orr  (reins-plan-reply:orr reply-create s ~ multi & now)
+  ::  verify sphere-hold lets reins filings straight through with zero held rows
+  =/  prep  (prep-observe:orr (pairs:enjs:format ~[['bodies' a+bodies.p1] ['observations' a+rows.p1]]) now 'writer')
+  =/  split  (sphere-hold:orr obs.prep ~)
+  ::  test close with auto_close on vs off
+  =/  sit=loaded:orr
+    (mkb 'situation/coding-reins-watchdog' %situation 'reins: fleet watchdog alerts' ~ ~[['sphere' (pairs:enjs:format ~[['ref' s+'sphere/coding']])] ['status' s+'open'] ['project' s+'reins']] now)
+  =/  reply-close=json
+    (jo '{"action":"close","situation_id":"situation/coding-reins-watchdog","resolution_note":"merged and deployed"}')
+  =/  p-close=reins-plan:orr  (reins-plan-reply:orr reply-close s ~[sit] multi & now)
+  =/  p-likely=reins-plan:orr  (reins-plan-reply:orr reply-close s ~[sit] multi | now)
+  ;:  weld
+    (expect-eq !>(1) !>(created.p1))
+    (expect-eq !>(1) !>((lent bodies.p1)))
+    (expect-eq !>('reins: fleet watchdog alerts') !>((gs:orr (snag 0 bodies.p1) 'name')))
+    (expect-eq !>(0) !>((lent held.split)))
+    (expect-eq !>(1) !>(closed.p-close))
+    (expect !>((lien rows.p-close |=(r=json &(=('status' (gs:orr r 'attr')) =('closed' (gs:orr r 'value')))))))
+    (expect-eq !>(0) !>(closed.p-likely))
+    (expect-eq !>(1) !>(updated.p-likely))
+    (expect !>((lien rows.p-likely |=(r=json &(=('needs' (gs:orr r 'attr')) =('likely done: merged and deployed' (gs:orr r 'value')))))))
+  ==
+++  test-active-work-and-sit-tags
+  =/  multi=(set @t)  (sy ~['sphere'])
+  =/  s1=loaded:orr
+    %:  mkb  'situation/coding-reins-watchdog'  %situation  'reins: fleet watchdog alerts'
+      ~
+      :~  ['sphere' (pairs:enjs:format ~[['ref' s+'sphere/coding']])]
+          ['status' s+'open']
+          ['project' s+'reins']
+          ['branch' s+'watchdog']
+          ['session-state' s+'cleared']
+          ['summary' s+'Off-site dead-man\'s switch and probe script']
+          ['needs' s+'committed locally, needs deploy']
+      ==
+      now
+    ==
+  =/  s2=loaded:orr
+    %:  mkb  'situation/coding-lattice-acl'  %situation  'lattice: shared folder ACLs'
+      ~
+      :~  ['sphere' (pairs:enjs:format ~[['ref' s+'sphere/coding']])]
+          ['status' s+'closed']
+          ['ended' s+'2026-09-23T14:00:00Z']
+          ['outcome' s+'merged PR #12']
+          ['project' s+'lattice']
+          ['branch' s+'feat/acl']
+          ['session-state' s+'active']
+      ==
+      now
+    ==
+  =/  s3=loaded:orr
+    %:  mkb  'situation/coding-old'  %situation  'old finished task'
+      ~
+      :~  ['sphere' (pairs:enjs:format ~[['ref' s+'sphere/coding']])]
+          ['status' s+'closed']
+          ['ended' s+'2026-09-22T14:00:00Z']
+          ['outcome' s+'done yesterday']
+      ==
+      now
+    ==
+  =/  items=(list coding-item:orr)  (coding-items:orr ~[s1 s2 s3] multi '2026-09-23' 'UTC' now)
+  =/  aw  (active-work-render:orr items)
+  =/  t1=@t  (sit-tag:orr 'situation/coding-reins-watchdog')
+  =/  t2=@t  (sit-tag:orr 'situation/coding-lattice-acl')
+  =/  brief=@t  'Wednesday, 2026-09-23\0a\0aNothing on the calendar.\0a\0a## Notes\0aOwner note'
+  =/  with-aw=@t  (replace-active-work:orr brief block.aw)
+  =/  replaced=@t  (replace-active-work:orr with-aw '## Active Work\0a- [ ] **new** [S-1234]')
+  =/  ticked=@t  (tick-sit-tags:orr block.aw (sy ~[t1]))
+  ;:  weld
+    ::  open + closed today kept; closed yesterday dropped
+    (expect-eq !>(2) !>((lent items)))
+    (expect-eq !>(|) !>(closed:(snag 0 items)))
+    (expect-eq !>(&) !>(closed:(snag 1 items)))
+    ::  permanent S-<4hex> tag length and prefix
+    (expect-eq !>(6) !>((met 3 t1)))
+    (expect-eq !>('S-') !>(`@t`(end [3 2] t1)))
+    ::  checked-sit-tags finds closed-today box, not open box
+    (expect-eq !>((sy ~[t2])) !>((checked-sit-tags:orr block.aw)))
+    ::  tick-sit-tags flips open [S-xxxx] line to [x]
+    (expect-eq !>((sy ~[t1 t2])) !>((checked-sit-tags:orr ticked)))
+    ::  replace-active-work preserves surrounding content and is idempotent
+    (expect-eq !>(with-aw) !>((replace-active-work:orr with-aw block.aw)))
+    (expect !>(?=(^ (find "## Active Work" (trip with-aw)))))
+    (expect !>(?=(^ (find "## Notes\0aOwner note" (trip replaced)))))
+    (expect !>(?=(^ (find "[S-1234]" (trip replaced)))))
+    (expect !>(?=(~ (find "fleet watchdog" (trip replaced)))))
   ==
 --
