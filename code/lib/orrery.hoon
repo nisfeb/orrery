@@ -16787,13 +16787,14 @@
       rsid  &
   ==
 ::  +reins-abort-status: model error statuses that reflect an outage or
-::  broken credentials (401/402/403) rather than a bad session; abort the
-::  pass and leave session cursors untouched so nothing is dropped.
+::  broken credentials (401/402) rather than a per-session failure; abort
+::  the pass and leave session cursors untouched so nothing is dropped.
+::  403 is excluded because OpenRouter uses it for per-request moderation.
 ::
 ++  reins-abort-status
   |=  s=@ud
   ^-  ?
-  |((transient-status s) =(401 s) =(402 s) =(403 s))
+  |((transient-status s) =(401 s) =(402 s))
 ::  +reins-fail-cursor: cursor update on a failed model call. Outages
 ::  and auth/billing errors abort without burning a strike; per-session
 ::  errors take 3 strikes before advancing the cursor.

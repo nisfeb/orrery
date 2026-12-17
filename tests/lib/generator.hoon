@@ -3427,6 +3427,11 @@
   =/  f400-1  (reins-fail-cursor:orr c0 dummy-s 400)
   =/  f400-2  (reins-fail-cursor:orr next.f400-1 dummy-s 400)
   =/  f400-3  (reins-fail-cursor:orr next.f400-2 dummy-s 400)
+  ::  Pass 3: %reins non-JSON / empty / failed turn (422) and OpenRouter moderation (403) take strikes instead of aborting
+  =/  f422-1  (reins-fail-cursor:orr c0 dummy-s 422)
+  =/  f422-2  (reins-fail-cursor:orr next.f422-1 dummy-s 422)
+  =/  f422-3  (reins-fail-cursor:orr next.f422-2 dummy-s 422)
+  =/  f403-1  (reins-fail-cursor:orr c0 dummy-s 403)
   ::  H5: concurrent reins-active entries coexist and only stale (>6m) or legacy entries are reaped
   =/  act0=json  (reins-active-put:orr [%o ~] 0v1 ~wyl now)
   =/  act1=json  (reins-active-put:orr act0 0v2 ~wyl (sub now ~m8))
@@ -3457,6 +3462,13 @@
     (expect-eq !>([2 | 2]) !>(next.f400-2))
     (expect !>(dropped.f400-3))
     (expect-eq !>([10 & 0]) !>(next.f400-3))
+    ::  422 (%reins non-JSON / empty / failed turn) and 403 (moderation) take strikes, never stall queue
+    (expect !>(!abort.f422-1))
+    (expect-eq !>([2 | 1]) !>(next.f422-1))
+    (expect !>(dropped.f422-3))
+    (expect-eq !>([10 & 0]) !>(next.f422-3))
+    (expect !>(!abort.f403-1))
+    (expect-eq !>([2 | 1]) !>(next.f403-1))
     (expect-eq !>(2) !>((lent (de-reins-active:orr act1))))
     (expect-eq !>(1) !>((lent (de-reins-active:orr act2))))
     (expect-eq !>(1) !>((lent stale)))

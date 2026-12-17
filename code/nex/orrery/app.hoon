@@ -10617,11 +10617,15 @@
     $(rem t.rem, notes [p.ans notes])
   =/  parsed=(unit json)  (parse-answer:orr text.p.ans)
   ?~  parsed
-    =/  fc  (reins-fail-cursor:orr cur s 400)
+    =/  fc  (reins-fail-cursor:orr cur s 422)
     =.  cursors.st  (~(put by cursors.st) sid.s next.fc)
     =?  last-cleared.st  &(dropped.fc ?=(^ cleared.s))
       (max u.cleared.s last-cleared.st)
-    $(rem t.rem, read +(read), notes [(cat 3 'model answered without JSON for ' sid.s) notes])
+    =/  why=@t  (cat 3 'model answered without JSON for ' sid.s)
+    =/  n1=(list @t)
+      ?:  dropped.fc  [(rap 3 'skipped ' sid.s ' after 3 failures: ' why ~) notes]
+      [why notes]
+    $(rem t.rem, notes n1)
   =/  plan=reins-plan:orr  (reins-plan-reply:orr u.parsed s all multi auto-close.cfg now)
   =/  ops=(list json)  (observe-ops:orr bodies.plan rows.plan)
   ;<  ~  bind:m
@@ -13376,7 +13380,9 @@
     ?=(^ (parse-answer:orr text.p.ans))
   ?:  ok-reins  (pure:m got)
   =/  err-got=[status=@ud body=@t secs=@ud]
-    ?:  =(200 status.got)  [0 'reins returned non-JSON output' secs.got]
+    ::  422 distinguishes prompt-specific non-JSON output from transient
+    ::  transport/outage errors (status 0)
+    ?:  =(200 status.got)  [422 'reins returned non-JSON output' secs.got]
     got
   ?:  &(fallback-openrouter.rc !=('' api-key.cfg))
     (post-json (cat 3 url.cfg '/chat/completions') api-key.cfg (chat-body-with:orr cfg sys parts) dur wire)
@@ -13496,12 +13502,12 @@
   =/  txt=@t  ''
   =/  work=?  |
   =/  usg=(unit json)  ~
-  ;<  res=[txt=@t usg=(unit json) err=(unit @t)]  bind:m
-    =/  n  (fiber:fiber:nexus ,[txt=@t usg=(unit json) err=(unit @t)])
+  ;<  res=[txt=@t usg=(unit json) err=(unit @t) timed-out=?]  bind:m
+    =/  n  (fiber:fiber:nexus ,[txt=@t usg=(unit json) err=(unit @t) timed-out=?])
     |-  ^-  form:n
     ;<  now=@da  bind:n  get-time:io
     ?:  (gte now deadline)
-      (pure:n [txt usg `'reins turn timed out'])
+      (pure:n [txt usg `'reins turn timed out' &])
     ;<  ~  bind:n  (wait:io (add now ~s2))
     ;<  lg=(each json @t)  bind:n
       (scry-json /gx/reins/session/(scot %p our)/(scot %uv key)/log/(scot %ud seq)/json)
@@ -13521,15 +13527,18 @@
         ==
       ;<  *  bind:p  (reins-poke our host deny-cmd)
       $(ps t.ps)
-    ?^  failed.f  (pure:n [text.f usage.f failed.f])
-    ?:  done.f    (pure:n [text.f usage.f ~])
+    ?^  failed.f  (pure:n [text.f usage.f failed.f |])
+    ?:  done.f    (pure:n [text.f usage.f ~ |])
     $(seq next-seq.f, txt text.f, work saw-work.f, usg usage.f)
   ::  always tear down the ephemeral session cleanly so Reins stays tidy
   ;<  ~  bind:m  (reins-teardown up our host key)
   ;<  t1=@da  bind:m  get-time:io
   =/  secs=@ud  (div (sub t1 t0) ~s1)
-  ?^  err.res  (pure:m [0 (cat 3 'reins: ' u.err.res) secs])
-  ?:  =('' (trim-cord:orr txt.res))  (pure:m [0 'reins returned an empty answer' secs])
+  ::  keep status 0 for timeouts/transport outages; return 422 for
+  ::  prompt-specific failed turns or empty answers so callers do not
+  ::  treat them as global outages
+  ?^  err.res  (pure:m [?:(timed-out.res 0 422) (cat 3 'reins: ' u.err.res) secs])
+  ?:  =('' (trim-cord:orr txt.res))  (pure:m [422 'reins returned an empty answer' secs])
   (pure:m [200 (reins-wrap-chat-resp:orr txt.res usg.res) secs])
 ++  do-set-reins
   |=  jon=json
