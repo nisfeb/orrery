@@ -3469,8 +3469,15 @@
     (expect-eq !>([10 & 0]) !>(next.f422-3))
     (expect !>(!abort.f403-1))
     (expect-eq !>([2 | 1]) !>(next.f403-1))
-    ::  Pass 4: reins-err-status maps only 'turn failed:' to 422; outages/auth/disconnects stay 0
+    ::  Pass 5: reins-err-status allowlists only prompt-specific reasons for 422; outages/auth/free-form stay 0
     (expect-eq !>(422) !>((reins-err-status:orr 'turn failed: error_max_turns')))
+    (expect-eq !>(422) !>((reins-err-status:orr 'turn failed: invalid_request')))
+    (expect-eq !>(422) !>((reins-err-status:orr 'turn failed: max_output_tokens')))
+    (expect-eq !>(0) !>((reins-err-status:orr 'turn failed: rate_limit')))
+    (expect-eq !>(0) !>((reins-err-status:orr 'turn failed: overloaded')))
+    (expect-eq !>(0) !>((reins-err-status:orr 'turn failed: authentication_failed')))
+    (expect-eq !>(0) !>((reins-err-status:orr 'turn failed: billing_error')))
+    (expect-eq !>(0) !>((reins-err-status:orr 'turn failed: error_during_execution')))
     (expect-eq !>(0) !>((reins-err-status:orr 'logged-out: Not logged in')))
     (expect-eq !>(0) !>((reins-err-status:orr 'harness disconnected')))
     (expect-eq !>(0) !>((reins-err-status:orr 'reins turn timed out')))

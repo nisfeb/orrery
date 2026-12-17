@@ -13540,8 +13540,8 @@
   ;<  ~  bind:m  (reins-teardown up our host key)
   ;<  t1=@da  bind:m  get-time:io
   =/  secs=@ud  (div (sub t1 t0) ~s1)
-  ::  map only 'turn failed:' to 422; keep status 0 for outages,
-  ::  logged-out accounts, disconnects, cost caps, and timeouts
+  ::  map only allowlisted prompt-specific turn failures to 422 via
+  ::  reins-err-status; every other error stays status 0
   ?^  err.res  (pure:m [(reins-err-status:orr u.err.res) (cat 3 'reins: ' u.err.res) secs])
   ?:  =('' (trim-cord:orr txt.res))  (pure:m [422 'reins returned an empty answer' secs])
   (pure:m [200 (reins-wrap-chat-resp:orr txt.res usg.res) secs])
