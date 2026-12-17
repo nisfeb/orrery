@@ -16211,7 +16211,7 @@
     ?:  cleared-ok
       (skim all |=([k=@t c=reins-cursor] |((~(has in live) k) (~(has in cleared) k))))
     %+  weld
-      (skim all |=([k=@t c=reins-cursor] (~(has in live) k)))
+      (skim all |=([k=@t c=reins-cursor] |((~(has in live) k) !cleared-seen.c)))
     %+  scag  300
     %+  sort
       (skim all |=([k=@t c=reins-cursor] &(!(~(has in live) k) cleared-seen.c)))
@@ -16486,8 +16486,9 @@
   $(t t.t, cur ~, out ['\0a' (weld (flop (tick (flop cur))) out)])
 ::  +clean-inline: sanitize model or metadata text for single-line brief
 ::  rendering: collapse newlines/tabs/whitespace runs to one space, trim,
-::  and replace '['/']' with '('/')' so untrusted text can never break
-::  "## Active Work" sections or forge [T<n>]/[S-xxxx] tags.
+::  strip leading '#' markers, and replace '['/']' with '('/')' so
+::  untrusted text can never break "## Active Work" sections or forge
+::  [T<n>]/[S-xxxx] tags.
 ::
 ++  clean-inline
   |=  t=@t
@@ -16500,7 +16501,12 @@
     =/  trimmed=tape
       ?:  &(?=(^ out) =(' ' i.out))  t.out
       out
-    (crip (flop trimmed))
+    =/  fwd=tape  (flop trimmed)
+    ::  strip leading '#' heading markers and following spaces
+    |-
+    ?~  fwd  ''
+    ?:  |(=('#' i.fwd) =(' ' i.fwd))  $(fwd t.fwd)
+    (crip fwd)
   =/  c=@tD  i.s
   ?:  |(=(32 c) =(10 c) =(13 c) =(9 c))
     ?:  sp  $(s t.s)
@@ -16780,6 +16786,51 @@
       (winner-text w 'branch')  (winner-text w 'session-state')
       rsid  &
   ==
+::  +reins-abort-status: model error statuses that reflect an outage or
+::  broken credentials (401/402/403) rather than a bad session; abort the
+::  pass and leave session cursors untouched so nothing is dropped.
+::
+++  reins-abort-status
+  |=  s=@ud
+  ^-  ?
+  |((transient-status s) =(401 s) =(402 s) =(403 s))
+::  +reins-fail-cursor: cursor update on a failed model call. Outages
+::  and auth/billing errors abort without burning a strike; per-session
+::  errors take 3 strikes before advancing the cursor.
+::
+++  reins-fail-cursor
+  |=  [cur=reins-cursor s=reins-sess status=@ud]
+  ^-  [abort=? next=reins-cursor dropped=?]
+  ?:  (reins-abort-status status)
+    [& cur |]
+  =/  nf=@ud  +(fails.cur)
+  ?:  (gte nf 3)
+    [| [(max events.s last-seq.cur) ?=(^ cleared.s) 0] &]
+  [| [last-seq.cur cleared-seen.cur nf] |]
+::  +reins-sid-closed-match: whether a closed/cancelled sphere/coding
+::  situation with this reins-sid already matches dname or base-slug,
+::  preventing recreation of closed work while allowing a new distinct
+::  workstream in the same session
+::
+++  reins-sid-closed-match
+  |=  [all=(list loaded) multi=(set @t) sid=@t dname=@t base-slug=@t now=@da]
+  ^-  ?
+  ?:  =('' sid)  |
+  =/  ln=@t  (lower (trim-cord dname))
+  =/  cand=@t  (cat 3 'situation/' base-slug)
+  =/  pref=@t  (cat 3 cand '-')
+  %+  lien  all
+  |=  l=loaded
+  ?.  =(%situation kind.body.l)  |
+  =/  w=(map @t (list row))  (fold rows.l multi now)
+  ?.  (in-sphere w 'sphere/coding')  |
+  =/  st=@t  (lower (winner-text w 'status'))
+  ?.  |(=('closed' st) =('cancelled' st))  |
+  ?.  =(sid (winner-text w 'reins-sid'))  |
+  ?|  =(ln (lower (trim-cord name.body.l)))
+      =(cand id.l)
+      =(pref (end [3 (met 3 pref)] id.l))
+  ==
 ::  +reins-sid-closed: whether any closed/cancelled sphere/coding
 ::  situation already carries this reins-sid
 ::
@@ -16892,7 +16943,6 @@
   =/  sstate=@t  ?~(cleared.s 'active' 'cleared')
   =/  src=source  ['reins' sid.s]
   =/  have=(set @t)  (sy (turn all |=(l=loaded id.l)))
-  =/  sid-closed=?  (reins-sid-closed all multi sid.s now)
   =/  is-open-coding
     |=  id=@t
     ^-  (unit [l=loaded w=(map @t (list row))])
@@ -16984,16 +17034,16 @@
     $(acts t.acts, bodies.out (weld (flop bs) bodies.out), rows.out (weld (flop rs) rows.out), updated.out +(updated.out))
   ?.  =('create' kind)
     $(acts t.acts, notes.out [(cat 3 'unknown reins action: ' kind) notes.out])
-  ?:  sid-closed
-    $(acts t.acts, notes.out [(cat 3 'create skipped, session already has a closed situation: ' sid.s) notes.out])
   ?:  =('' title)
     $(acts t.acts, notes.out ['create skipped: empty title' notes.out])
   =/  dname=@t  (coding-title proj title)
   =/  base-slug=@t  (slug (rap 3 'coding-' ?:(=('' proj) '' (cat 3 proj '-')) title ~))
+  ?:  (reins-sid-closed-match all multi sid.s dname base-slug now)
+    $(acts t.acts, notes.out [(cat 3 'create skipped, matching situation already closed: ' dname) notes.out])
   =/  cand=@t  (cat 3 'situation/' base-slug)
   =/  final-id=@t
     ?.  (~(has in used) cand)  cand
-    =/  hx=@t  (crip ((x-co:co 4) (end [3 2] (sham [sid.s now title]))))
+    =/  hx=@t  (crip ((x-co:co 4) (end [3 2] (sham [sid.s now title (lent bodies.out)]))))
     (rap 3 'situation/' (end [3 (sub max-slug 5)] base-slug) '-' hx ~)
   =/  b=json  (pairs:enjs:format ~[['id' s+final-id] ['name' s+dname]])
   =/  rs=(list json)

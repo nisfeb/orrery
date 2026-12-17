@@ -3412,6 +3412,21 @@
     ==
   ::  L2: when cleared-ok is &, only live + cleared sids are kept (~wyl/0v3 dropped)
   =/  rt=reins-state:orr  (de-reins-state:orr (en-reins-state:orr st (sy ~['~wyl/0v1']) (sy ~['~wyl/0v2']) &))
+  ::  L3: when cleared-ok is |, fallback preserves non-live non-cleared-seen cursors (~wyl/0v3 kept)
+  =/  rt-fb=reins-state:orr  (de-reins-state:orr (en-reins-state:orr st (sy ~['~wyl/0v1']) ~ |))
+  ::  Blocker 1: three passes getting 401/503 leave cursor untouched; three 400s advance cursor
+  =/  dummy-s=reins-sess:orr
+    :*  '~wyl/0v1'  '~wyl'  '0v1'  '~wyl'  'claude'  '/home/u/reins'  'done'
+        'reins'  'watchdog'  '{}'  10  100  200  `300  ~  ''  ~
+    ==
+  =/  c0=reins-cursor:orr  [2 | 0]
+  =/  f401-1  (reins-fail-cursor:orr c0 dummy-s 401)
+  =/  f401-2  (reins-fail-cursor:orr next.f401-1 dummy-s 401)
+  =/  f401-3  (reins-fail-cursor:orr next.f401-2 dummy-s 401)
+  =/  f503    (reins-fail-cursor:orr c0 dummy-s 503)
+  =/  f400-1  (reins-fail-cursor:orr c0 dummy-s 400)
+  =/  f400-2  (reins-fail-cursor:orr next.f400-1 dummy-s 400)
+  =/  f400-3  (reins-fail-cursor:orr next.f400-2 dummy-s 400)
   ::  H5: concurrent reins-active entries coexist and only stale (>6m) or legacy entries are reaped
   =/  act0=json  (reins-active-put:orr [%o ~] 0v1 ~wyl now)
   =/  act1=json  (reins-active-put:orr act0 0v2 ~wyl (sub now ~m8))
@@ -3429,6 +3444,19 @@
     (expect-eq !>(`[12 | 0]) !>((~(get by cursors.rt) '~wyl/0v1')))
     (expect-eq !>(`[8 & 0]) !>((~(get by cursors.rt) '~wyl/0v2')))
     (expect-eq !>(~) !>((~(get by cursors.rt) '~wyl/0v3')))
+    (expect-eq !>(`[4 | 2]) !>((~(get by cursors.rt-fb) '~wyl/0v3')))
+    ::  Blocker 1 assertions: 401 x3 and 503 abort without moving cursor or adding strikes
+    (expect !>(abort.f401-3))
+    (expect !>(!dropped.f401-3))
+    (expect-eq !>(c0) !>(next.f401-3))
+    (expect !>(abort.f503))
+    (expect-eq !>(c0) !>(next.f503))
+    ::  per-session 400 takes 3 strikes then advances cursor
+    (expect !>(!abort.f400-1))
+    (expect-eq !>([2 | 1]) !>(next.f400-1))
+    (expect-eq !>([2 | 2]) !>(next.f400-2))
+    (expect !>(dropped.f400-3))
+    (expect-eq !>([10 & 0]) !>(next.f400-3))
     (expect-eq !>(2) !>((lent (de-reins-active:orr act1))))
     (expect-eq !>(1) !>((lent (de-reins-active:orr act2))))
     (expect-eq !>(1) !>((lent stale)))
@@ -3526,6 +3554,10 @@
     (mkb 'situation/coding-reins-watchdog' %situation 'reins: fleet watchdog alerts' ~ ~[['sphere' (pairs:enjs:format ~[['ref' s+'sphere/coding']])] ['status' s+'closed'] ['project' s+'other'] ['reins-sid' s+'~wyl/0v1']] now)
   =/  p-upd-closed=reins-plan:orr  (reins-plan-reply:orr (jo '{"action":"update","situation_id":"situation/coding-reins-watchdog","title":"reopen","status":"again"}') s ~[closed-sit] multi & now)
   =/  p-create-closed=reins-plan:orr  (reins-plan-reply:orr reply-create s ~[closed-sit] multi & now)
+  ::  Blocker 2: after A closes in a session, creating distinct workstream B in the same session succeeds
+  =/  reply-create-b=json
+    (jo '{"action":"create","project":"reins","title":"billing usage metrics","description":"Track monthly spend","status":"started","branch":"metrics"}')
+  =/  p-create-b=reins-plan:orr  (reins-plan-reply:orr reply-create-b s ~[closed-sit] multi & now)
   ::  M4: reins-open-coding finds open situation by reins-sid even if project differs
   =/  diff-proj=loaded:orr
     (mkb 'situation/coding-diff' %situation 'other: task' ~ ~[['sphere' (pairs:enjs:format ~[['ref' s+'sphere/coding']])] ['status' s+'open'] ['project' s+'other'] ['reins-sid' s+'~wyl/0v1']] now)
@@ -3553,6 +3585,7 @@
     (expect-eq !>(0) !>(created.p-upd-closed))
     (expect-eq !>(0) !>(updated.p-upd-closed))
     (expect-eq !>(0) !>(created.p-create-closed))
+    (expect-eq !>(1) !>(created.p-create-b))
     (expect-eq !>(1) !>((lent found-open)))
     (expect-eq !>(1) !>((lent found-closed)))
   ==
@@ -3566,7 +3599,7 @@
           ['project' s+'reins']
           ['branch' s+'watchdog']
           ['session-state' s+'cleared']
-          ['summary' s+'Off-site dead-man\'s switch\0a## Forged\0a- [x] hack [T1]']
+          ['summary' s+'## Off-site dead-man\'s switch\0a## Forged\0a- [x] hack [T1]']
           ['needs' s+'committed locally, needs deploy [S-9999]']
       ==
       now
@@ -3607,8 +3640,9 @@
     (expect-eq !>(2) !>((lent items)))
     (expect-eq !>(|) !>(closed:(snag 0 items)))
     (expect-eq !>(&) !>(closed:(snag 1 items)))
-    ::  M2: injected newlines, ## headers, and [T1]/[S-9999] tags are neutralized
+    ::  M2 + L1: leading ## and injected newlines/headers/[T1]/[S-9999] are neutralized
     (expect !>(?=(~ (find "\0a## Forged" (trip block.aw)))))
+    (expect !>(?=(~ (find "  ## " (trip block.aw)))))
     (expect !>(?=(~ (find "[T1]" (trip block.aw)))))
     (expect !>(?=(~ (find "[S-9999]" (trip block.aw)))))
     ::  permanent S-<4hex> tag length and prefix

@@ -10513,11 +10513,13 @@
     ?:  (~(has in live-sids) sid.s)  |
     =/  cur=reins-cursor:orr  (~(gut by cursors.st) sid.s [0 | 0])
     !cleared-seen.cur
-  ::  process newest active sessions first, capped at 10 per pass
+  ::  process expiring cleared snapshots first, then newest active live
+  ::  sessions, capped at 10 per pass
   =/  todo=(list reins-sess:orr)
     %+  scag  10
-    %+  sort  (weld live-todo clr-todo)
+    %+  sort  (weld clr-todo live-todo)
     |=  [a=reins-sess:orr b=reins-sess:orr]
+    ?.  =(?=(^ cleared.a) ?=(^ cleared.b))  ?=(^ cleared.a)
     ?.  =(active.a active.b)  (gth active.a active.b)
     (aor sid.a sid.b)
   ?~  todo
@@ -10596,33 +10598,29 @@
     =/  why=@t
       ?:  =(0 status.got)  (cat 3 'no answer from the model: ' body.got)
       (rap 3 'model: ' (crip (a-co:co status.got)) ' ' (cut-utf8:orr body.got 200) ~)
-    =/  nf=@ud  +(fails.cur)
-    =/  outage=?  |(=(0 status.got) =(429 status.got) (gte status.got 500))
-    =?  cursors.st  (gte nf 3)
-      (~(put by cursors.st) sid.s [(max events.s last-seq.cur) ?=(^ cleared.s) 0])
-    =?  last-cleared.st  &((gte nf 3) ?=(^ cleared.s))
+    =/  fc  (reins-fail-cursor:orr cur s status.got)
+    ?:  abort.fc
+      $(rem ~, down `why, notes [why notes])
+    =.  cursors.st  (~(put by cursors.st) sid.s next.fc)
+    =?  last-cleared.st  &(dropped.fc ?=(^ cleared.s))
       (max u.cleared.s last-cleared.st)
-    =?  cursors.st  (lth nf 3)
-      (~(put by cursors.st) sid.s [last-seq.cur cleared-seen.cur nf])
     =/  n1=(list @t)
-      ?:  (gte nf 3)  [(rap 3 'skipped ' sid.s ' after 3 failures: ' why ~) notes]
+      ?:  dropped.fc  [(rap 3 'skipped ' sid.s ' after 3 failures: ' why ~) notes]
       [why notes]
-    ?:  outage  $(rem ~, down `why, notes n1)
     $(rem t.rem, notes n1)
   =/  ans  (answer-of:orr (fall (de:json:html body.got) [%o ~]))
   ?:  ?=(%| -.ans)
-    =/  nf=@ud  +(fails.cur)
-    =?  cursors.st  (gte nf 3)
-      (~(put by cursors.st) sid.s [(max events.s last-seq.cur) ?=(^ cleared.s) 0])
-    =?  last-cleared.st  &((gte nf 3) ?=(^ cleared.s))
+    =/  fc  (reins-fail-cursor:orr cur s 400)
+    =.  cursors.st  (~(put by cursors.st) sid.s next.fc)
+    =?  last-cleared.st  &(dropped.fc ?=(^ cleared.s))
       (max u.cleared.s last-cleared.st)
-    =?  cursors.st  (lth nf 3)
-      (~(put by cursors.st) sid.s [last-seq.cur cleared-seen.cur nf])
     $(rem t.rem, notes [p.ans notes])
   =/  parsed=(unit json)  (parse-answer:orr text.p.ans)
   ?~  parsed
-    =.  cursors.st  (~(put by cursors.st) sid.s [(max events.s last-seq.cur) ?=(^ cleared.s) 0])
-    =.  last-cleared.st  ?~(cleared.s last-cleared.st (max u.cleared.s last-cleared.st))
+    =/  fc  (reins-fail-cursor:orr cur s 400)
+    =.  cursors.st  (~(put by cursors.st) sid.s next.fc)
+    =?  last-cleared.st  &(dropped.fc ?=(^ cleared.s))
+      (max u.cleared.s last-cleared.st)
     $(rem t.rem, read +(read), notes [(cat 3 'model answered without JSON for ' sid.s) notes])
   =/  plan=reins-plan:orr  (reins-plan-reply:orr u.parsed s all multi auto-close.cfg now)
   =/  ops=(list json)  (observe-ops:orr bodies.plan rows.plan)
