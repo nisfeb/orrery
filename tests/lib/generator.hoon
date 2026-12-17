@@ -3469,6 +3469,11 @@
     (expect-eq !>([10 & 0]) !>(next.f422-3))
     (expect !>(!abort.f403-1))
     (expect-eq !>([2 | 1]) !>(next.f403-1))
+    ::  Pass 4: reins-err-status maps only 'turn failed:' to 422; outages/auth/disconnects stay 0
+    (expect-eq !>(422) !>((reins-err-status:orr 'turn failed: error_max_turns')))
+    (expect-eq !>(0) !>((reins-err-status:orr 'logged-out: Not logged in')))
+    (expect-eq !>(0) !>((reins-err-status:orr 'harness disconnected')))
+    (expect-eq !>(0) !>((reins-err-status:orr 'reins turn timed out')))
     (expect-eq !>(2) !>((lent (de-reins-active:orr act1))))
     (expect-eq !>(1) !>((lent (de-reins-active:orr act2))))
     (expect-eq !>(1) !>((lent stale)))

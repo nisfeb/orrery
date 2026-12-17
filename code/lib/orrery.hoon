@@ -16786,6 +16786,14 @@
       (winner-text w 'branch')  (winner-text w 'session-state')
       rsid  &
   ==
+::  +reins-err-status: map an error string from reins-complete to 422
+::  for prompt-specific turn failures and 0 for outages, disconnects,
+::  logged-out accounts, cost caps, and timeouts.
+::
+++  reins-err-status
+  |=  err=@t
+  ^-  @ud
+  ?:(=('turn failed:' (end [3 12] err)) 422 0)
 ::  +reins-abort-status: model error statuses that reflect an outage or
 ::  broken credentials (401/402) rather than a per-session failure; abort
 ::  the pass and leave session cursors untouched so nothing is dropped.

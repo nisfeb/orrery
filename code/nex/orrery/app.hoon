@@ -10608,13 +10608,19 @@
       ?:  dropped.fc  [(rap 3 'skipped ' sid.s ' after 3 failures: ' why ~) notes]
       [why notes]
     $(rem t.rem, notes n1)
-  =/  ans  (answer-of:orr (fall (de:json:html body.got) [%o ~]))
+  =/  resp=json  (fall (de:json:html body.got) [%o ~])
+  =/  ans  (answer-of:orr resp)
   ?:  ?=(%| -.ans)
-    =/  fc  (reins-fail-cursor:orr cur s 400)
+    ?:  ?=(^ (gj:orr resp 'error'))
+      $(rem ~, down `p.ans, notes [p.ans notes])
+    =/  fc  (reins-fail-cursor:orr cur s 422)
     =.  cursors.st  (~(put by cursors.st) sid.s next.fc)
     =?  last-cleared.st  &(dropped.fc ?=(^ cleared.s))
       (max u.cleared.s last-cleared.st)
-    $(rem t.rem, notes [p.ans notes])
+    =/  n1=(list @t)
+      ?:  dropped.fc  [(rap 3 'skipped ' sid.s ' after 3 failures: ' p.ans ~) notes]
+      [p.ans notes]
+    $(rem t.rem, notes n1)
   =/  parsed=(unit json)  (parse-answer:orr text.p.ans)
   ?~  parsed
     =/  fc  (reins-fail-cursor:orr cur s 422)
@@ -13502,12 +13508,12 @@
   =/  txt=@t  ''
   =/  work=?  |
   =/  usg=(unit json)  ~
-  ;<  res=[txt=@t usg=(unit json) err=(unit @t) timed-out=?]  bind:m
-    =/  n  (fiber:fiber:nexus ,[txt=@t usg=(unit json) err=(unit @t) timed-out=?])
+  ;<  res=[txt=@t usg=(unit json) err=(unit @t)]  bind:m
+    =/  n  (fiber:fiber:nexus ,[txt=@t usg=(unit json) err=(unit @t)])
     |-  ^-  form:n
     ;<  now=@da  bind:n  get-time:io
     ?:  (gte now deadline)
-      (pure:n [txt usg `'reins turn timed out' &])
+      (pure:n [txt usg `'reins turn timed out'])
     ;<  ~  bind:n  (wait:io (add now ~s2))
     ;<  lg=(each json @t)  bind:n
       (scry-json /gx/reins/session/(scot %p our)/(scot %uv key)/log/(scot %ud seq)/json)
@@ -13527,17 +13533,16 @@
         ==
       ;<  *  bind:p  (reins-poke our host deny-cmd)
       $(ps t.ps)
-    ?^  failed.f  (pure:n [text.f usage.f failed.f |])
-    ?:  done.f    (pure:n [text.f usage.f ~ |])
+    ?^  failed.f  (pure:n [text.f usage.f failed.f])
+    ?:  done.f    (pure:n [text.f usage.f ~])
     $(seq next-seq.f, txt text.f, work saw-work.f, usg usage.f)
   ::  always tear down the ephemeral session cleanly so Reins stays tidy
   ;<  ~  bind:m  (reins-teardown up our host key)
   ;<  t1=@da  bind:m  get-time:io
   =/  secs=@ud  (div (sub t1 t0) ~s1)
-  ::  keep status 0 for timeouts/transport outages; return 422 for
-  ::  prompt-specific failed turns or empty answers so callers do not
-  ::  treat them as global outages
-  ?^  err.res  (pure:m [?:(timed-out.res 0 422) (cat 3 'reins: ' u.err.res) secs])
+  ::  map only 'turn failed:' to 422; keep status 0 for outages,
+  ::  logged-out accounts, disconnects, cost caps, and timeouts
+  ?^  err.res  (pure:m [(reins-err-status:orr u.err.res) (cat 3 'reins: ' u.err.res) secs])
   ?:  =('' (trim-cord:orr txt.res))  (pure:m [422 'reins returned an empty answer' secs])
   (pure:m [200 (reins-wrap-chat-resp:orr txt.res usg.res) secs])
 ++  do-set-reins
