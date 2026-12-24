@@ -448,14 +448,14 @@ const libVersion = parseInt((require('fs').readFileSync(require('path').join(__d
 const jsonVersion = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'code', 'version.json'), 'utf8')).version;
 ok('the lib\'s version is the desk\'s', libVersion === jsonVersion, [libVersion, jsonVersion]);
 ok('each view is one request: the settings page reads /settings, the chat lists in it; the inbox reads the state',
-  src.includes("if (v.name === 'settings') return api('/settings');") && src.includes("var l = d.chat_lists || {};")
-  && src.includes("if (v.name === 'inbox') return show(inbox(openActions(d), d));") && !src.includes("api('/actions?status=open')")
+  render.needs('settings', 'assistant').join() === '/settings' && src.includes("var l = d.chat_lists || {};")
+  && render.needs('inbox', '').join() === '/state' && src.includes("DRAW.inbox = function (v, d, show) { return show(inbox(openActions(d), d)); };") && !src.includes("api('/actions?status=open')")
   && !src.includes("api('/chat/lists')"));
 ok('a view seen before draws at once, even while another answer is out, except the two whose forms save whole documents',
   src.includes("cached: name !== 'settings' && name !== 'keys'") && src.includes("if (v.here === drawn || !v.cached || !seen[v.here]) return;")
   && src.includes("if (refreshing) { again = true; drawSeen(v); return; }"));
 ok('an answer that lands after the owner moved to another view is kept, not drawn over it',
-  src.includes("seen[v.here] = d;") && src.indexOf("if (viewNow().here !== v.here || again) { if (!held) { say(pending); pending = ''; } return; }") > src.indexOf("seen[v.here] = d;"));
+  src.includes("seen[v.here] = d;") && src.indexOf("if (!isCurrent(v.token, viewNow().token) || again) { if (!held) { say(pending); pending = ''; } return; }") > src.indexOf("seen[v.here] = d;"));
 ok('the state is asked for only if it moved: the page names its rev, and "same" keeps what it holds, drawn once',
   src.includes("var rev = had && typeof had.rev === 'number' ? '?rev=' + had.rev : '';") && src.includes("return api('/state' + rev).then(function (s) { return s && s.same ? had : s; });")
   && src.includes('var again = seen[v.here] === d && drawn === v.here;')
@@ -544,7 +544,7 @@ ok('the diagram is flat and centred on a body: no turning, no spin, a tap centre
   && src.includes('if (fp) { fp.x *= 0.7; fp.y *= 0.7; fp.vx = 0; fp.vy = 0; }'));
 const css = require('fs').readFileSync(require('path').join(__dirname, '..', 'code', 'nex', 'orrery', 'orrery.css'), 'utf8');
 ok('the page has its own dark palette, and the diagram draws in the page\'s colours, labels haloed',
-  css.includes('@media (prefers-color-scheme: dark)') && css.includes(':root { color-scheme: light dark; }')
+  css.includes('@media (prefers-color-scheme: dark)') && css.includes('color-scheme: dark;') && css.includes('[data-theme=dark]')
   && src.includes("return { ink: v('--ink', '#101541'), muted: v('--muted', '#6b6f80'), card: v('--card', '#ffffff') };")
   && !src.includes("ctx.fillStyle = '#101541'") && !src.includes("ctx.strokeStyle = '#101541'") && src.includes('ctx.strokeText(text, at[0], at[1]);'));
 ok('a label goes where no label before it lies and inside the canvas, or is left out unless it must be drawn',
@@ -584,8 +584,8 @@ ok('hidden situations fold into a count on the line between those they shared', 
   && foldSits.edges.length === 1 && foldSits.edges[0].attr === '1 event');
 ok('nothing hidden shows every kind as a node', render.graphOf({ bodies: [{ id: 'activity/a', kind: 'activity', name: 'a', attrs: { participants: [{ value: { ref: 'person/me' } }] }, involved: [] }, { id: 'person/me', kind: 'person', name: 'me', attrs: {}, involved: [] }] }, false, {}).nodes.length === 2);
 ok('a refresh holds while a form is dirty or focused, and only the owner\'s own moves force one',
-  src.includes("if (editing() && !force) { say('not refreshed: a form holds unsaved changes'); return; }")
-  && src.includes('if (dirty || graphView.touching) return true;')
+  src.includes("if (keepForm(dirty, fieldFocused(), v.here === drawn) && !force) { say('not refreshed: a form holds unsaved changes'); return; }")
+  && src.includes('if (graphView.touching) return true;')
   && src.includes('function later(gone) { dirty = typedNote(); awaitGone = Array.isArray(gone) ? gone : null; awaitMove = awaitGone ? 20 : 10; setTimeout(function () { refresh(!dirty); }, 300); }')
   && src.includes("window.addEventListener('hashchange', function () { dirty = false; refresh(true); });"));
 ok('a refine holds the row\'s move buttons while it runs and frees them on a refusal or an error',
@@ -799,4 +799,62 @@ ok('delegate mode disables key mint/revoke and backup export/import in UI',
   && !render.transferCard(coDelegate).includes('data-export="1"') && render.transferCard(coDelegate).includes('~zod'));
 ok('calendar picker uses proxied /calendar/calendars route instead of local calendar desk',
   src.includes("fetch(API + '/calendar/calendars'"));
+
+// ======================================================================
+// The new page frame (lane A). Shared checks first, then one block per
+// area, so the lanes that fill an area add to their own block only.
+// ======================================================================
+const fs = require('fs');
+const html = fs.readFileSync(path.join(__dirname, '..', 'code', 'nex', 'orrery', 'orrery.html'), 'utf8');
+const lib = fs.readFileSync(path.join(__dirname, '..', 'code', 'lib', 'orrery.hoon'), 'utf8');
+const appHoon = fs.readFileSync(path.join(__dirname, '..', 'code', 'nex', 'orrery', 'app.hoon'), 'utf8');
+// the sorted --name list of the first css block whose selector ends in sel
+const tokens = (sel) => {
+  for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (m[1].trim().endsWith(sel)) return [...m[2].matchAll(/(--[\w-]+)\s*:/g)].map((t) => t[1]).sort();
+  }
+  return [];
+};
+
+// ---- frame: addresses, areas, shared pieces ----
+const at = (h) => { const r = render.route(h); return [r.area, r.tab, r.id].join('|'); };
+ok('new addresses', at('') === 'today||' && at('#today') === 'today||' && at('#world/graph') === 'world|graph|'
+  && at('#settings/rules') === 'settings|rules|' && at('#sharing/sphere/sphere/home/people') === 'sharing|people|sphere/home');
+ok('every old address opens its new screen', at('#explore') === 'world|everything|' && at('#bodies') === 'world|everything|'
+  && at('#body/thing/subaru') === 'world|thing|thing/subaru' && at('#inbox') === 'inbox||' && at('#dump') === 'capture|dump|'
+  && at('#spheres') === 'sharing|spheres|' && at('#sharing') === 'sharing|spheres|' && at('#keys') === 'sharing|keys|'
+  && at('#settings') === 'settings|assistant|');
+ok('an unknown address opens Today', at('#nonsense/x') === 'today||');
+ok('an old address keeps the old screen name', render.route('#bodies').name === 'bodies' && render.route('#explore').name === 'explore'
+  && render.route('#spheres').name === 'spheres' && render.route('#sharing').name === 'sharing' && render.route('#keys').name === 'keys'
+  && render.route('#body/thing/subaru').name === 'body' && render.route('#dump').name === 'dump' && render.route('#today').name === 'explore');
+ok('a tab can be asked for by address', at('#inbox/late') === 'inbox|late|' && at('#capture/pages') === 'capture|pages|' && at('#journal') === 'journal|day|');
+ok('seven areas in order', render.AREAS.map((a) => a.id).join() === 'today,inbox,world,capture,journal,sharing,settings');
+ok('every area has a label and an icon', render.AREAS.every((a) => a.label && render.icon(a.icon).includes('<svg')));
+ok('typed text survives a refresh', render.keepForm(true, false, true) && render.keepForm(false, true, true) && !render.keepForm(true, true, false));
+ok('a wait shows stage and seconds', render.waitLine('Reading', 12).includes('Reading') && render.waitLine('Reading', 12).includes('12 s'));
+ok('a wait with no stage still shows the seconds', render.waitLine('', 3).includes('3 s'));
+ok('icons take the text colour and are hidden from readers', /aria-hidden="true"/.test(render.icon('inbox')) && render.icon('inbox').includes('currentColor'));
+ok('no inline handlers', !/\son(click|input|change|submit)=/.test(src) && !/\son\w+=/.test(html));
+ok('both themes have the same tokens', tokens(':root').length > 0 && tokens(':root').join() === tokens('[data-theme=dark]').join());
+ok('the page keeps the strings the ship swaps in', html.includes('<link rel="stylesheet" href="/apps/orrery/orrery.css">') && html.includes('<script src="/apps/orrery/orrery.js"></script>'));
+ok('the frame keeps its ids', ['status', 'owner-banner', 'inbox-count', 'dump-count', 'view'].every((i) => html.includes('id="' + i + '"')) && html.includes('<dialog'));
+ok('one dialog element, no second script', (html.match(/<dialog/g) || []).length === 1 && (html.match(/<script/g) || []).length === 1);
+ok('the bottom bar has Today, Inbox, World, Sharing and More', ['today', 'inbox', 'world', 'sharing'].every((a) => html.includes('data-bar="' + a + '"')) && html.includes('data-more'));
+ok('links the ship writes need no address', !/\/apps\/orrery[^'"\s]*#/.test(appHoon + lib) && at('') === 'today||');
+const tabsHtml = render.tabs('sharing', [['spheres', 'Spheres', 2], ['keys', 'Keys', 0]], 'keys');
+ok('tabs mark the current one and link by address', tabsHtml.includes('href="#sharing/spheres"') && /href="#sharing\/keys"[^>]*aria-current="page"/.test(tabsHtml) && !/href="#sharing\/spheres"[^>]*aria-current/.test(tabsHtml));
+ok('tabs show a count only when there is one', tabsHtml.includes('>2<') && !tabsHtml.includes('>0<'));
+ok('tabs escape their labels', !render.tabs('x', [['a', '<i>', 0]], 'a').includes('<i>'));
+const cardHtml = render.card('Late <b>', '<p>x</p>', { icon: 'inbox', right: '<button>go</button>', cls: 'late' });
+ok('a card has a heading, a body and the extras', cardHtml.includes('<h2>') && cardHtml.includes('<p>x</p>') && cardHtml.includes('<button>go</button>') && cardHtml.includes('late') && cardHtml.includes('<svg') && !cardHtml.includes('Late <b>'));
+const dlgHtml = render.dialog('Stop sharing', '<p>They keep what they have.</p>', [{ label: 'Stop', attr: 'data-confirm', danger: true }, { label: 'Cancel', attr: 'data-close' }]);
+ok('a dialog has a title, a body and buttons that carry data attributes', dlgHtml.includes('Stop sharing') && dlgHtml.includes('They keep what they have.') && dlgHtml.includes('data-confirm') && dlgHtml.includes('data-close') && !/\son\w+=/.test(dlgHtml));
+
+// ---- checks: today and inbox ----
+// ---- checks: sharing ----
+// ---- checks: world ----
+// ---- checks: capture and journal ----
+// ---- checks: settings ----
+
 console.log('ALL OK (' + n + ' checks)');
