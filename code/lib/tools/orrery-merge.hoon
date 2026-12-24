@@ -20,6 +20,8 @@
   =/  m  (fiber:fiber:nexus ,tool-result:tools)
   ^-  form:m
   ;<  st=tool-state:tools  bind:m  (get-state-as:io ,tool-state:tools)
+  ;<  rem=(unit tool-result:tools)  bind:m  (maybe-remote:om %orrery-merge args.st)
+  ?^  rem  (pure:m u.rem)
   =/  from=(unit @t)  (arg-nonempty:om args.st 'from')
   =/  into=(unit @t)  (arg-nonempty:om args.st 'into')
   ?~  from  (pure:m (fail:om 'from: required'))

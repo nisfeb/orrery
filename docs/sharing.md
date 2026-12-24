@@ -84,3 +84,13 @@ A position is not a body, so it travels apart from body shares. `POST /api/locat
 - A share carries the body whole: every attribute on it, the sensitive ones included, with its notes, its actors and its source pointers. The read grant is a grant on a directory and cannot filter by attribute, so a body holding facts you would not share is not a body to share.
 - The push is the one direction that can be filtered, and it is: in edit mode an attribute named in `policy.sensitive` is never sent to the host, live or retracted.
 - Deleting a shared body drops its share record and empties its group, so the ships it was shared with lose the peek with the body.
+
+## Trusted co-owner ships (primary + delegates)
+
+To share full owner access across multiple ships you control (for example, personal, work, and social ships), designate one ship as the **primary** and pair your other ships as **co-owner delegates** (`docs/superpowers/specs/2026-12-15-co-owner-ships-design.md`):
+
+- **Pairing:** On the primary, `POST /apps/orrery/api/owners {"ship": "~work-ship", "label": "work"}` records the ship in `owners.json` (with a unique `pair_id`), adds it to `/orrery/orrery-owners` (`poke: ["/rpc.sig"]`), and sends an `owner-offer` via `/outbox`. On the delegate, `POST /apps/orrery/api/owners/accept {"host": "~personal-ship"}` enters delegate mode, pauses its 21 local background fibers while preserving local data, and proxies API/UI/Talon/MCP requests over Ames through `/rpc.sig` on 3 hour-bucketed lanes (`fast`, `slow`, `beacon`).
+- **Trust boundaries:** Only the primary ship (with its local owner cookie) can add/revoke co-owners (`POST/DELETE /api/owners`), mint/revoke client keys (`POST/DELETE /api/clients`), or run full backups (`GET /api/export`, `POST /api/import`). Delegates forward `Authorization: Bearer` tokens to the primary's `+identify` so Talon and scoped clients work against any of your ships.
+- **Attribution & claims:** HTTP owner writes from a delegate are stamped `owner/~<ship>`, recognized by `+owner-by`, and share live action-claim ownership across your own ships (`move-refusal`). Delegated MCP writes keep `by: "mcp"` so standing approval rules continue matching identically.
+- **Live updates:** The primary's `/rpc.sig` watches `/beacon/rev` and fans out debounced wakes to paired delegates, updating their local `/beacon/rev` so the SSE stream in `orrery.js` refreshes automatically.
+- **Two-ship check:** `python3 scripts/co-owner-matrix.py $SHIP $JAR $SHIP2 $JAR2`.

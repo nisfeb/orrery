@@ -1614,8 +1614,8 @@
   ?.  |(=(%done want) =(%failed want))  ~
   ::  done or failed is the claimant's while the lease holds; once it is
   ::  out, a claim left unfinished (a reload mid-pass) is anyone's to
-  ::  close (version 86)
-  ?:(|(=(who hold) !live) ~ `no)
+  ::  close (version 86). Co-owner ships count as the same owner claimant.
+  ?:(|(=(who hold) &((owner-by who) (owner-by hold)) !live) ~ `no)
 ::  +stale-claim: a claim the ship took and never finished, its lease out:
 ::  the instance reloaded or crashed between the claim and the report
 ::  (version 86)
@@ -2882,16 +2882,21 @@
 ::  the owner for holds still. A file that is not an object starts over.
 ::
 ++  put-groups
-  |=  [cur=json shares=json sphere-shares=json]
+  |=  [cur=json shares=json sphere-shares=json owners=json]
   ^-  json
   =/  pub=json
     %-  pairs:enjs:format
     :~(['make' a+~] ['poke' a+~[s+'/shares.sig']] ['peek' a+~])
+  =/  sg=json  (share-groups shares sphere-shares)
+  =/  og=(unit [@t json])  (owner-group owners)
+  =/  orr-g=json
+    ?~  og  sg
+    (set-key sg -.u.og +.u.og)
   =/  obj=(map @t json)  ?.(?=([%o *] cur) ~ p.cur)
   :-  %o
   %-  ~(gas by obj)
   :~  ['/public' pub]
-      ['/orrery/' (share-groups shares sphere-shares)]
+      ['/orrery/' orr-g]
   ==
 ::  +carry-obs: an observation as one ship sends it to another: the
 ::  other side's body id as subject, the sender's grub name as oid, and
@@ -10741,7 +10746,15 @@
 ::  signs as owner; user (the writer's old default) and http (the
 ::  cookie's old signature) are the owner's in older rows
 ::
-++  owner-by  |=(by=@t |(=('owner' by) =('user' by) =('http' by)))
+++  owner-prefix  |=(a=@t ^-(? =('owner/' (end [3 6] (trim-cord a)))))
+++  owner-by
+  |=  by=@t
+  ^-  ?
+  ?|  =('owner' by)
+      =('user' by)
+      =('http' by)
+      &(=('owner/' (end [3 6] by)) ?=(^ (slaw %p (rsh [3 6] by))))
+  ==
 ::  +sphere-trusted: the owner confirms the first three a model files in
 ::  each sphere; after that a model's word stands (the owner's choice,
 ::  2026-10-07: wait for a few taps while we learn what works)
@@ -13959,6 +13972,16 @@
   ?:  &(=('POST' meth) ?=([%api %dumps @ %assign ~] suffix))    `[%post-dump-assign %own]
   ?:  &(=('POST' meth) ?=([%api %dumps @ %retry ~] suffix))     `[%post-dump-retry %own]
   ?:  &(=('DELETE' meth) ?=([%api %dumps @ ~] suffix))          `[%delete-dump %own]
+  ?:  &(=('GET' meth) ?=([%api %owners ~] suffix))              `[%get-owners %own]
+  ?:  &(=('POST' meth) ?=([%api %owners ~] suffix))             `[%post-owners %own]
+  ?:  &(=('DELETE' meth) ?=([%api %owners @ ~] suffix))         `[%delete-owners %own]
+  ?:  &(=('POST' meth) ?=([%api %owners %accept ~] suffix))     `[%post-owners-accept %own]
+  ?:  &(=('POST' meth) ?=([%api %owners %decline ~] suffix))    `[%post-owners-decline %own]
+  ?:  &(=('POST' meth) ?=([%api %owners %leave ~] suffix))      `[%post-owners-leave %own]
+  ?:  &(=('GET' meth) ?=([%api %calendar %calendars ~] suffix))  `[%get-calendar-calendars %own]
+  ?:  &(=('GET' meth) ?=([%api %brief ~] suffix))               `[%get-brief %any]
+  ?:  &(=('POST' meth) ?=([%api %watches ~] suffix))            `[%post-watches %own]
+  ?:  &(=('DELETE' meth) ?=([%api %watches @ ~] suffix))        `[%delete-watches %own]
   ~
 ::  +access-refusal: why this actor may not take a route of this access,
 ::  or ~
@@ -15220,7 +15243,7 @@
   =/  who=@t  (gs jon 'by')
   =?  who  =('' who)  name
   ?:  (gth (met 3 who) max-by)  [%| 'writes as (by): 64 bytes at most, and the name stands in when it is blank']
-  ?:  |((~(has in reserved-by) who) (ship-alias who))
+  ?:  |((~(has in reserved-by) who) (ship-alias who) (owner-prefix who))
     [%| 'writes as (by): that name is one the ship signs its own writes with']
   =/  sc  (de-scope (gj jon 'scope'))
   ?:  ?=(%| -.sc)  [%| p.sc]
@@ -16043,4 +16066,423 @@
   =/  txt=@t  (gs j 'text')
   =/  j1=json  (del-key (del-key (del-key j 'text') 'pending_obs') 'pending_acts')
   (set-key (set-key j1 'preview' s+(cut-utf8 txt 300)) 'text_len' (numb:enjs:format (met 3 txt)))
+::  ==  trusted co-owner ships (Phase 1: primary + delegates)
+::
+++  max-co-owners          16
+++  max-owner-offers       5
+++  max-rpc-seen           500
+++  max-rpc-jobs-per-ship  16
+++  rpc-skew-grace         ~s60
++$  co-owner-entry  [pair=@ta label=@t added=@t base=@t]
++$  rpc-req
+  $:  pair=@ta
+      id=@ta
+      caller=@tas
+      auth=@tas
+      token=@t
+      meth=@t
+      suffix=path
+      args=(list [@t @t])
+      body=@t
+      expires=(unit @da)
+  ==
++$  rpc-reply
+  $:  pair=@ta
+      id=@ta
+      caller=@tas
+      code=@ud
+      headers=(list [@t @t])
+      body=@t
+      encoding=@tas
+      rev=(unit @ud)
+      ver=(unit @ud)
+  ==
+::  +primary-of: the primary ship if this instance is a delegate, else ~
+::
+++  primary-of
+  |=  owners=json
+  ^-  (unit @p)
+  =/  s=@t  (trim-cord (gs owners 'primary'))
+  ?:  =('' s)  ~
+  (slaw %p s)
+++  is-delegate-doc  |=(owners=json ^-(? ?=(^ (primary-of owners))))
+++  pair-id-of-primary  |=(owners=json ^-(@t (trim-cord (gs owners 'pair_id'))))
+++  owner-base-of       |=(owners=json ^-(@t (trim-cord (gs owners 'base'))))
+::  +co-owner-ships: map of paired co-owner ships on a primary
+::
+++  co-owner-ships
+  |=  owners=json
+  ^-  (map @p co-owner-entry)
+  =/  sh=json  (gj owners 'ships')
+  ?.  ?=([%o *] sh)  ~
+  %-  ~(gas by *(map @p co-owner-entry))
+  %+  murn  ~(tap by p.sh)
+  |=  [k=@t v=json]
+  ^-  (unit [@p co-owner-entry])
+  =/  who=(unit @p)  (slaw %p k)
+  ?~  who  ~
+  ?.  ?=([%o *] v)  ~
+  =/  pid=@t  (trim-cord (gs v 'pair_id'))
+  ?:  |(=('' pid) !((sane %ta) pid))  ~
+  `[u.who `@ta`pid (gs v 'label') (gs v 'added') (gs v 'base')]
+++  co-owner-of
+  |=  [owners=json s=@p]
+  ^-  (unit co-owner-entry)
+  (~(get by (co-owner-ships owners)) s)
+++  has-co-owners  |=(owners=json ^-(? !=(~ (co-owner-ships owners))))
+::  +owner-group: the /orrery/orrery-owners usergroup granting /rpc.sig
+::  poke to paired co-owners (on primary) or to primary (on delegate)
+::
+++  owner-group
+  |=  owners=json
+  ^-  (unit [@t json])
+  =/  who=(list @t)
+    =/  pri=(unit @p)  (primary-of owners)
+    ?^  pri  ~[(scot %p u.pri)]
+    %+  sort
+      (turn ~(tap in ~(key by (co-owner-ships owners))) |=(p=@p (scot %p p)))
+    aor
+  ?~  who  ~
+  :+  ~  'orrery-owners'
+  %-  pairs:enjs:format
+  :~  ['members' a+(turn who |=(s=@t `json`s+s))]
+      ['make' a+~]
+      ['poke' a+~[s+'/rpc.sig']]
+      ['peek' a+~]
+  ==
+::  +add-co-owner: record a co-owner ship on a primary; refuses if
+::  delegate, self, bad label, or over cap
+::
+++  add-co-owner
+  |=  [owners=json our=@p ship=@p pair=@ta label=@t base=@t now=@da]
+  ^-  (each json @t)
+  ?:  (is-delegate-doc owners)
+    [%| 'co-owners can only be managed on the primary ship']
+  ?:  =(our ship)
+    [%| 'cannot add our own ship as a co-owner']
+  =/  lbl=@t  (trim-cord label)
+  ?:  (gth (met 3 lbl) 64)
+    [%| 'label: 64 bytes at most']
+  =/  cur=(map @p co-owner-entry)  (co-owner-ships owners)
+  ?:  &(!(~(has by cur) ship) (gte ~(wyt by cur) max-co-owners))
+    [%| 'co-owners: over 16']
+  =/  row=json
+    %-  pairs:enjs:format
+    :~  ['pair_id' s+pair]
+        ['label' s+lbl]
+        ['added' s+(en-iso now)]
+        ['base' s+base]
+    ==
+  =/  sh0=json  =/(x (gj owners 'ships') ?:(?=([%o *] x) x [%o ~]))
+  [%& (pairs:enjs:format ~[['ships' (set-key sh0 (scot %p ship) row)]])]
+::  +drop-co-owner: remove a co-owner ship (optionally requiring pair_id
+::  match for out-of-order leave safety)
+::
+++  drop-co-owner
+  |=  [owners=json ship=@p want-pair=(unit @ta)]
+  ^-  [changed=? next=json pair=@t]
+  =/  hit=(unit co-owner-entry)  (co-owner-of owners ship)
+  ?~  hit  [| owners '']
+  ?:  &(?=(^ want-pair) !=(u.want-pair pair.u.hit))  [| owners '']
+  =/  sh0=json  =/(x (gj owners 'ships') ?:(?=([%o *] x) x [%o ~]))
+  =/  sh1=json  (del-key sh0 (scot %p ship))
+  =/  next=json  ?:(?=([%o ~] sh1) [%o ~] (pairs:enjs:format ~[['ships' sh1]]))
+  [& next pair.u.hit]
+::  +update-co-owner-base: record the delegate's confirmed install path
+::
+++  update-co-owner-base
+  |=  [owners=json ship=@p pair=@ta base=@t]
+  ^-  [changed=? next=json]
+  =/  hit=(unit co-owner-entry)  (co-owner-of owners ship)
+  ?~  hit  [| owners]
+  ?.  =(pair pair.u.hit)  [| owners]
+  ?:  |(=('' base) =(base base.u.hit))  [| owners]
+  =/  sh0=json  =/(x (gj owners 'ships') ?:(?=([%o *] x) x [%o ~]))
+  =/  cur=json  (gj sh0 (scot %p ship))
+  =/  upd=json  (set-key ?:(?=([%o *] cur) cur [%o ~]) 'base' s+base)
+  [& (pairs:enjs:format ~[['ships' (set-key sh0 (scot %p ship) upd)]])]
+::  +put-owner-offer / +drop-owner-offer: manage pending co-owner offers
+::
+++  put-owner-offer
+  |=  [offers=json host=@p pair=@ta base=@t label=@t now=@da]
+  ^-  (each json @t)
+  =/  m=(map @t json)  ?:(?=([%o *] offers) p.offers ~)
+  =/  k=@t  (scot %p host)
+  ?:  &(!(~(has by m) k) (gte ~(wyt by m) max-owner-offers))
+    [%| 'too many co-owner offers waiting']
+  =/  row=json
+    %-  pairs:enjs:format
+    :~  ['host' s+k]
+        ['pair_id' s+pair]
+        ['base' s+base]
+        ['label' s+(cut-utf8 (trim-cord label) 64)]
+        ['at' s+(en-iso now)]
+    ==
+  [%& [%o (~(put by m) k row)]]
+++  drop-owner-offer
+  |=  [offers=json host=@p want-pair=(unit @ta)]
+  ^-  [dropped=? next=json]
+  =/  m=(map @t json)  ?:(?=([%o *] offers) p.offers ~)
+  =/  k=@t  (scot %p host)
+  =/  cur=(unit json)  (~(get by m) k)
+  ?~  cur  [| offers]
+  ?:  &(?=(^ want-pair) !=(`@t`u.want-pair (trim-cord (gs u.cur 'pair_id'))))
+    [| offers]
+  [& [%o (~(del by m) k)]]
+::  +set-primary / +clear-primary: delegate-side role transitions
+::
+++  set-primary
+  |=  [owners=json our=@p host=@p pair=@ta base=@t now=@da]
+  ^-  (each json @t)
+  ?:  =(our host)
+    [%| 'cannot connect to our own ship']
+  ?:  (has-co-owners owners)
+    [%| 'remove your co-owners before connecting to another primary']
+  :-  %&
+  %-  pairs:enjs:format
+  :~  ['primary' s+(scot %p host)]
+      ['pair_id' s+pair]
+      ['base' s+base]
+      ['connected' s+(en-iso now)]
+  ==
+++  clear-primary
+  |=  [owners=json expected=(unit [host=@p pair=@ta])]
+  ^-  [cleared=? next=json host=@t pair=@t]
+  =/  pri=(unit @p)  (primary-of owners)
+  ?~  pri  [| owners '' '']
+  =/  pid=@t  (pair-id-of-primary owners)
+  ?:  &(?=(^ expected) |(!=(host.u.expected u.pri) !=(`@t`pair.u.expected pid)))
+    [| owners '' '']
+  [& [%o ~] (scot %p u.pri) pid]
+::  +has-pair-shares: true if target ship appears in any active body or
+::  sphere share/remote/follow with this ship
+::
+++  has-pair-shares
+  |=  [target=@p shares=json remotes=json sp-shares=json sp-follows=json]
+  ^-  ?
+  =/  k=@t  (scot %p target)
+  =/  has-in-nested
+    |=  doc=json
+    ^-  ?
+    ?.  ?=([%o *] doc)  |
+    %+  lien  ~(val by p.doc)
+    |=(v=json &(?=([%o *] v) (~(has by p.v) k)))
+  =/  has-as-host
+    |=  doc=json
+    ^-  ?
+    ?.  ?=([%o *] doc)  |
+    %+  lien  ~(val by p.doc)
+    |=(v=json =(k (trim-cord (gs v 'host'))))
+  ?|  (has-in-nested shares)
+      (has-in-nested sp-shares)
+      (has-as-host remotes)
+      (has-as-host sp-follows)
+  ==
+::  +rpc-wire: hour-bucketed 3-lane wire per peer (modeled on +loc-wire)
+::
+++  rpc-wire
+  |=  [s=@p now=@da lane=@tas]
+  ^-  path
+  /rpc-poke/(scot %p s)/(scot %da (sub now (mod now ~h1)))/[lane]
+++  rpc-lane-of
+  |=  tag=@tas
+  ^-  @tas
+  ?:  |(=(%post-instruct tag) =(%post-actions-refine tag) =(%post-reins-test tag))
+    %slow
+  %fast
+++  rpc-timeout-of
+  |=  tag=@tas
+  ^-  @dr
+  ?:(=(%slow (rpc-lane-of tag)) ~s150 ~s30)
+++  rpc-expired
+  |=  [exp=(unit @da) now=@da]
+  ^-  ?
+  ?~  exp  &
+  (gth now (add u.exp rpc-skew-grace))
+++  rpc-seen-key
+  |=  [src=@p id=@ta]
+  ^-  @t
+  (rap 3 (scot %p src) '/' id ~)
+++  rpc-seen-has
+  |=  [seen=json src=@p id=@ta]
+  ^-  ?
+  =/  k=@t  (rpc-seen-key src id)
+  (lien (strings ?:(?=([%a *] seen) p.seen ~)) |=(x=@t =(x k)))
+++  rpc-seen-put
+  |=  [seen=json src=@p id=@ta]
+  ^-  json
+  =/  k=@t  (rpc-seen-key src id)
+  =/  cur=(list @t)  (strings ?:(?=([%a *] seen) p.seen ~))
+  ?:  (lien cur |=(x=@t =(x k)))  seen
+  :-  %a
+  (turn (scag max-rpc-seen `(list @t)`[k cur]) |=(x=@t `json`s+x))
+++  is-mutating-meth
+  |=  meth=@t
+  ^-  ?
+  |(=(meth 'POST') =(meth 'PUT') =(meth 'DELETE'))
+++  is-primary-only-route
+  |=  tag=@tas
+  ^-  ?
+  ?|  =(%post-owners tag)
+      =(%delete-owners tag)
+      =(%post-owners-accept tag)
+      =(%post-owners-decline tag)
+      =(%post-owners-leave tag)
+      =(%get-export tag)
+      =(%post-import tag)
+      =(%post-clients tag)
+      =(%delete-clients tag)
+  ==
+++  is-delegate-local-route
+  |=  tag=@tas
+  ^-  ?
+  ?|  =(%get-owners tag)
+      =(%post-owners-accept tag)
+      =(%post-owners-decline tag)
+      =(%post-owners-leave tag)
+  ==
+++  is-mcp-allowed-route
+  |=  tag=@tas
+  ^-  ?
+  ?|  =(%get-state tag)
+      =(%get-brief tag)
+      =(%get-body tag)
+      =(%get-resolve tag)
+      =(%get-query tag)
+      =(%get-rows tag)
+      =(%post-observe tag)
+      =(%post-retract tag)
+      =(%get-corrections tag)
+      =(%post-correct tag)
+      =(%delete-corrections tag)
+      =(%post-merge tag)
+      =(%post-act tag)
+      =(%get-actions tag)
+      =(%post-actions tag)
+      =(%get-rules tag)
+      =(%post-rules tag)
+      =(%delete-rules tag)
+      =(%get-watches tag)
+      =(%put-watches tag)
+      =(%post-watches tag)
+      =(%delete-watches tag)
+      =(%get-schema tag)
+      =(%put-schema tag)
+      =(%get-preferences tag)
+      =(%put-preferences tag)
+  ==
+::  +en-rpc-req / +de-rpc-req: JSON wire codec for co-owner RPC requests
+::
+++  en-rpc-req
+  |=  r=rpc-req
+  ^-  json
+  =/  ps=(list [@t json])
+    :~  ['action' s+'rpc-req']
+        ['pair_id' s+pair.r]
+        ['id' s+id.r]
+        ['caller' s+caller.r]
+        ['auth' s+auth.r]
+        ['meth' s+meth.r]
+        ['suffix' a+(turn suffix.r |=(seg=@ta `json`s+seg))]
+        ['args' a+(turn args.r |=([k=@t v=@t] `json`a+~[s+k s+v]))]
+        ['body' s+body.r]
+    ==
+  =?  ps  !=(token.r '')  (snoc ps ['token' s+token.r])
+  =?  ps  ?=(^ expires.r)  (snoc ps ['expires_at' s+(en-iso u.expires.r)])
+  (pairs:enjs:format ps)
+++  de-rpc-req
+  |=  j=json
+  ^-  (unit rpc-req)
+  ?.  ?=([%o *] j)  ~
+  =/  pid=@t  (trim-cord (gs j 'pair_id'))
+  =/  id=@t   (trim-cord (gs j 'id'))
+  ?:  |(=('' pid) !((sane %ta) pid) =('' id) !((sane %ta) id) (gth (met 3 id) 64))
+    ~
+  =/  caller-t=@t  (gs j 'caller')
+  =/  caller=@tas  ?:(=(caller-t 'mcp') %mcp %http)
+  =/  auth-t=@t  (gs j 'auth')
+  =/  auth=@tas  ?:(=(auth-t 'bearer') %bearer %owner)
+  =/  meth=@t  (gs j 'meth')
+  ?:  =('' meth)  ~
+  =/  suf0=(list @t)  (strings (ga j 'suffix'))
+  ?.  (levy suf0 |=(s=@t ((sane %ta) s)))  ~
+  =/  suf=path  (turn suf0 |=(s=@t `@ta`s))
+  =/  args=(list [@t @t])
+    %+  murn  (ga j 'args')
+    |=  p=json
+    ^-  (unit [@t @t])
+    ?.  ?=([%a *] p)  ~
+    ?.  ?=([[%s *] [%s *] ~] p.p)  ~
+    `[p.i.p.p p.i.t.p.p]
+  :-  ~
+  :*  `@ta`pid
+      `@ta`id
+      caller
+      auth
+      (gs j 'token')
+      meth
+      suf
+      args
+      (gs j 'body')
+      (de-iso (gs j 'expires_at'))
+  ==
+++  en-rpc-reply
+  |=  r=rpc-reply
+  ^-  json
+  =/  ps=(list [@t json])
+    :~  ['action' s+'rpc-reply']
+        ['pair_id' s+pair.r]
+        ['id' s+id.r]
+        ['caller' s+caller.r]
+        ['code' (numb:enjs:format code.r)]
+        ['headers' a+(turn headers.r |=([k=@t v=@t] `json`a+~[s+k s+v]))]
+        ['body' s+body.r]
+        ['encoding' s+encoding.r]
+    ==
+  =?  ps  ?=(^ rev.r)  (snoc ps ['rev' (numb:enjs:format u.rev.r)])
+  =?  ps  ?=(^ ver.r)  (snoc ps ['version' (numb:enjs:format u.ver.r)])
+  (pairs:enjs:format ps)
+++  de-rpc-reply
+  |=  j=json
+  ^-  (unit rpc-reply)
+  ?.  ?=([%o *] j)  ~
+  =/  pid=@t  (trim-cord (gs j 'pair_id'))
+  =/  id=@t   (trim-cord (gs j 'id'))
+  ?:  |(=('' pid) !((sane %ta) pid) =('' id) !((sane %ta) id))  ~
+  =/  code=(unit @ud)  (gn j 'code')
+  ?~  code  ~
+  =/  caller-t=@t  (gs j 'caller')
+  =/  caller=@tas  ?:(=(caller-t 'mcp') %mcp %http)
+  =/  enc-t=@t  (gs j 'encoding')
+  =/  enc=@tas  ?:(=(enc-t 'b64') %b64 %utf8)
+  =/  heads=(list [@t @t])
+    %+  murn  (ga j 'headers')
+    |=  p=json
+    ^-  (unit [@t @t])
+    ?.  ?=([%a *] p)  ~
+    ?.  ?=([[%s *] [%s *] ~] p.p)  ~
+    `[p.i.p.p p.i.t.p.p]
+  :-  ~
+  :*  `@ta`pid
+      `@ta`id
+      caller
+      u.code
+      heads
+      (gs j 'body')
+      enc
+      (gn j 'rev')
+      (gn j 'version')
+  ==
+::  +actor-by: the effective 'by' for an HTTP write. For a co-owner ship
+::  (owner/~ship), always force by.act so UI payloads like by:'page'
+::  cannot hide which ship acted. For local owner, keep payload's by
+::  (defaulting to 'owner'). For scoped keys, always force by.act.
+::
+++  actor-by
+  |=  [act=actor payload-by=@t]
+  ^-  @t
+  ?.  owner.act  by.act
+  ?:  (owner-prefix by.act)  by.act
+  ?:  =('' payload-by)  by.act
+  payload-by
 --

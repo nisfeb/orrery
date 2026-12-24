@@ -751,4 +751,52 @@ ok('dumpView guards picker placeholder, unmatched sphere, truncation notice, ret
   && src.includes('!dumpListsEditing() && !dirty')
   && src.includes('function clipUtf8Bytes(')
   && src.includes("dirty = false; say('Reins settings saved'); fillReins(true)"));
+
+// co-owner ships (Phase 1)
+const coPrimary = {
+  mode: 'primary',
+  ships: [{ ship: '~nec', label: 'work', added: '2026-12-15T16:00:00Z', last_seen: '2026-12-15T16:25:00Z' }],
+  offers: [],
+  local_version: 160,
+};
+const coOffers = {
+  mode: 'primary',
+  ships: [],
+  offers: [{ host: '~zod', label: 'work', pair_id: 'p-1', at: '2026-12-15T16:00:00Z' }],
+  local_version: 160,
+};
+const coDelegate = {
+  mode: 'delegate',
+  primary: '~zod',
+  connected: '2026-12-15T16:00:05Z',
+  last_seen: '2026-12-15T16:25:00Z',
+  primary_version: 161,
+  local_version: 160,
+  permission_wait: false,
+  error: '',
+};
+const coErr = Object.assign({}, coDelegate, { error: 'primary ship ~zod did not answer in time' });
+const coPerm = Object.assign({}, coDelegate, { permission_wait: true });
+ok('byWho formats owner/~ship cleanly with label fallback',
+  render.byWho('owner/~nec', state, coPrimary).includes('you (work)')
+  && render.byWho('owner/~nec', state, coPrimary).includes('title="from ~nec"')
+  && render.byWho('owner/~bud', state, coPrimary).includes('you (~bud)'));
+const cardP = render.ownersCard(coPrimary, state);
+const cardO = render.ownersCard(coOffers, state);
+const cardD = render.ownersCard(coDelegate, state);
+ok('ownersCard renders primary list, incoming offers, and delegate status',
+  cardP.includes('data-owner-drop="~nec"') && cardP.includes('data-owner-add="1"')
+  && cardO.includes('data-owner-accept="~zod"') && cardO.includes('data-owner-decline="~zod"')
+  && cardD.includes('Connected as co-owner to <code>~zod</code>') && cardD.includes('data-owner-leave="1"')
+  && !cardD.includes('data-owner-add="1"'));
+ok('ownerBanner distinguishes permission wait, unreachable error, and version mismatch',
+  render.ownerBanner(coPerm).warn && render.ownerBanner(coPerm).html.includes('/orrery/')
+  && render.ownerBanner(coErr).warn && render.ownerBanner(coErr).html.includes('data-owner-retry="1"')
+  && !render.ownerBanner(coDelegate).warn && render.ownerBanner(coDelegate).html.includes('v161'));
+const delKeys = render.keys([{ id: 'k1', name: 'Talon', by: 'talon', scope: { kinds: ['person'], actions: [], write: true }, made: '2026-12-15T00:00:00Z' }], { kinds: { person: {} } }, null, coDelegate);
+ok('delegate mode disables key mint/revoke and backup export/import in UI',
+  !delKeys.includes('data-mint="1"') && !delKeys.includes('data-revoke="k1"') && delKeys.includes('~zod')
+  && !render.transferCard(coDelegate).includes('data-export="1"') && render.transferCard(coDelegate).includes('~zod'));
+ok('calendar picker uses proxied /calendar/calendars route instead of local calendar desk',
+  src.includes("fetch(API + '/calendar/calendars'"));
 console.log('ALL OK (' + n + ' checks)');

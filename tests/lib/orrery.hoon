@@ -614,6 +614,14 @@
     ::  once the lease is out, anyone may close a claim left unfinished (version 86)
     (expect-eq !>(`(unit @t)`~) !>((move-refusal:orr mine %done 'user' late)))
     (expect-eq !>(`(unit @t)`~) !>((move-refusal:orr mine %failed 'exec-b' late)))
+    ::  co-owner ships share owner claim ownership
+    =/  own-held=action:orr  (held %claimed ~[[t0 %claimed 'owner/~nec']])
+    ;:  weld
+      (expect-eq !>(`(unit @t)`~) !>((move-refusal:orr own-held %done 'owner' soon)))
+      (expect-eq !>(`(unit @t)`~) !>((move-refusal:orr own-held %failed 'owner/~bud' soon)))
+      (expect-eq !>(`(unit @t)`[~ 'claimed by owner/~nec']) !>((move-refusal:orr own-held %claimed 'owner' soon)))
+      (expect-eq !>(`(unit @t)`[~ 'claimed by owner/~nec']) !>((move-refusal:orr own-held %done 'exec-b' soon)))
+    ==
     ::  a stale claim is the ship's own, its lease out
     =/  ships=action:orr  (held %claimed ~[[t0 %proposed 'mcp'] [at %claimed 'ship']])
     (expect-eq !>([| & |]) !>([(stale-claim:orr ships soon) (stale-claim:orr ships late) (stale-claim:orr mine late)]))
@@ -829,21 +837,32 @@
   =/  pub=json  (jo '{"make":[],"poke":["/shares.sig"],"peek":[]}')
   =/  other=json  (jo '{"peek":["/x.json"]}')
   =/  shares=json  (jo '{"person/sarah":{"~zod":"read"}}')
-  =/  got=json  (put-groups:orr (jo '{"/other":{"peek":["/x.json"]}}') shares [%o ~])
+  =/  got=json  (put-groups:orr (jo '{"/other":{"peek":["/x.json"]}}') shares [%o ~] [%o ~])
   =/  ent=json  (share-groups:orr shares [%o ~])
+  =/  own-p=json  (jo '{"ships":{"~nec":{"pair_id":"p-1","label":"work","added":"2026-12-15T00:00:00Z","base":"/b"}}}')
+  =/  own-d=json  (jo '{"primary":"~zod","pair_id":"p-1","base":"/b"}')
+  =/  og-p=json  (jo '{"orrery-owners":{"members":["~nec"],"make":[],"poke":["/rpc.sig"],"peek":[]}}')
+  =/  og-d=json  (jo '{"orrery-owners":{"members":["~zod"],"make":[],"poke":["/rpc.sig"],"peek":[]}}')
   ;:  weld
     %+  expect-eq
       !>((pairs:enjs:format ~[['/public' pub] ['/other' other] ['/orrery/' ent]]))
     !>(got)
-    (expect-eq !>(got) !>((put-groups:orr got shares [%o ~])))
+    (expect-eq !>(got) !>((put-groups:orr got shares [%o ~] [%o ~])))
     ::  the last share gone, the key stays, empty
     %+  expect-eq
       !>((pairs:enjs:format ~[['/public' pub] ['/other' other] ['/orrery/' [%o ~]]]))
-    !>((put-groups:orr got [%o ~] [%o ~]))
+    !>((put-groups:orr got [%o ~] [%o ~] [%o ~]))
     ::  a file that is not an object starts over
     %+  expect-eq
       !>((pairs:enjs:format ~[['/public' pub] ['/orrery/' [%o ~]]]))
-    !>((put-groups:orr s+'junk' ~ ~))
+    !>((put-groups:orr s+'junk' ~ ~ ~))
+    ::  co-owner usergroup emitted on both primary and delegate
+    %+  expect-eq
+      !>((pairs:enjs:format ~[['/public' pub] ['/orrery/' og-p]]))
+    !>((put-groups:orr [%o ~] [%o ~] [%o ~] own-p))
+    %+  expect-eq
+      !>((pairs:enjs:format ~[['/public' pub] ['/orrery/' og-d]]))
+    !>((put-groups:orr [%o ~] [%o ~] [%o ~] own-d))
   ==
 ::  a carried observation names the other side's body and carries the
 ::  sender's grub name; the receiver sets by and source from the ship
@@ -1484,6 +1503,12 @@
     (expect !>((owner-by:orr 'owner')))
     (expect !>((owner-by:orr 'user')))
     (expect !>((owner-by:orr 'http')))
+    (expect !>((owner-by:orr 'owner/~zod')))
+    (expect !>((owner-by:orr 'owner/~sampel-palnet')))
+    (expect !>(!(owner-by:orr 'owner/')))
+    (expect !>(!(owner-by:orr 'owner/not-a-ship')))
+    (expect !>(!(owner-by:orr '~zod')))
+    (expect !>(!(owner-by:orr 'mcp')))
     (expect !>(!(owner-by:orr 'talon')))
     (expect !>(!(owner-by:orr 'generator')))
   ==
@@ -2501,5 +2526,82 @@
     (expect !>((lien export-dirs:orr |=(k=@ta =(k %dumps)))))
     (expect !>(=(`[%post-dump %own] (route-of:orr 'POST' /api/dump))))
     (expect !>(=(`[%post-dump-retry %own] (route-of:orr 'POST' /api/dumps/d-1/retry))))
+  ==
+++  test-co-owners
+  =/  t0=@da  ~2026.12.15..16.00.00
+  =/  base=@t  '/apps/shell/desks/orrery.desk/desk/data/orrery.orrery_app'
+  =/  a1  (add-co-owner:orr [%o ~] ~zod ~nec %p-1 'work' base t0)
+  =/  o1=json  ?>(?=(%& -.a1) p.a1)
+  =/  self-bad  (add-co-owner:orr [%o ~] ~zod ~zod %p-2 'me' base t0)
+  =/  sp1  (set-primary:orr [%o ~] ~nec ~zod %p-1 base t0)
+  =/  d1=json  ?>(?=(%& -.sp1) p.sp1)
+  =/  chain-a  (add-co-owner:orr d1 ~nec ~bud %p-3 'x' base t0)
+  =/  chain-b  (set-primary:orr o1 ~zod ~bud %p-4 base t0)
+  =/  of1  (put-owner-offer:orr [%o ~] ~zod %p-1 base 'work' t0)
+  =/  off=json  ?>(?=(%& -.of1) p.of1)
+  =/  dr-wrong  (drop-owner-offer:orr off ~zod `%p-999)
+  =/  dr-right  (drop-owner-offer:orr off ~zod `%p-1)
+  =/  cl-wrong  (clear-primary:orr d1 `[~zod %p-999])
+  =/  cl-right  (clear-primary:orr d1 `[~zod %p-1])
+  =/  dp-wrong  (drop-co-owner:orr o1 ~nec `%p-999)
+  =/  dp-right  (drop-co-owner:orr o1 ~nec `%p-1)
+  =/  req=rpc-req:orr
+    [%p-1 %r-1 %http %owner '' 'POST' /api/actions/a-1 ~[['x' '1']] '{"status":"done"}' `(add t0 ~s30)]
+  =/  rep=rpc-reply:orr
+    [%p-1 %r-1 %http 200 ~[['content-type' 'application/json']] '{"ok":true}' %utf8 `42 `160]
+  =/  seen1=json  (rpc-seen-put:orr [%a ~] ~nec %r-1)
+  =/  co-act=actor:orr  [& 'owner/~nec' ~]
+  =/  lo-act=actor:orr  [& 'owner' ~]
+  ;:  weld
+    (expect !>(?=(%& -.a1)))
+    (expect !>(?=(%| -.self-bad)))
+    (expect !>(?=(%| -.chain-a)))
+    (expect !>(?=(%| -.chain-b)))
+    (expect-eq !>(`~zod) !>((primary-of:orr d1)))
+    (expect !>((is-delegate-doc:orr d1)))
+    (expect !>(!(is-delegate-doc:orr o1)))
+    (expect !>((has-co-owners:orr o1)))
+    (expect !>(!dropped.dr-wrong))
+    (expect !>(dropped.dr-right))
+    (expect !>(!cleared.cl-wrong))
+    (expect !>(cleared.cl-right))
+    (expect !>(!changed.dp-wrong))
+    (expect !>(changed.dp-right))
+    ::  overlapping shares detection
+    (expect !>((has-pair-shares:orr ~nec (jo '{"person/a":{"~nec":"read"}}') [%o ~] [%o ~] [%o ~])))
+    (expect !>((has-pair-shares:orr ~nec [%o ~] (jo '{"k":{"host":"~nec"}}') [%o ~] [%o ~])))
+    (expect !>(!(has-pair-shares:orr ~bud (jo '{"person/a":{"~nec":"read"}}') [%o ~] [%o ~] [%o ~])))
+    ::  wire bucketing, expiry, dedupe, and codecs
+    (expect-eq !>(/rpc-poke/~nec/~2026.12.15..16.00.00/fast) !>((rpc-wire:orr ~nec ~2026.12.15..16.45.12 %fast)))
+    (expect-eq !>(%slow) !>((rpc-lane-of:orr %post-instruct)))
+    (expect-eq !>(~s150) !>((rpc-timeout-of:orr %post-instruct)))
+    (expect-eq !>(~s30) !>((rpc-timeout-of:orr %post-generate)))
+    (expect !>(!(rpc-expired:orr `(add t0 ~s30) (add t0 ~s80))))
+    (expect !>((rpc-expired:orr `(add t0 ~s30) (add t0 ~s91))))
+    (expect !>((rpc-seen-has:orr seen1 ~nec %r-1)))
+    (expect !>(!(rpc-seen-has:orr seen1 ~bud %r-1)))
+    (expect-eq !>(`req) !>((de-rpc-req:orr (en-rpc-req:orr req))))
+    (expect-eq !>(`rep) !>((de-rpc-reply:orr (en-rpc-reply:orr rep))))
+    ::  attribution forcing & route boundaries
+    (expect-eq !>('owner/~nec') !>((actor-by:orr co-act 'page')))
+    (expect-eq !>('page') !>((actor-by:orr lo-act 'page')))
+    (expect-eq !>('owner') !>((actor-by:orr lo-act '')))
+    (expect !>((is-primary-only-route:orr %post-clients)))
+    (expect !>((is-primary-only-route:orr %post-import)))
+    (expect !>((is-primary-only-route:orr %get-export)))
+    (expect !>((is-primary-only-route:orr %post-owners)))
+    (expect !>(!(is-primary-only-route:orr %post-actions)))
+    (expect !>((is-mcp-allowed-route:orr %get-brief)))
+    (expect !>((is-mcp-allowed-route:orr %post-watches)))
+    (expect !>(!(is-mcp-allowed-route:orr %put-policy)))
+    (expect !>(!(is-mcp-allowed-route:orr %post-clients)))
+    (expect !>(=(`[%get-owners %own] (route-of:orr 'GET' /api/owners))))
+    (expect !>(=(`[%get-calendar-calendars %own] (route-of:orr 'GET' /api/calendar/calendars))))
+    (expect !>(=(`[%get-brief %any] (route-of:orr 'GET' /api/brief))))
+    (expect !>(=(`[%post-watches %own] (route-of:orr 'POST' /api/watches))))
+    (expect !>(=(`[%delete-watches %own] (route-of:orr 'DELETE' /api/watches/w-1))))
+    ::  excluded from export-docs and share-docs
+    (expect !>(!(lien export-docs:orr |=([k=@ta *] =(k %'owners.json')))))
+    (expect !>(!(lien share-docs:orr |=(k=@ta =(k %'owners.json')))))
   ==
 --

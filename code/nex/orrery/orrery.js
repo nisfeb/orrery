@@ -333,8 +333,17 @@
   // the situations the body is involved in
   // a row another ship sent says whose it is: the person carrying that
   // ship, marked as theirs (version 93)
-  function byWho(by, state) {
+  function byWho(by, state, owners) {
     by = String(by || '');
+    if (by.indexOf('owner/~') === 0) {
+      var sh = by.slice(6);
+      var lbl = '';
+      var list = (owners && Array.isArray(owners.ships)) ? owners.ships : [];
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && list[i].ship === sh && list[i].label) { lbl = list[i].label; break; }
+      }
+      return '<span class="peer" title="from ' + esc(sh) + '">you (' + esc(lbl || sh) + ')</span>';
+    }
     if (by.charAt(0) !== '~') return esc(by);
     var who = ((state && state.bodies) || []).filter(function (b) { return b.ship === by; })[0];
     return '<span class="peer" title="from ' + esc(by) + '">' + esc(who ? who.name || who.id : by) + '</span>';
@@ -947,13 +956,92 @@
     if (r.at) out += '<p class="muted">Last review ' + fmtTime(r.at) + '.</p><pre class="review">' + esc(r.text || '') + '</pre>';
     return out + '</div>';
   }
-  function transferCard() {
+  function transferCard(owners) {
+    if (owners && owners.mode === 'delegate') {
+      return '<div class="card" id="transfer"><h2>Backup &amp; transfer</h2>' +
+        '<p class="muted">Export and import run only on the primary ship (<code>' + esc(owners.primary || '') + '</code>).</p></div>';
+    }
     return '<div class="card" id="transfer"><h2>Backup &amp; transfer</h2>' +
       '<p class="muted">Export downloads a lossless <code>.jam</code> snapshot of this ship\'s state (bodies, full observation history, actions, settings, keys, journals and browsing), omitting active peer shares. Import replaces this ship\'s state from a snapshot and rewrites <code>person/me</code> to this ship.</p>' +
       '<p><button data-export="1">export snapshot (.jam)</button></p>' +
       '<p><input type="file" name="bundle" accept=".jam,application/octet-stream" aria-label="snapshot bundle"> ' +
       '<button data-import-check="1">inspect bundle</button></p>' +
       '<div id="import-preview"></div></div>';
+  }
+  function ownersCard(ow, state) {
+    ow = obj(ow);
+    var out = '<div class="card" id="co-owners"><h2>Co-owner ships</h2>';
+    if (ow.mode === 'delegate') {
+      out += '<p>Connected as co-owner to <code>' + esc(ow.primary || '') + '</code>.</p>' +
+        '<p class="muted">' +
+        (ow.last_seen ? 'Last contact: ' + fmtTime(ow.last_seen) : 'Waiting for first reply from primary.') +
+        (ow.primary_version && ow.local_version && ow.primary_version !== ow.local_version
+          ? ' &middot; Primary is v' + esc(String(ow.primary_version)) + '; this ship is v' + esc(String(ow.local_version)) + ' (update desk for matching UI).'
+          : '') +
+        '</p>';
+      if (ow.permission_wait) {
+        out += '<p class="bad">Waiting for <code>/orrery/</code> permission on Permits (approve on both ships if not already granted).</p>';
+      } else if (ow.error) {
+        out += '<p class="bad">' + esc(ow.error) + '</p>';
+      }
+      out += '<p class="muted">Adding or revoking other co-owner ships, minting/revoking keys, and export/import stay on <code>' + esc(ow.primary || '') + '</code>.</p>' +
+        '<p><button class="danger" data-owner-leave="1">disconnect from ' + esc(ow.primary || 'primary') + '</button></p></div>';
+      return out;
+    }
+    out += '<p class="muted">Pair other ships that you control (for example, work or social ships) so they act on this ship\'s Orrery with full owner visibility and control. Background readers and the executor keep running only here.</p>';
+    var offers = Array.isArray(ow.offers) ? ow.offers : [];
+    var ships = Array.isArray(ow.ships) ? ow.ships : [];
+    if (offers.length && !ships.length) {
+      out += '<h3>Incoming co-owner offers</h3><ul>' + offers.map(function (o) {
+        return '<li><code>' + esc(o.host || '') + '</code>' + (o.label ? ' (' + esc(o.label) + ')' : '') +
+          ' offers full co-owner access to its Orrery ' +
+          '<button class="small" data-owner-accept="' + esc(o.host || '') + '">accept</button> ' +
+          '<button class="small danger" data-owner-decline="' + esc(o.host || '') + '">decline</button></li>';
+      }).join('') + '</ul>';
+    }
+    if (!ships.length) {
+      out += '<p class="muted">No co-owner ships paired yet.</p>';
+    } else {
+      out += '<ul>' + ships.map(function (s) {
+        return '<li><code>' + esc(s.ship || '') + '</code>' +
+          (s.label ? ' <strong>' + esc(s.label) + '</strong>' : '') +
+          ' <span class="muted">added ' + fmtTime(s.added) +
+          (s.last_seen ? ' &middot; last seen ' + fmtTime(s.last_seen) : ' &middot; waiting for accept') + '</span> ' +
+          '<button class="small danger" data-owner-drop="' + esc(s.ship || '') + '">revoke</button></li>';
+      }).join('') + '</ul>';
+    }
+    out += '<div id="owner-add-form"><p><label class="field">ship <input name="ship" placeholder="~work-ship"></label> ' +
+      '<label class="field">label <input name="label" maxlength="64" placeholder="work"></label> ' +
+      '<button data-owner-add="1">add co-owner</button></p></div></div>';
+    return out;
+  }
+  function ownerBanner(ow) {
+    ow = obj(ow);
+    if (ow.mode !== 'delegate') return { html: '', warn: false };
+    var p = esc(ow.primary || '');
+    if (ow.permission_wait) {
+      return {
+        warn: true,
+        html: '<span>Waiting for <code>/orrery/</code> permission on Permits to connect to <code>' + p + '</code>.</span>' +
+          '<button class="small" data-owner-retry="1">retry</button>' +
+          '<button class="small danger" data-owner-leave="1">disconnect</button>',
+      };
+    }
+    if (ow.error) {
+      return {
+        warn: true,
+        html: '<span>Primary ship <code>' + p + '</code>: ' + esc(ow.error) + '</span>' +
+          '<button class="small" data-owner-retry="1">retry</button>' +
+          '<button class="small danger" data-owner-leave="1">disconnect</button>',
+      };
+    }
+    if (ow.primary_version && ow.local_version && ow.primary_version !== ow.local_version) {
+      return {
+        warn: false,
+        html: '<span>Connected to <code>' + p + '</code> (v' + esc(String(ow.primary_version)) + '; this ship is v' + esc(String(ow.local_version)) + ' &mdash; update desk for matching UI).</span>',
+      };
+    }
+    return { html: '', warn: false };
   }
   function importPreview(s, filename) {
     if (!s) return '';
@@ -1125,7 +1213,13 @@
       '<div id="dump-lists">' + dumpLists(dumps, state) + '</div>';
   }
   function settings(schema, policy, generator, last, reconcile, telegram, telegramLast, execLast, chat, chatLast, dms, channels, calLast, mail, mailLast, briefLast, read, readLast, reasons, tally, corrections, travel, travelLast, week) {
-    return '<h1>Settings</h1>' + prefsCard(schema, reasons) + correctionsCard(corrections) + '<div id="rules-slot">' + rulesCard(policy) + '</div><div id="templates-slot">' + templatesCard(week && week.templates) + '</div><div id="reins-slot">' + reinsCard(week && week.reins) + '</div>' + armillaryCard(week && week.armillary) + generatorCard(generator, last) + qualityCard(tally) + reconcileCard(reconcile) + executorCard(execLast, calLast, policy) + travelCard(travel, travelLast) + weekCard(week) + telegramCard(telegram, telegramLast) + chatCard(chat, chatLast, dms, channels) + mailCard(mail, mailLast) + readCard(read, readLast) + browsingCard(week && week.browsing, week && week.browsingLast, week && week.browsingInterests) + briefCard(briefLast) + transferCard() +
+    var ow = week && week.owners;
+    var coLink = '<div class="card"><h2>Co-owner ships</h2><p class="muted">' +
+      (ow && ow.mode === 'delegate'
+        ? 'This ship is connected as a co-owner to <code>' + esc(ow.primary || '') + '</code>. '
+        : 'Give other ships you control full owner access to this Orrery. ') +
+      '<a href="#sharing">Manage co-owner ships on Sharing</a>.</p></div>';
+    return '<h1>Settings</h1>' + coLink + prefsCard(schema, reasons) + correctionsCard(corrections) + '<div id="rules-slot">' + rulesCard(policy) + '</div><div id="templates-slot">' + templatesCard(week && week.templates) + '</div><div id="reins-slot">' + reinsCard(week && week.reins) + '</div>' + armillaryCard(week && week.armillary) + generatorCard(generator, last) + qualityCard(tally) + reconcileCard(reconcile) + executorCard(execLast, calLast, policy) + travelCard(travel, travelLast) + weekCard(week) + telegramCard(telegram, telegramLast) + chatCard(chat, chatLast, dms, channels) + mailCard(mail, mailLast) + readCard(read, readLast) + browsingCard(week && week.browsing, week && week.browsingLast, week && week.browsingInterests) + briefCard(briefLast) + transferCard(ow) +
       '<div class="card"><h2>schema.json</h2><textarea id="schema" aria-label="schema.json">' + esc(JSON.stringify(schema, null, 2)) + '</textarea>' +
       '<p><button data-save="schema">save schema</button></p></div>' +
       '<div class="card"><h2>policy.json</h2><textarea id="policy" aria-label="policy.json">' + esc(JSON.stringify(policy, null, 2)) + '</textarea>' +
@@ -1146,8 +1240,12 @@
   // used (the ship records use to the hour), and a revoke; a mint form
   // built from the schema's kinds and action kinds; a token just minted
   // shown once, until dismissed or the view is left, and never again
-  function keys(clients, schema, minted) {
+  function keys(clients, schema, minted, owners) {
+    var isDel = !!(owners && owners.mode === 'delegate');
     var out = '<h1>Keys</h1>';
+    if (isDel) {
+      out += '<p class="muted">Minting and revoking keys stay on the primary ship (<code>' + esc(owners.primary || '') + '</code>). Keys minted there also work when sent to this ship.</p>';
+    }
     if (minted) {
       out += '<div class="card token"><h2>New key</h2><p>' + esc(minted.name || '') + ' <span class="muted">' + esc(minted.id || '') +
         ' \u00b7 writes as ' + esc(minted.by || '') + '</span></p>' +
@@ -1164,11 +1262,12 @@
         out += '<tr>' + cell('name', esc(c.name || '') + '<span class="id">' + esc(c.id || '') + '</span>') + cell('writes as', esc(c.by || '')) +
           cell('scope', esc(scopeText(c.scope))) + cell('made', fmtTime(c.made)) +
           cell('last used', (c.used ? fmtTime(c.used) : '<span class="muted">never</span>') + (c.expires ? '<span class="id">expires ' + fmtTime(c.expires) + '</span>' : '')) +
-          cell('', '<button class="danger" data-revoke="' + esc(c.id || '') + '" data-name="' + esc(c.name || c.id || '') + '">revoke</button>') + '</tr>';
+          cell('', isDel ? '' : '<button class="danger" data-revoke="' + esc(c.id || '') + '" data-name="' + esc(c.name || c.id || '') + '">revoke</button>') + '</tr>';
       });
       out += '</tbody></table><p class="muted">Use is recorded to the hour. A revoked key is refused within a second.</p>';
     }
     out += '</div>';
+    if (isDel) return out;
     var kinds = Object.keys((schema && schema.kinds) || {}).sort();
     var actions = schema && Array.isArray(schema.actions) && schema.actions.length ? schema.actions : ['task', 'note', 'message', 'home', 'calendar'];
     function boxes(name, list, on) {
@@ -1611,7 +1710,7 @@
     phase: phase,
     explore: explore, searchCard: searchCard, searchResults: searchResults, prepCard: prepCard, radarCard: radarCard, needsLook: needsLook, exploreTable: exploreTable, exploreRows: exploreRows, partsCard: partsCard, exploreFilter: exploreFilter,
     factsCard: factsCard, factsRows: factsRows, factsQuery: factsQuery,
-    bodies: bodies, body: body, inbox: inbox, settings: settings, keys: keys, spheres: spheres, locationCard: locationCard, pairingCard: pairingCard, browsingCard: browsingCard, transferCard: transferCard, importPreview: importPreview, byWho: byWho, sharing: sharing, bodySharingCard: bodySharingCard, forWhom: forWhom, assignBox: assignBox,
+    bodies: bodies, body: body, inbox: inbox, settings: settings, keys: keys, spheres: spheres, locationCard: locationCard, pairingCard: pairingCard, browsingCard: browsingCard, transferCard: transferCard, ownersCard: ownersCard, ownerBanner: ownerBanner, importPreview: importPreview, byWho: byWho, sharing: sharing, bodySharingCard: bodySharingCard, forWhom: forWhom, assignBox: assignBox,
     personPicker: personPicker, matchScore: matchScore, pickMatches: pickMatches, pickList: pickList, payloadLine: payloadLine, namedText: namedText, esc: esc, fmtValue: fmtValue,
     seg: seg, route: route, sseEvent: sseEvent, graphOf: graphOf, nodePane: nodePane, edgePane: edgePane, dupesOf: dupesOf, tidyCard: tidyCard, prefsCard: prefsCard, rulesCard: rulesCard, templatesCard: templatesCard, reinsCard: reinsCard, dumpView: dumpView, dumpLists: dumpLists, qualityCard: qualityCard, correctionsCard: correctionsCard, instructBox: instructBox, notTrue: notTrue,
   };
@@ -1915,10 +2014,38 @@
   var statusEl = document.getElementById('status');
   var countEl = document.getElementById('inbox-count');
   var dumpCountEl = document.getElementById('dump-count');
+  var ownerBadgeEl = document.getElementById('owner-badge');
+  var ownerBannerEl = document.getElementById('owner-banner');
+  var ownerInfo = null;
   var dumpPollTimer = null;
   var lastRev = null;
   var minted = null;
   var pendingImport = null;
+
+  function renderOwnerChrome(ow) {
+    ownerInfo = ow || null;
+    if (ownerBadgeEl) {
+      if (ow && ow.mode === 'delegate' && ow.primary) {
+        ownerBadgeEl.textContent = 'via ' + ow.primary;
+        ownerBadgeEl.hidden = false;
+      } else {
+        ownerBadgeEl.textContent = '';
+        ownerBadgeEl.hidden = true;
+      }
+    }
+    if (ownerBannerEl) {
+      var bn = ownerBanner(ow);
+      ownerBannerEl.innerHTML = bn.html;
+      ownerBannerEl.className = 'owner-banner' + (bn.warn ? ' warn' : '');
+      ownerBannerEl.hidden = !bn.html;
+    }
+  }
+  function loadOwners() {
+    return api('/owners').then(function (ow) { renderOwnerChrome(ow); return ow; }).catch(function () { return ownerInfo; });
+  }
+  function resetAfterModeChange() {
+    lastState = null; lastRev = null; seen = {}; extrasHeld = null; extrasAt = 0; dirty = false;
+  }
 
   function say(msg, bad) { statusEl.textContent = msg; statusEl.className = 'status' + (bad ? ' bad' : ''); }
   function oops(e) { say(e.message, true); }
@@ -1983,17 +2110,17 @@
     if (v.name !== 'settings') pendingImport = null;
     if (v.name !== 'dump' && dumpPollTimer) { clearTimeout(dumpPollTimer); dumpPollTimer = null; }
     if (v.name === 'body') { var drewBody = show(body(d[0], d[1])); if (drewBody) { fillBodySharing(); fillBodyPrep(); } return drewBody; }
-    if (v.name === 'sharing') return show(sharing(d[0], d[1], d[2], d[3], d[4], d[5]));
+    if (v.name === 'sharing') return show(sharing(d[0], d[1], d[2], d[3], d[4], d[5], d[6]));
     if (v.name === 'inbox') return show(inbox(openActions(d), d));
     if (v.name === 'dump') { var drewD = show(dumpView(d[0], d[1])); if (drewD) { updateDumpBadge(d[0]); scheduleDumpPoll(d[0]); } return drewD; }
     if (v.name === 'settings') {
       var l = d.chat_lists || {};
       var drew = show(settings(d.schema, d.policy, d.generator, d.generator_last, d.reconcile_last, d.telegram, d.telegram_last, d.exec_last, d.chat, d.chat_last, l.dms, l.channels, d.calendar_last, d.mail, d.mail_last, d.brief_last, d.read, d.read_last, d.reasons, d.tally, d.corrections, d.travel, d.travel_last,
-        { review: d.review_last, healthDays: d.health_days, health: d.health_last, work: d.work_last, nudge: d.nudge_last, rhythm: d.rhythm, outdoors: d.outdoors, weather: d.weather_last, parks: d.parks_last, search: d.search, searchLast: d.search_last, armillary: d.armillary, browsing: d.browsing, browsingLast: d.browsing_last, browsingInterests: d.browsing_interests }));
+        { owners: ownerInfo, review: d.review_last, healthDays: d.health_days, health: d.health_last, work: d.work_last, nudge: d.nudge_last, rhythm: d.rhythm, outdoors: d.outdoors, weather: d.weather_last, parks: d.parks_last, search: d.search, searchLast: d.search_last, armillary: d.armillary, browsing: d.browsing, browsingLast: d.browsing_last, browsingInterests: d.browsing_interests }));
       if (drew) { fillCalendars(); fillTemplates(); fillReins(); }
       return drew;
     }
-    if (v.name === 'keys') return show(keys(d[0], d[1], minted));
+    if (v.name === 'keys') return show(keys(d[0], d[1], minted, ownerInfo));
     if (v.name === 'spheres') { var shown = show(spheres(d)); if (shown) fillPairing(); return shown; }
     if (v.name === 'explore') { var ex = d[1][1] || {}; var drewEx = show(explore(d[0], d[1][0], exploreRec(ex), ex.verdicts || {}, undefined, factsHeld)); if (drewEx) fillRadar(); return drewEx; }
     // the graph drawn already takes the new state in place: a redraw
@@ -2068,7 +2195,7 @@
       if (v.name === 'dump') return Promise.all([api('/dumps'), lastState ? Promise.resolve(lastState) : api('/state')]);
       if (v.name === 'settings') return api('/settings');
       if (v.name === 'keys') return Promise.all([api('/clients'), api('/schema')]);
-      if (v.name === 'sharing') return Promise.all([lastState ? Promise.resolve(lastState) : api('/state'), api('/shares'), api('/location'), api('/pairing'), api('/policy'), api('/private')]);
+      if (v.name === 'sharing') return Promise.all([lastState ? Promise.resolve(lastState) : api('/state').catch(function () { return null; }), api('/shares').catch(function () { return {}; }), api('/location').catch(function () { return {}; }), api('/pairing').catch(function () { return []; }), api('/policy').catch(function () { return {}; }), api('/private').catch(function () { return []; }), loadOwners()]);
       if (v.name === 'explore') return Promise.all([freshState(), exploreExtras()]);
       return freshState();
     }
@@ -2098,7 +2225,7 @@
       if (viewNow().here !== v.here || again) { if (!held) { say(pending); pending = ''; } return; }
       drawView(v, d, show);
       if (!held) { say(pending); pending = ''; }
-    }).catch(function (e) { say(String(e.message || e), true); });
+    }).catch(function (e) { say(String(e.message || e), true); loadOwners(); });
     p.then(function () { refreshing = false; if (again) { again = false; refresh(); } });
   }
   // a tidy move shows at once: its button says what is under way, and once
@@ -2214,14 +2341,15 @@
     return (row.last ? 'last read ' + fmtTime(row.last) : 'not read yet') + (row.error ? ' &middot; <span class="bad">' + esc(row.error) + '</span>' : '');
   }
   function obj(x) { return x && typeof x === 'object' && !Array.isArray(x) ? x : {}; }
-  function sharing(state, shares, loc, pairs, policy, priv) {
+  function sharing(state, shares, loc, pairs, policy, priv, owners) {
     shares = obj(shares);
     var spheresHere = ((state && state.bodies) || []).filter(function (b) { return b.kind === 'sphere'; });
     if (!spheresHere.some(function (s) { return s.id === 'sphere/home'; })) spheresHere.unshift({ id: 'sphere/home', name: 'Home' });
     var people = shipPeople(state);
     var follows = obj(shares.sphere_follows), sphereShares = obj(shares.sphere_shares);
     var out = '<h1>Sharing</h1><p class="muted">What you share with other ships, what they share with you, and what you are asked. ' +
-      'A sphere shares every body in it, both ways when they can edit; a body or a situation can be shared alone.</p>';
+      'A sphere shares every body in it, both ways when they can edit; a body or a situation can be shared alone.</p>' +
+      ownersCard(owners, state);
     // waiting for you: offers, and matches to pair
     var sOffers = Object.keys(obj(shares.sphere_offers)).map(function (k) { return obj(shares.sphere_offers[k]); });
     var bOffers = Object.keys(obj(shares.offers)).map(function (k) { return obj(shares.offers[k]); });
@@ -2474,7 +2602,7 @@
   function fillCalendars() {
     var picks = ['todo-cal', 'event-cal'].map(function (id) { return document.getElementById(id); }).filter(Boolean);
     if (!picks.length) return;
-    fetch('/apps/calendar/calendars.json', { credentials: 'include' }).then(function (r) { return r.ok ? r.json() : []; }).then(function (cals) {
+    fetch(API + '/calendar/calendars', { credentials: 'include' }).then(function (r) { return r.ok ? r.json() : []; }).then(function (cals) {
       picks.forEach(function (sel) {
         (Array.isArray(cals) ? cals : []).forEach(function (c) {
           if (!c || !c.id || c.readonly) return;
@@ -2976,6 +3104,53 @@
         if (outEl) outEl.textContent = d && d.ok ? ('OK (' + (d.secs || 0) + 's): ' + (d.text || '')) : ('Failed: ' + ((d && d.error) || 'error'));
         say(d && d.ok ? 'Reins test succeeded' : 'Reins test failed', !(d && d.ok));
       }).catch(function (e) { b.disabled = false; if (outEl) outEl.textContent = String(e.message || e); oops(e); });
+    } else if (b.dataset.ownerAdd) {
+      var oform = document.getElementById('owner-add-form');
+      if (!oform) return;
+      var ship = (oform.querySelector('input[name="ship"]').value || '').trim();
+      var label = (oform.querySelector('input[name="label"]').value || '').trim();
+      if (!ship) { say('enter a ship name like ~work-ship', true); return; }
+      b.disabled = true;
+      post('/owners', { ship: ship, label: label }).then(function () {
+        b.disabled = false; dirty = false; say('co-owner offer sent to ' + ship); loadOwners().then(function () { refresh(true); });
+      }).catch(function (e) { b.disabled = false; oops(e); });
+    } else if (b.dataset.ownerDrop) {
+      var dship = b.dataset.ownerDrop;
+      if (!confirm('Revoke co-owner access for ' + dship + '?')) return;
+      b.disabled = true;
+      api('/owners/' + seg(dship), { method: 'DELETE' }).then(function () {
+        say('revoked co-owner ' + dship); loadOwners().then(function () { refresh(true); });
+      }).catch(function (e) { b.disabled = false; oops(e); });
+    } else if (b.dataset.ownerAccept) {
+      var ahost = b.dataset.ownerAccept;
+      var localBodies = lastState && Array.isArray(lastState.bodies) ? lastState.bodies.filter(function (x) { return x.id !== 'person/me'; }).length : 0;
+      var localActs = lastState && Array.isArray(lastState.actions) ? lastState.actions.length : 0;
+      var warn = (localBodies || localActs)
+        ? ' This ship holds ' + localBodies + ' bodies and ' + localActs + ' open actions; local data will be hidden (not deleted) while connected, and any third-party shares here will pause.'
+        : ' Any third-party shares on this ship will pause while connected.';
+      if (!confirm('Connect this ship as a co-owner of ' + ahost + '?' + warn)) return;
+      b.disabled = true;
+      post('/owners/accept', { host: ahost }).then(function () {
+        resetAfterModeChange();
+        say('connected to ' + ahost);
+        loadOwners().then(function () { refresh(true); });
+      }).catch(function (e) { b.disabled = false; oops(e); });
+    } else if (b.dataset.ownerDecline) {
+      var xhost = b.dataset.ownerDecline;
+      b.disabled = true;
+      post('/owners/decline', { host: xhost }).then(function () {
+        say('declined co-owner offer from ' + xhost); loadOwners().then(function () { refresh(true); });
+      }).catch(function (e) { b.disabled = false; oops(e); });
+    } else if (b.dataset.ownerLeave) {
+      if (!confirm('Disconnect from the primary ship and return to this ship\'s local Orrery?')) return;
+      b.disabled = true;
+      post('/owners/leave', {}).then(function () {
+        resetAfterModeChange();
+        say('disconnected from primary ship');
+        loadOwners().then(function () { refresh(true); });
+      }).catch(function (e) { b.disabled = false; oops(e); });
+    } else if (b.dataset.ownerRetry) {
+      loadOwners().then(function () { refresh(true); });
     } else if (b.dataset.dumpSend) {
       var df = document.getElementById('dump-form');
       if (!df) return;
@@ -3365,7 +3540,23 @@
     ev.preventDefault();
     loadDumpFile(f, ev.target);
   });
-  refresh(true);
+  if (ownerBannerEl) {
+    ownerBannerEl.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.ownerRetry) { loadOwners().then(function () { refresh(true); }); }
+      else if (b.dataset.ownerLeave) {
+        if (!confirm('Disconnect from the primary ship and return to this ship\'s local Orrery?')) return;
+        b.disabled = true;
+        post('/owners/leave', {}).then(function () {
+          resetAfterModeChange();
+          say('disconnected from primary ship');
+          loadOwners().then(function () { refresh(true); });
+        }).catch(function (err) { b.disabled = false; oops(err); });
+      }
+    });
+  }
+  loadOwners().then(function () { refresh(true); });
   api('/dumps').then(updateDumpBadge).catch(function () {});
   stream();
   setInterval(function () { if (!document.hidden) refresh(); }, 60000);

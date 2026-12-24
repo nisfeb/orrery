@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""co-owner-matrix.py HOST HJAR PEER PJAR
+Two-ship gate for Trusted Co-Owner Ships (Phase 1: Slice 1a + Slice 1b).
+HOST is the primary ship; PEER connects as a co-owner delegate.
+
+Verifies:
+  - Pairing handshake (POST /api/owners -> offer -> POST /api/owners/accept)
+  - Overlapping-share precondition (refuses pairing while body/sphere shares link the pair)
+  - Full owner read & write parity from PEER (sensitive attrs, private rows,
+    observe/retract/correct/merge/delete, propose/approve/claim/done)
+  - Attribution forcing: payload by:'page' from PEER is recorded as owner/<PEER>
+  - Cross-ship owner claim handoff: claim on PEER, complete on HOST
+  - Talon / bearer key forwarding through PEER (respecting key scope)
+  - Primary-only 403 boundaries on PEER (co-owner add/drop, client mint/revoke,
+    export, import)
+  - Proxied calendar list route (GET /api/calendar/calendars)
+  - Live beacon fan-out (write on HOST advances PEER's /beacon/rev)
+  - Atomic watches (POST /api/watches, DELETE /api/watches/<id>) & GET /api/brief
+  - MCP tool parity on PEER (if MCP server is enabled on PEER)
+  - Disconnect & revoke lifecycle, beacon bump on mode change, preserved local store
+Safe to rerun: cleans up all created test bodies, actions, keys, watches, and pairing."""
+import secrets, sys, time
+from datetime import datetime, timezone
+from gate import fails, check, wait, dictish, listish, iso
+import gate
+
+HOST, HJAR, PEER, PJAR = sys.argv[1:5]
+HOSTNAME, PEERNAME = (str(gate.curl('GET', b + '/~/host')[1]).strip() for b in (HOST, PEER))
+RUN = secrets.token_hex(3)
+NOW = datetime.now(timezone.utc)
+
+
+def api(base, jar, method, path, body=None, headers=None):
+    return gate.curl(method, base + '/apps/orrery/api' + path, body, jar=jar, headers=headers)
+
+
+def host(method, path, body=None, headers=None): return api(HOST, HJAR, method, path, body, headers)
+def peer(method, path, body=None, headers=None): return api(PEER, PJAR, method, path, body, headers)
+
+
+def peer_beacon():
+    c, d = gate.curl('GET', PEER + '/grubbery/api/peek/apps/shell/desks/orrery.desk/desk/data/orrery.orrery_app/beacon/rev', jar=PJAR)
+    try:
+        return int(d)
+    except Exception:
+        return 0
+
+
+def mcp(base, jar, tool_name, tool_args):
+    body = {
+        'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
+        'params': {
+            'name': 'call_tool',
+            'arguments': {
+                'tool_name': tool_name,
+                'tool_args': tool_args,
+                'path': '/apps/shell/desks/orrery.desk/desk',
+            },
+        },
+    }
+    return gate.curl('POST', base + '/mcp', body, jar=jar)
+
+
+LOCAL_BODY = 'thing/co-local-' + RUN
+SENS_BODY = 'person/co-sens-' + RUN
+WORK_BODY = 'thing/co-work-' + RUN
+MERGE_FROM = 'thing/co-mfrom-' + RUN
+MERGE_INTO = 'thing/co-minto-' + RUN
+WATCH_ID = 'co-watch-' + RUN
+MINTED_KEY_ID = None
+
+print('== co-owner ships gate between primary', HOSTNAME, 'and delegate', PEERNAME)
+
+# Clean any leftover pairing from an aborted run
+peer('POST', '/owners/leave', {})
+host('DELETE', '/owners/' + PEERNAME)
+peer('POST', '/owners/decline', {'host': HOSTNAME})
+
+# Seed a local body on PEER to verify local data is preserved across delegate mode
+c, _ = peer('POST', '/observe', {
+    'bodies': [{'id': LOCAL_BODY, 'name': 'Local Before Pairing'}],
+    'observations': [{'subject': LOCAL_BODY, 'attr': 'status', 'value': 'local-only', 'at': iso(NOW), 'conf': 100,
+                      'source': {'kind': 'matrix', 'id': 'co-' + RUN}}],
+})
+check('peer seeds local body before pairing', c == 200, c)
+
+# Seed a sensitive attribute on HOST
+c, _ = host('POST', '/observe', {
+    'bodies': [{'id': SENS_BODY, 'name': 'Sensitive Subject'}],
+    'observations': [{'subject': SENS_BODY, 'attr': 'health', 'value': 'bp-normal-' + RUN, 'at': iso(NOW), 'conf': 100,
+                      'source': {'kind': 'matrix', 'id': 'co-' + RUN}}],
+})
+check('host seeds sensitive attribute', c == 200, c)
+
+# Precondition: overlapping body share blocks co-owner pairing
+c, _ = host('POST', '/share', {'id': SENS_BODY, 'ship': PEERNAME, 'mode': 'read'})
+check('host temporarily shares a body with peer', c == 200, c)
+c, d = host('POST', '/owners', {'ship': PEERNAME, 'label': 'work'})
+check('co-owner add refused while body share exists', c == 409, (c, d))
+host('DELETE', '/share/' + SENS_BODY + '/' + PEERNAME)
+
+# Mint a scoped key on HOST to verify Talon / Bearer forwarding through PEER
+c, kd = host('POST', '/clients', {
+    'name': 'co-owner-talon-' + RUN,
+    'by': 'co-talon-' + RUN,
+    'scope': {'kinds': ['thing'], 'actions': ['task'], 'write': True},
+})
+check('host mints scoped bearer key', c == 200 and bool(dictish(kd).get('token')), (c, kd))
+MINTED_KEY_ID = dictish(kd).get('id')
+TOKEN = dictish(kd).get('token', '')
+
+try:
+    # 1. Pairing handshake
+    c, d = host('POST', '/owners', {'ship': PEERNAME, 'label': 'work'})
+    check('primary invites delegate', c == 200 and dictish(d).get('ok') is True, (c, d))
+
+    def has_offer():
+        rc, rd = peer('GET', '/owners')
+        return rc == 200 and any(dictish(o).get('host') == HOSTNAME for o in listish(dictish(rd).get('offers')))
+
+    check('delegate receives co-owner offer', wait(has_offer, 30), peer('GET', '/owners'))
+
+    c, d = peer('POST', '/owners/accept', {'host': HOSTNAME})
+    check('delegate accepts co-owner offer', c == 200 and dictish(d).get('primary') == HOSTNAME, (c, d))
+
+    # Wait for shell to apply /orrery/orrery-owners usergroup and first RPC to succeed
+    def rpc_ready():
+        rc, rd = peer('GET', '/body/' + SENS_BODY)
+        return rc == 200 and dictish(dictish(dictish(rd).get('attrs')).get('health')).get('value') == 'bp-normal-' + RUN
+
+    check('delegate reads primary sensitive attribute over RPC', wait(rpc_ready, 45), peer('GET', '/body/' + SENS_BODY))
+
+    # 2. Primary-only 403 boundaries on delegate
+    for label, meth, path, body in [
+        ('add co-owner', 'POST', '/owners', {'ship': '~zod'}),
+        ('drop co-owner', 'DELETE', '/owners/' + HOSTNAME, None),
+        ('mint key', 'POST', '/clients', {'name': 'bad', 'scope': {'kinds': ['thing'], 'actions': [], 'write': False}}),
+        ('revoke key', 'DELETE', '/clients/' + str(MINTED_KEY_ID), None),
+        ('export', 'GET', '/export', None),
+        ('import', 'POST', '/import', {}),
+    ]:
+        rc, rd = peer(meth, path, body)
+        check('delegate refuses primary-only ' + label + ' with 403', rc == 403, (rc, rd))
+
+    # 3. Attribution forcing: payload by:'page' becomes owner/<PEERNAME>
+    c, d = peer('POST', '/observe', {
+        'bodies': [{'id': WORK_BODY, 'name': 'Work Item'}],
+        'observations': [{'subject': WORK_BODY, 'attr': 'status', 'value': 'from-delegate', 'at': iso(NOW),
+                          'conf': 100, 'by': 'page', 'source': {'kind': 'web', 'id': 'co-' + RUN}}],
+    })
+    check('delegate observes body on primary', c == 200, (c, d))
+    c, bd = host('GET', '/body/' + WORK_BODY)
+    obs_by = dictish(dictish(dictish(bd).get('attrs')).get('status')).get('by')
+    check('primary stores delegate write as owner/' + PEERNAME + ' (not page)', obs_by == 'owner/' + PEERNAME, obs_by)
+
+    # 4. Cross-ship owner claim handoff
+    c, ad = peer('POST', '/act', {'kind': 'task', 'title': 'Cross-ship claim ' + RUN, 'about': [WORK_BODY], 'by': 'page'})
+    check('delegate proposes action on primary', c == 200, (c, ad))
+    aid = dictish(ad).get('id')
+    if dictish(ad).get('status') == 'proposed':
+        c, _ = peer('POST', '/actions/' + aid, {'status': 'approved', 'by': 'page'})
+        check('delegate approves action on primary', c == 200, c)
+    c, _ = peer('POST', '/actions/' + aid, {'status': 'claimed', 'by': 'page'})
+    check('delegate claims action on primary', c == 200, c)
+    c, _ = host('POST', '/actions/' + aid, {'status': 'done', 'note': 'finished on primary'})
+    check('primary completes action claimed by delegate owner', c == 200, c)
+
+    # 5. Merge + Delete parity from delegate
+    peer('POST', '/observe', {
+        'bodies': [{'id': MERGE_FROM, 'name': 'MFrom'}, {'id': MERGE_INTO, 'name': 'MInto'}],
+        'observations': [{'subject': MERGE_FROM, 'attr': 'status', 'value': 'm1', 'at': iso(NOW), 'conf': 100,
+                          'source': {'kind': 'web', 'id': 'co-m-' + RUN}}],
+    })
+    c, _ = peer('POST', '/merge', {'from': MERGE_FROM, 'into': MERGE_INTO})
+    check('delegate merges bodies on primary', c == 200, c)
+    c, _ = peer('DELETE', '/body/' + MERGE_INTO)
+    check('delegate deletes body on primary', c == 200, c)
+
+    # 6. Talon / Bearer key forwarding through delegate
+    bh = {'Authorization': 'Bearer ' + TOKEN}
+    c, d = gate.curl('GET', PEER + '/apps/orrery/api/body/' + WORK_BODY, headers=bh)
+    check('bearer key reads in-scope thing via delegate', c == 200, (c, d))
+    c, d = gate.curl('GET', PEER + '/apps/orrery/api/body/' + SENS_BODY, headers=bh)
+    check('bearer key blocked from out-of-scope person via delegate', c in (403, 404), (c, d))
+
+    # 7. Calendar list proxy, GET /api/brief, and atomic watches
+    c, d = peer('GET', '/calendar/calendars')
+    check('delegate proxies /calendar/calendars', c == 200 and isinstance(d, list), (c, d))
+    c, d = peer('GET', '/brief')
+    check('delegate proxies /brief', c == 200 and 'bodies' in dictish(d), (c, d))
+    c, d = peer('POST', '/watches', {'id': WATCH_ID, 'type': 'renewal', 'label': 'Test', 'subject': WORK_BODY, 'renews_on': '2027-01-01'})
+    check('delegate adds watch atomically via POST /watches', c == 200, (c, d))
+    c, d = peer('DELETE', '/watches/' + WATCH_ID)
+    check('delegate drops watch atomically via DELETE /watches/<id>', c == 200, (c, d))
+
+    # 8. Live beacon fan-out
+    rev0 = peer_beacon()
+    host('POST', '/observe', {
+        'bodies': [],
+        'observations': [{'subject': WORK_BODY, 'attr': 'notes', 'value': 'beacon-ping-' + RUN, 'at': iso(NOW),
+                          'conf': 100, 'source': {'kind': 'matrix', 'id': 'co-bcn-' + RUN}}],
+    })
+    check('write on primary advances delegate /beacon/rev', wait(lambda: peer_beacon() > rev0, 15), (rev0, peer_beacon()))
+
+    # 9. Slice 1b: MCP parity on delegate (when /mcp responds)
+    mc, md = mcp(PEER, PJAR, 'orrery_brief', {})
+    if mc == 200:
+        check('MCP orrery_brief on delegate returns primary data', WORK_BODY in str(md), md)
+    else:
+        print('  skip MCP checks on delegate (/mcp answered %s)' % mc)
+
+    # 10. Disconnect & local store restoration
+    rev_before_leave = peer_beacon()
+    c, d = peer('POST', '/owners/leave', {})
+    check('delegate disconnects cleanly', c == 200 and dictish(d).get('left') == HOSTNAME, (c, d))
+    check('local /beacon/rev bumped on leave', peer_beacon() != rev_before_leave, (rev_before_leave, peer_beacon()))
+    c, d = peer('GET', '/body/' + LOCAL_BODY)
+    check('delegate local store restored intact after leave', c == 200, (c, d))
+    c, d = peer('GET', '/body/' + SENS_BODY)
+    check('primary sensitive body no longer visible on delegate after leave', c == 404, (c, d))
+finally:
+    peer('POST', '/owners/leave', {})
+    host('DELETE', '/owners/' + PEERNAME)
+    if MINTED_KEY_ID:
+        host('DELETE', '/clients/' + str(MINTED_KEY_ID))
+    for bid in (SENS_BODY, WORK_BODY, MERGE_FROM, MERGE_INTO):
+        host('DELETE', '/body/' + bid)
+    peer('DELETE', '/body/' + LOCAL_BODY)
+
+if fails:
+    print('FAILED:', len(fails))
+    sys.exit(1)
+print('ALL OK')

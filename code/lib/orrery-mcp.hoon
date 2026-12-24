@@ -224,4 +224,187 @@
   =/  entry=json
     (pairs:enjs:format ~[['id' s+id] ['ok' b+&] ['existing' b+|(u.ex (~(has in seen) id))]])
   (obs-results t.items known (~(put in seen) id) [entry acc])
+::  ==  co-owner delegate forwarding (Slice 1b)
+::
+++  remote-primary
+  =/  m  (fiber:fiber:nexus ,(unit [pri=@p pid=@ta]))
+  ^-  form:m
+  ;<  ow=json  bind:m  (read-json / %'owners.json')
+  =/  pri=(unit @p)  (primary-of:orr ow)
+  ?~  pri  (pure:m ~)
+  =/  pid=@t  (pair-id-of-primary:orr ow)
+  ?:  |(=('' pid) !((sane %ta) pid))  (pure:m ~)
+  (pure:m `[u.pri `@ta`pid])
+++  q-pairs
+  |=  [args=(map @t json) keys=(list @t)]
+  ^-  (list [@t @t])
+  %+  murn  keys
+  |=  k=@t
+  ^-  (unit [@t @t])
+  =/  v=(unit json)  (~(get by args) k)
+  ?~  v  ~
+  ?-  -.u.v
+    %s  ?:(=('' p.u.v) ~ `[k p.u.v])
+    %n  `[k p.u.v]
+    %b  `[k ?:(p.u.v '1' '0')]
+    *   ~
+  ==
+::  +remote-call: subscribe-before-poke rendezvous on /mcp-reply via
+::  local /rpc.sig, so the mcp nexus never needs remote Ames permissions
+::
+++  remote-call
+  |=  [pri=@p pid=@ta meth=@t suffix=path q=(list [@t @t]) body=json]
+  =/  m  (fiber:fiber:nexus ,tool-result:tools)
+  ^-  form:m
+  ;<  now=@da  bind:m  get-time:io
+  ;<  eny=@uvJ  bind:m  get-entropy:io
+  =/  id=@ta  (rap 3 'mcp-' (scot %ud (ms-of:orr now)) '-' (scot %ux (end [3 4] eny)) ~)
+  =/  dir-road=road:tarball  [%& %| (weld base /mcp-reply)]
+  ::  1. keep /mcp-reply directory and consume initial bond BEFORE poking
+  ;<  kw=wire  bind:m  (nonce:io /mcp-k)
+  ;<  *  bind:m  (keep:io kw dir-road ~)
+  ::  2. poke local /rpc.sig to forward mcp-call to primary
+  =/  body-t=@t  ?~(body '' (en:json:html body))
+  =/  req=rpc-req:orr  [pid id %mcp %owner '' meth suffix q body-t `(add now ~s30)]
+  =/  wrap=json  (pairs:enjs:format ~[['op' s+'mcp-call'] ['id' s+id] ['req' (en-rpc-req:orr req)]])
+  ;<  ~  bind:m  (send-dart:io %node /mcp-go [%& %& base %'rpc.sig'] %poke [[/ %json] wrap])
+  ;<  tw=wire  bind:m  (nonce:io /mcp-to)
+  ;<  ~  bind:m  (set-timer:io tw (add now ~s30))
+  ::  3. wait for our /mcp-reply/<id> file to appear (ignoring other replies)
+  =/  got=?  |
+  |-
+  ;<  ev=?(%news %done-no)  bind:m
+    |=  input:fiber:nexus
+    :+  ~  q.state
+    ?+  in  [%skip ~]
+        ~  [%wait ~]
+        [~ %pack * *]  [%skip ~]
+        [~ %veto *]    [%done %done-no]
+        [~ %news * *]
+      ?.(=(kw wire.u.in) [%skip ~] [%done %news])
+        [~ %poke * *]
+      ?.  =([/ %timer-wake] p.sage.u.in)  [%skip ~]
+      ?.(=(tw !<(path q.sage.u.in)) [%skip ~] [%done %done-no])
+    ==
+  ?:  =(%done-no ev)
+    ;<  ~  bind:m  (cancel-timer:io tw)
+    ;<  ~  bind:m  (send-dart:io %node kw dir-road %drop ~)
+    (pure:m (fail (rap 3 'primary ship ' (scot %p pri) ' did not answer in time' ~)))
+  ;<  ex=(unit ?)  bind:m  (exists /mcp-reply id)
+  ?.  =(`& ex)  $
+  ;<  ~  bind:m  (cancel-timer:io tw)
+  ;<  ~  bind:m  (send-dart:io %node kw dir-road %drop ~)
+  ;<  rj=json  bind:m  (read-json /mcp-reply id)
+  ;<  ~  bind:m
+    (send-dart:io %node /mcp-cl [%& %& base %'rpc.sig'] %poke [[/ %json] (pairs:enjs:format ~[['op' s+'mcp-cull'] ['id' s+id]])])
+  =/  rep=(unit rpc-reply:orr)  (de-rpc-reply:orr rj)
+  ?~  rep  (pure:m (fail 'unreadable reply from primary ship'))
+  ?:  &((gte code.u.rep 200) (lth code.u.rep 300))
+    (pure:m [%text body.u.rep])
+  =/  ej=json  (fall (de:json:html body.u.rep) ~)
+  =/  msg=@t  (gs:orr ej 'error')
+  (pure:m (fail ?:(=(msg '') (rap 3 'primary answered ' (crip (a-co:co code.u.rep)) ~) msg)))
+::  +maybe-remote: if this ship is a co-owner delegate, dispatch one of
+::  the 16 MCP tools to the primary via +remote-call; ~ if local
+::
+++  maybe-remote
+  |=  [tool=@tas args=(map @t json)]
+  =/  m  (fiber:fiber:nexus ,(unit tool-result:tools))
+  ^-  form:m
+  ;<  rp=(unit [pri=@p pid=@ta])  bind:m  remote-primary
+  ?~  rp  (pure:m ~)
+  =/  go
+    |=  [meth=@t suf=path q=(list [@t @t]) bod=json]
+    =/  n  (fiber:fiber:nexus ,(unit tool-result:tools))
+    ;<  r=tool-result:tools  bind:n  (remote-call pri.u.rp pid.u.rp meth suf q bod)
+    (pure:n `r)
+  ?+  tool  (pure:m ~)
+      %orrery-state
+    (go 'GET' /api/state (q-pairs args ~['at' 'kind' 'brief']) ~)
+      %orrery-brief
+    (go 'GET' /api/brief (q-pairs args ~['at' 'kind']) ~)
+      %orrery-body
+    =/  id=(unit @t)  (arg args 'id')
+    ?~  id  (pure:m `(fail 'id: required'))
+    =/  pk  (parse-bid:orr u.id)
+    ?~  pk  (pure:m `(fail 'id: expected <kind>/<slug>'))
+    (go 'GET' /api/body/[kind.u.pk]/[slug.u.pk] (q-pairs args ~['at']) ~)
+      %orrery-resolve
+    (go 'GET' /api/resolve (q-pairs args ~['q']) ~)
+      %orrery-search
+    (go 'GET' /api/query (q-pairs args ~['q' 'kind' 'sphere' 'since' 'limit']) ~)
+      %orrery-rows
+    (go 'GET' /api/rows (q-pairs args ~['source' 'source_id' 'by' 'attr' 'kind' 'subject' 'status' 'since' 'until' 'limit' 'offset']) ~)
+      %orrery-observe
+    =/  who=@t  (fall (arg-nonempty args 'by') 'mcp')
+    =/  bodies=json  (arg-json args 'bodies')
+    =/  obs=json     (arg-json args 'observations')
+    ?.  |(?=(~ bodies) ?=([%a *] bodies))  (pure:m `(fail 'bodies: expected an array'))
+    ?.  ?=([%a *] obs)  (pure:m `(fail 'observations: expected an array'))
+    =/  obs2=(list json)
+      %+  turn  p.obs
+      |=  o=json
+      ?.  ?=([%o *] o)  o
+      ?:  !=('' (gs:orr o 'by'))  o
+      (set-key:orr o 'by' s+who)
+    (go 'POST' /api/observe ~ (pairs:enjs:format ~[['bodies' ?~(bodies [%a ~] bodies)] ['observations' a+obs2]]))
+      %orrery-retract
+    =/  who=@t  (fall (arg-nonempty args 'by') 'mcp')
+    (go 'POST' /api/retract ~ (set-key:orr [%o args] 'by' s+who))
+      %orrery-correct
+    =/  mode=@t  (fall (arg-nonempty args 'action') 'strike')
+    ?:  =('list' mode)  (go 'GET' /api/corrections ~ ~)
+    ?:  =('undo' mode)
+      =/  id=(unit @t)  (arg-nonempty args 'id')
+      ?~  id  (pure:m `(fail 'id: required for undo'))
+      ?.  ((sane %ta) u.id)  (pure:m `(fail (cat 3 'no correction ' u.id)))
+      (go 'DELETE' /api/corrections/[`@ta`u.id] ~ ~)
+    ?.  =('strike' mode)  (pure:m `(fail 'action: expected "strike", "list", or "undo"'))
+    =/  who=@t  (fall (arg-nonempty args 'by') 'mcp')
+    (go 'POST' /api/correct ~ (set-key:orr [%o (~(del by args) 'action')] 'by' s+who))
+      %orrery-merge
+    (go 'POST' /api/merge ~ [%o args])
+      %orrery-act
+    =/  who=@t  (fall (arg-nonempty args 'by') 'mcp')
+    (go 'POST' /api/act ~ (set-key:orr [%o args] 'by' s+who))
+      %orrery-actions
+    =/  id=(unit @t)  (arg-nonempty args 'id')
+    ?^  id
+      ?.  ((sane %ta) u.id)  (pure:m `(fail 'no such action'))
+      =/  st=(unit @t)  (arg-nonempty args 'status')
+      ?~  st  (pure:m `(fail 'status: required to move an action'))
+      =/  who=@t  (fall (arg-nonempty args 'by') 'mcp')
+      (go 'POST' /api/actions/[`@ta`u.id] ~ (set-key:orr [%o (~(del by args) 'id')] 'by' s+who))
+    (go 'GET' /api/actions (q-pairs args ~['status' 'since' 'limit']) ~)
+      %orrery-rules
+    =/  mode=@t  (fall (arg-nonempty args 'action') 'list')
+    ?:  =('list' mode)  (go 'GET' /api/rules ~ ~)
+    ?:  =('delete' mode)
+      =/  id=(unit @t)  (arg-nonempty args 'id')
+      ?~  id  (pure:m `(fail 'id: required for delete'))
+      ?.  ((sane %ta) u.id)  (pure:m `(fail (cat 3 'no rule ' u.id)))
+      (go 'DELETE' /api/rules/[`@ta`u.id] ~ ~)
+    ?.  =('add' mode)  (pure:m `(fail 'action: expected "list", "add", or "delete"'))
+    (go 'POST' /api/rules ~ [%o (~(del by args) 'action')])
+      %orrery-watches
+    =/  mode=@t  (fall (arg-nonempty args 'action') 'list')
+    ?:  =('list' mode)  (go 'GET' /api/watches ~ ~)
+    ?:  =('remove' mode)
+      =/  id=(unit @t)  (arg-nonempty args 'id')
+      ?~  id  (pure:m `(fail 'id: required for remove'))
+      ?.  ((sane %ta) u.id)  (pure:m `(fail (cat 3 'no watch ' u.id)))
+      (go 'DELETE' /api/watches/[`@ta`u.id] ~ ~)
+    ?.  =('add' mode)  (pure:m `(fail 'action: expected "list", "add", or "remove"'))
+    (go 'POST' /api/watches ~ [%o (~(del by args) 'action')])
+      %orrery-schema
+    =/  has=(unit json)  (~(get by args) 'schema')
+    ?:  ?=(?(~ [~ ~]) has)  (go 'GET' /api/schema ~ ~)
+    (go 'PUT' /api/schema ~ (need has))
+      %orrery-preferences
+    =/  has-s=?  (~(has by args) 'style')
+    =/  has-p=?  (~(has by args) 'preferences')
+    ?.  |(has-s has-p)  (go 'GET' /api/preferences ~ ~)
+    =/  who=@t  (fall (arg-nonempty args 'by') 'mcp')
+    (go 'PUT' /api/preferences ~ (set-key:orr [%o args] 'by' s+who))
+  ==
 --

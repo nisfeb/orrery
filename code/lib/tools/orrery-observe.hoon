@@ -21,6 +21,8 @@
   =/  m  (fiber:fiber:nexus ,tool-result:tools)
   ^-  form:m
   ;<  st=tool-state:tools  bind:m  (get-state-as:io ,tool-state:tools)
+  ;<  rem=(unit tool-result:tools)  bind:m  (maybe-remote:om %orrery-observe args.st)
+  ?^  rem  (pure:m u.rem)
   =/  who=@t  (fall (arg-nonempty:om args.st 'by') 'mcp')
   =/  bodies=json  (arg-json:om args.st 'bodies')
   =/  observations=json  (arg-json:om args.st 'observations')

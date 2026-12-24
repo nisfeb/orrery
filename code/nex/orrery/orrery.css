@@ -145,3 +145,8 @@ details#tidy li.done > a { text-decoration: line-through; color: var(--muted); }
 .dump-item:first-child { border-top: none; padding-top: 0; }
 .dump-preview { font-size: .9em; white-space: pre-wrap; max-height: 8rem; overflow: auto; }
 .dump-cands { display: flex; flex-wrap: wrap; gap: .4rem; margin: .4rem 0; }
+.owner-badge { font-size: .8rem; padding: .15rem .5rem; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); text-decoration: none; white-space: nowrap; }
+.owner-badge:hover { color: var(--fg); border-color: var(--fg); }
+.owner-banner { max-width: 68rem; margin: .5rem auto 0; padding: .5rem .9rem; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-size: .9rem; display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.owner-banner.warn { border-color: #c53030; }
+.owner-banner[hidden] { display: none; }

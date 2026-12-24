@@ -522,6 +522,8 @@
     (expect-eq !>('ok') !>((why 'n' (crip (reap 64 'b')) sc)))
     ::  a name the ship signs its own writes with, or a ship's, is refused
     (expect-eq !>('writes as (by): that name is one the ship signs its own writes with') !>((why 'n' 'owner' sc)))
+    (expect-eq !>('writes as (by): that name is one the ship signs its own writes with') !>((why 'n' 'owner/~zod' sc)))
+    (expect-eq !>('writes as (by): that name is one the ship signs its own writes with') !>((why 'n' 'owner/anything' sc)))
     (expect-eq !>('writes as (by): that name is one the ship signs its own writes with') !>((why 'n' '~zod' sc)))
     (expect-eq !>('writes as (by): that name is one the ship signs its own writes with') !>((why 'calendar' '' sc)))
     (expect-eq !>('scope: expected an object') !>((why 'n' 'b' s+'x')))
