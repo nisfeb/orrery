@@ -851,6 +851,223 @@ ok('a card has a heading, a body and the extras', cardHtml.includes('<h2>') && c
 const dlgHtml = render.dialog('Stop sharing', '<p>They keep what they have.</p>', [{ label: 'Stop', attr: 'data-confirm', danger: true }, { label: 'Cancel', attr: 'data-close' }]);
 ok('a dialog has a title, a body and buttons that carry data attributes', dlgHtml.includes('Stop sharing') && dlgHtml.includes('They keep what they have.') && dlgHtml.includes('data-confirm') && dlgHtml.includes('data-close') && !/\son\w+=/.test(dlgHtml));
 
+// ---- frame: requests per screen, late answers, the cache ----
+const OLD_REQUESTS = { explore: 3, bodies: 1, inbox: 1, spheres: 1, body: 2, dump: 2, settings: 1, keys: 2, sharing: 7 };
+ok('Today loads no more than the old first screen', render.needs('today', '').length <= OLD_REQUESTS.explore);
+ok('every old screen loads no more than it did', Object.keys(OLD_REQUESTS).every((k) => {
+  const r = render.route({ explore: '#explore', bodies: '#bodies', inbox: '#inbox', spheres: '#spheres', body: '#body/thing/x', dump: '#dump', settings: '#settings', keys: '#keys', sharing: '#sharing' }[k]);
+  return render.needs(r.area, r.tab, r.id, r.name).length <= OLD_REQUESTS[k];
+}), Object.keys(OLD_REQUESTS).map((k) => k));
+ok('a body asks for itself by id', render.needs('world', 'thing', 'thing/x', 'body')[0] === '/body/thing/x');
+ok('an unknown screen needs only the state, and the Journal stand-in nothing', render.needs('world', 'x', '', 'nosuch').join() === '/state' && render.needs('journal', 'day').length === 0);
+ok('a late answer for another tab is dropped', !render.isCurrent('world/graph', 'world/map') && render.isCurrent('world/map', 'world/map'));
+ok('an opened tab is drawn from its last answer until rev moves', (() => { const c = render.tabCache; c.put('a', 5, 'x');
+  const same = c.get('a', 5) === 'x', moved = c.get('a', 6) === undefined; c.put('b', 1, 'y'); c.drop('b'); return same && moved && c.get('b', 1) === undefined; })());
+ok('a silent main ship turns writes off', !render.mayWrite(coErr) && render.mayWrite(coDelegate) && !render.mayWrite(coPerm) && render.mayWrite(null) && render.mayWrite(coPrimary));
+const writeBtns = '<p><button data-x="1">save</button></p>';
+ok('mainOnly turns a control off and names the main ship', (() => { const h = render.mainOnly(coDelegate, writeBtns); return h.includes('disabled') && h.includes('~zod') && h.includes('<button'); })());
+ok('mainOnly leaves the main ship alone', render.mainOnly(coPrimary, writeBtns) === writeBtns && render.mainOnly(null, writeBtns) === writeBtns);
+
+// ---- frame: every ship route has a place on the page ----
+const shipRoutes = [...lib.matchAll(/&\(=\('(\w+)' meth\)\s+\?=\(\[%api ([^\]]*?)\s*~\] suffix\)\)/g)]
+  .map((m) => m[1] + ' /' + m[2].trim().split(/\s+/).map((s) => s === '@' ? '@' : s.replace(/^%/, '')).join('/'));
+// one row per route: text the script must hold, or { skip: why }, or { stage: n } for a screen built later.
+// One block per area, so a lane edits only its own rows.
+const COVER = {};
+// ---- COVER: today and inbox ----
+Object.assign(COVER, {
+  'POST /act': { skip: "for agents and keys" },
+  'GET /actions': "'/actions?",
+  'POST /actions/@': "'/actions/' +",
+  'POST /actions/@/refine': "'/refine'",
+  'POST /instruct': "'/instruct'",
+  'POST /generate': "'/generate'",
+  'POST /actions/@/assign': "'/assign'",
+  'POST /actions/@/priority': "'/priority'",
+  'POST /actions/@/snooze': "'/snooze'",
+  'POST /actions/@/due': { stage: 4 },
+});
+// ---- COVER: sharing ----
+Object.assign(COVER, {
+  'POST /share': "'/share'",
+  'DELETE /share/@/@/@': "'/share/' +",
+  'GET /shares': "'/shares'",
+  'POST /accept': "'/accept'",
+  'POST /decline': "'/decline'",
+  'POST /sync': "'/sync'",
+  'POST /clients': "'/clients'",
+  'GET /clients': "'/clients'",
+  'DELETE /clients/@': "'/clients/' +",
+  'GET /location': "'/location'",
+  'POST /sphere-share': "'/sphere-share'",
+  'DELETE /sphere-share/@/@/@': "'/sphere-share/' +",
+  'POST /sphere-accept': "'/sphere-accept'",
+  'POST /private': "'/private'",
+  'GET /pairing': "'/pairing'",
+  'GET /private': "'/private'",
+  'POST /sphere-decline': "'/sphere-decline'",
+  'POST /sphere-leave': "'/sphere-leave'",
+  'POST /leave': "'/leave'",
+  'POST /pairing': "'/pairing'",
+  'POST /location/share': "'/location/share'",
+  'DELETE /location/share/@': "'/location/share/' +",
+  'POST /location/accept': "'/location/accept'",
+  'POST /location/decline': "'/location/decline'",
+  'GET /owners': "'/owners'",
+  'POST /owners': "'/owners'",
+  'DELETE /owners/@': "'/owners/' +",
+  'POST /owners/accept': "'/owners/accept'",
+  'POST /owners/decline': "'/owners/decline'",
+  'POST /owners/leave': "'/owners/leave'",
+});
+// ---- COVER: world ----
+Object.assign(COVER, {
+  'GET /state': "'/state'",
+  'GET /body/@/@': "'/body/' +",
+  'GET /body/@/@/prep': "'/prep'",
+  'GET /radar': "'/radar'",
+  'DELETE /body/@/@': "'/body/' +",
+  'GET /query': "'/query?",
+  'GET /resolve': { skip: "for agents and keys, a name to an id" },
+  'POST /observe': "'/observe'",
+  'POST /retract': "'/retract'",
+  'POST /bodies': { skip: "for agents and keys" },
+  'POST /merge': "'/merge'",
+  'POST /correct': "'/correct'",
+  'GET /corrections': "'/corrections/'",
+  'DELETE /corrections/@': "'/corrections/' +",
+  'GET /watches': { stage: 10 },
+  'PUT /watches': { stage: 10 },
+  'GET /verdicts': { skip: "its answer comes inside GET /explore" },
+  'GET /explore': "'/explore'",
+  'GET /rows': "'/rows?",
+  'GET /world': { skip: "for agents and keys" },
+  'POST /watches': { stage: 10 },
+  'DELETE /watches/@': { stage: 10 },
+});
+// ---- COVER: capture and journal ----
+Object.assign(COVER, {
+  'POST /follow': { skip: "asked by name from a device" },
+  'GET /follow': { stage: 11 },
+  'POST /position': { skip: "comes from a device" },
+  'POST /follow/wake': { stage: 11 },
+  'POST /browsing': { stage: 11 },
+  'GET /browsing': { stage: 11 },
+  'GET /browsing/settings': "'/browsing/settings'",
+  'PUT /browsing/settings': "'/browsing/settings'",
+  'GET /browsing/last': { skip: 'its answer comes inside GET /settings' },
+  'POST /browsing/wake': "'/browsing/wake'",
+  'GET /browsing/page': { stage: 11 },
+  'GET /browsing/recent': { stage: 11 },
+  'POST /browsing/file': { stage: 11 },
+  'POST /browsing/unrelate': { stage: 11 },
+  'POST /browsing/place': { stage: 11 },
+  'GET /brief/last': { skip: 'its answer comes inside GET /settings' },
+  'GET /briefs': { stage: 11 },
+  'GET /briefs/@': { stage: 11 },
+  'GET /reviews': { stage: 11 },
+  'GET /reviews/@': { stage: 11 },
+  'GET /brief/map': "'/brief/map?",
+  'POST /health': { stage: 11 },
+  'GET /health': { stage: 11 },
+  'POST /work': { stage: 11 },
+  'GET /work': { stage: 11 },
+  'GET /review/last': { skip: 'its answer comes inside GET /settings' },
+  'POST /review/wake': "'/review/wake'",
+  'GET /evening/last': { stage: 11 },
+  'GET /weather': { stage: 11 },
+  'POST /brief/wake': "'/brief/wake'",
+  'GET /dumps': "'/dumps'",
+  'GET /dumps/@': "'/dumps/' +",
+  'POST /dump': "'/dump'",
+  'POST /dumps/@/assign': "'/assign'",
+  'POST /dumps/@/retry': "'/retry'",
+  'DELETE /dumps/@': "'/dumps/' +",
+  'GET /brief': { skip: "for agents and keys" },
+});
+// ---- COVER: settings ----
+Object.assign(COVER, {
+  'GET /settings': "'/settings'",
+  'GET /preferences': "'/preferences'",
+  'POST /unalias': "'/unalias'",
+  'PUT /preferences': "'/preferences'",
+  'GET /schema': "'/schema'",
+  'PUT /schema': "'/schema'",
+  'GET /policy': "'/policy'",
+  'PUT /policy': "'/policy'",
+  'GET /rules': "'/rules'",
+  'POST /rules': "'/rules'",
+  'DELETE /rules/@': "'/rules/' +",
+  'POST /pause': "'/pause'",
+  'GET /templates': "'/templates'",
+  'PUT /templates/@': "'/templates/' +",
+  'DELETE /templates/@': "'/templates/' +",
+  'POST /templates/@/apply': "'/apply'",
+  'GET /generator': "'/generator'",
+  'PUT /generator': "'/generator'",
+  'GET /armillary': { skip: "its answer comes inside GET /settings" },
+  'POST /armillary/follow': "'/armillary/follow'",
+  'GET /generator/last': { skip: 'its answer comes inside GET /settings' },
+  'POST /reconcile': "'/reconcile'",
+  'GET /reconcile/last': { skip: 'its answer comes inside GET /settings' },
+  'GET /telegram': "'/telegram'",
+  'PUT /telegram': "'/telegram'",
+  'GET /telegram/last': { skip: 'its answer comes inside GET /settings' },
+  'POST /telegram/webhook': "'/telegram/webhook'",
+  'GET /telegram/webhook': "'/telegram/webhook'",
+  'POST /telegram/wake': "'/telegram/wake'",
+  'GET /chat': "'/chat'",
+  'PUT /chat': "'/chat'",
+  'GET /chat/last': { skip: 'its answer comes inside GET /settings' },
+  'POST /chat/wake': "'/chat/wake'",
+  'GET /chat/peek': { stage: 11 },
+  'GET /version': { skip: "checked by deploy scripts" },
+  'GET /chat/lists': { skip: 'its answer comes inside GET /settings' },
+  'GET /chat/dms': { skip: 'its answer comes inside GET /settings' },
+  'GET /chat/channels': { skip: 'its answer comes inside GET /settings' },
+  'POST /read': { skip: "a reader pushes here" },
+  'DELETE /read/@': { stage: 12 },
+  'GET /travel': "'/travel'",
+  'PUT /travel': "'/travel'",
+  'GET /travel/last': { skip: 'its answer comes inside GET /settings' },
+  'POST /travel/wake': "'/travel/wake'",
+  'GET /read/settings': "'/read/settings'",
+  'PUT /read/settings': "'/read/settings'",
+  'GET /read/last': { skip: 'its answer comes inside GET /settings' },
+  'POST /read/wake': "'/read/wake'",
+  'GET /mail': "'/mail'",
+  'PUT /mail': "'/mail'",
+  'GET /mail/last': { skip: 'its answer comes inside GET /settings' },
+  'POST /mail/wake': "'/mail/wake'",
+  'GET /nudge/last': { skip: 'its answer comes inside GET /settings' },
+  'GET /rhythm': "'/rhythm'",
+  'GET /outdoors': "'/outdoors'",
+  'PUT /outdoors': "'/outdoors'",
+  'POST /geocode/wake': { skip: "a job, woken by the ship" },
+  'GET /search': "'/search'",
+  'PUT /search': "'/search'",
+  'PUT /rhythm': "'/rhythm'",
+  'POST /nudge/wake': { stage: 12 },
+  'GET /exec/last': { skip: 'its answer comes inside GET /settings' },
+  'GET /calendar/last': { skip: 'its answer comes inside GET /settings' },
+  'POST /exec/wake': "'/exec/wake'",
+  'GET /export': "'/export'",
+  'POST /import': "'/import?",
+  'GET /reins': "'/reins'",
+  'PUT /reins': "'/reins'",
+  'POST /reins/test': "'/reins/test'",
+  'POST /reins/wake': { stage: 12 },
+  'GET /reins/work': { stage: 12 },
+  'PUT /reins/work': { stage: 12 },
+  'GET /reins/work/last': { skip: 'its answer comes inside GET /settings' },
+  'GET /calendar/calendars': "'/calendar/calendars'",
+});
+ok('the route list was read', shipRoutes.length === 173, shipRoutes.length);
+ok('every ship route has a row', shipRoutes.filter((r) => !COVER[r]).length === 0, shipRoutes.filter((r) => !COVER[r]));
+ok('no row for a route that is gone', Object.keys(COVER).filter((r) => !shipRoutes.includes(r)).length === 0, Object.keys(COVER).filter((r) => !shipRoutes.includes(r)));
+ok('each covered route is used', Object.entries(COVER).filter(([, v]) => typeof v === 'string' && !src.includes(v)).length === 0, Object.entries(COVER).filter(([, v]) => typeof v === 'string' && !src.includes(v)).map(([k]) => k));
+ok('each row is a text, a skip with a reason, or a stage', Object.values(COVER).every((v) => typeof v === 'string' || (v && (v.skip || Number.isInteger(v.stage)))));
+
 // ---- checks: today and inbox ----
 // ---- checks: sharing ----
 // ---- checks: world ----
