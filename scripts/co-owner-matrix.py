@@ -31,7 +31,7 @@ NOW = datetime.now(timezone.utc)
 
 
 def api(base, jar, method, path, body=None, headers=None):
-    return gate.curl(method, base + '/apps/orrery/api' + path, body, jar=jar, headers=headers)
+    return gate.curl(method, base + '/apps/orrery/api' + path, body, jar=jar, headers=headers or ())
 
 
 def host(method, path, body=None, headers=None): return api(HOST, HJAR, method, path, body, headers)
@@ -118,7 +118,7 @@ try:
         rc, rd = peer('GET', '/owners')
         return rc == 200 and any(dictish(o).get('host') == HOSTNAME for o in listish(dictish(rd).get('offers')))
 
-    check('delegate receives co-owner offer', wait(has_offer, 30), peer('GET', '/owners'))
+    wait('delegate receives co-owner offer', has_offer, 30)
 
     c, d = peer('POST', '/owners/accept', {'host': HOSTNAME})
     check('delegate accepts co-owner offer', c == 200 and dictish(d).get('primary') == HOSTNAME, (c, d))
@@ -128,7 +128,7 @@ try:
         rc, rd = peer('GET', '/body/' + SENS_BODY)
         return rc == 200 and dictish(dictish(dictish(rd).get('attrs')).get('health')).get('value') == 'bp-normal-' + RUN
 
-    check('delegate reads primary sensitive attribute over RPC', wait(rpc_ready, 45), peer('GET', '/body/' + SENS_BODY))
+    wait('delegate reads primary sensitive attribute over RPC', rpc_ready, 45)
 
     # 2. Primary-only 403 boundaries on delegate
     for label, meth, path, body in [
@@ -149,9 +149,9 @@ try:
                           'conf': 100, 'by': 'page', 'source': {'kind': 'web', 'id': 'co-' + RUN}}],
     })
     check('delegate observes body on primary', c == 200, (c, d))
-    c, bd = host('GET', '/body/' + WORK_BODY)
-    obs_by = dictish(dictish(dictish(bd).get('attrs')).get('status')).get('by')
-    check('primary stores delegate write as owner/' + PEERNAME + ' (not page)', obs_by == 'owner/' + PEERNAME, obs_by)
+    def stored_by():
+        return dictish(dictish(dictish(host('GET', '/body/' + WORK_BODY)[1]).get('attrs')).get('status')).get('by')
+    wait('primary stores delegate write as owner/' + PEERNAME + ' (not page)', lambda: stored_by() == 'owner/' + PEERNAME, 15)
 
     # 4. Cross-ship owner claim handoff
     c, ad = peer('POST', '/act', {'kind': 'task', 'title': 'Cross-ship claim ' + RUN, 'about': [WORK_BODY], 'by': 'page'})
@@ -171,13 +171,15 @@ try:
         'observations': [{'subject': MERGE_FROM, 'attr': 'status', 'value': 'm1', 'at': iso(NOW), 'conf': 100,
                           'source': {'kind': 'web', 'id': 'co-m-' + RUN}}],
     })
-    c, _ = peer('POST', '/merge', {'from': MERGE_FROM, 'into': MERGE_INTO})
-    check('delegate merges bodies on primary', c == 200, c)
+    #  the writer answers before it applies: let both bodies land first
+    wait('both bodies to merge have landed', lambda: all(host('GET', '/body/' + b)[0] == 200 for b in (MERGE_FROM, MERGE_INTO)), 15)
+    c, d = peer('POST', '/merge', {'from': MERGE_FROM, 'into': MERGE_INTO})
+    check('delegate merges bodies on primary', c == 200, (c, d))
     c, _ = peer('DELETE', '/body/' + MERGE_INTO)
     check('delegate deletes body on primary', c == 200, c)
 
     # 6. Talon / Bearer key forwarding through delegate
-    bh = {'Authorization': 'Bearer ' + TOKEN}
+    bh = ['Authorization: Bearer ' + TOKEN]
     c, d = gate.curl('GET', PEER + '/apps/orrery/api/body/' + WORK_BODY, headers=bh)
     check('bearer key reads in-scope thing via delegate', c == 200, (c, d))
     c, d = gate.curl('GET', PEER + '/apps/orrery/api/body/' + SENS_BODY, headers=bh)
@@ -200,7 +202,7 @@ try:
         'observations': [{'subject': WORK_BODY, 'attr': 'notes', 'value': 'beacon-ping-' + RUN, 'at': iso(NOW),
                           'conf': 100, 'source': {'kind': 'matrix', 'id': 'co-bcn-' + RUN}}],
     })
-    check('write on primary advances delegate /beacon/rev', wait(lambda: peer_beacon() > rev0, 15), (rev0, peer_beacon()))
+    wait('write on primary advances delegate /beacon/rev', lambda: peer_beacon() > rev0, 15)
 
     # 9. Slice 1b: MCP parity on delegate (when /mcp responds)
     mc, md = mcp(PEER, PJAR, 'orrery_brief', {})
@@ -213,7 +215,7 @@ try:
     rev_before_leave = peer_beacon()
     c, d = peer('POST', '/owners/leave', {})
     check('delegate disconnects cleanly', c == 200 and dictish(d).get('left') == HOSTNAME, (c, d))
-    check('local /beacon/rev bumped on leave', peer_beacon() != rev_before_leave, (rev_before_leave, peer_beacon()))
+    wait('local /beacon/rev bumped on leave', lambda: peer_beacon() != rev_before_leave, 15)
     c, d = peer('GET', '/body/' + LOCAL_BODY)
     check('delegate local store restored intact after leave', c == 200, (c, d))
     c, d = peer('GET', '/body/' + SENS_BODY)

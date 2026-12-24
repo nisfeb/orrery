@@ -1960,6 +1960,7 @@
       [110 ~ ~ ~]
       [151 ~ ~[['place' ~['zone']]] ~]
       [158 ~ ~[['situation' ~['notes']] ['activity' ~['notes']]] ~['notes']]
+      [160 ~ ~[['situation' ~['project' 'branch' 'session-state' 'reins-sid']]] ~]
   ==
 ++  schema-newest  ^-(@ud (roll (turn schema-adds |=(a=schema-add v.a)) max))
 ::  +schema-upgrade: a stored schema with what the releases since its
@@ -2124,7 +2125,7 @@
           ['org' (kind ~['type' 'phone' 'email' 'website' 'contact' 'address' 'sphere'] ~[['sphere' 'which part of the owner\'s life this belongs to: a ref to a sphere body (sphere/home, sphere/work, a business, the road), a row each when it is several; none means home. A part of life with no sphere yet is a new sphere body named in the owner\'s words; the owner confirms the first few a model files in each sphere']])]
           :-  'situation'
           %+  kind
-            ~['status' 'participants' 'location' 'starts' 'ends' 'started' 'ended' 'summary' 'needs' 'waiting-on' 'outcome' 'attending' 'leave-by' 'drop-off' 'pick-up' 'away' 'sphere' 'shared-with' 'research' 'notes']
+            ~['status' 'participants' 'location' 'starts' 'ends' 'started' 'ended' 'summary' 'needs' 'waiting-on' 'outcome' 'attending' 'leave-by' 'drop-off' 'pick-up' 'away' 'sphere' 'shared-with' 'research' 'notes' 'project' 'branch' 'session-state' 'reins-sid']
           :~  ['sphere' 'which part of the owner\'s life this belongs to: a ref to a sphere body (sphere/home, sphere/work, a business, the road), a row each when it is several; none means home. A part of life with no sphere yet is a new sphere body named in the owner\'s words; the owner confirms the first few a model files in each sphere']
               ['notes' 'short factual notes or summaries from pasted text or transcripts, a row each']
               ['status' 'open or closed, or cancelled; nothing else. Whether it is upcoming, under way or over is read off starts, ends, started and ended']
@@ -2143,6 +2144,10 @@
               ['ended' 'when it actually ended, ISO 8601 UTC, written once it has']
               ['participants' 'one observation per body involved, each a ref']
               ['research' 'a web page the owner read that bears on this, its URL, a row each; written by the browsing reader from what the owner browses']
+              ['project' 'coding project or repository name, written by the reins reader']
+              ['branch' 'git branch and state for a coding workstream, written by the reins reader']
+              ['session-state' 'whether the coding session is active or cleared, written by the reins reader']
+              ['reins-sid' 'reins session id last tied to this coding workstream']
           ==
           :-  'activity'
           %+  kind
@@ -3050,7 +3055,7 @@
   ^-  (list @t)
   :~  'owner'  'user'  'http'  'calendar'  'shared-calendar'  'ship'  'share'  'generator'
       'reconcile'  'retire'  'browsing'  'telegram'  'chat'  'mail'  'web'
-      'watch'  'chain'  'template'  'dump'
+      'watch'  'chain'  'template'  'dump'  'reins'
   ==
 ++  action-in-scope  |=([s=scope k=@tas] ^-(? (~(has in actions.s) k)))
 ::  +de-client, +en-client-row, +en-client-view: a stored row (with the
@@ -10783,6 +10788,11 @@
   ::  a row carried from a ship is that ship's owner's filing, in a sphere
   ::  shared with it, not a model's guess (version 90)
   ?:  =('ship' kind.source.o)  $(rows t.rows, kept [[%& o] kept])
+  ::  the reins work reader files coding workstreams directly under
+  ::  sphere/coding with no proposal gate (version 160). Check by.o
+  ::  (force-stamped, and 'reins' is reserved) and require sphere/coding
+  ::  so external write keys can never forge a sphere-hold bypass.
+  ?:  &(=('reins' by.o) =('sphere/coding' u.s))  $(rows t.rows, kept [[%& o] kept])
   ?:  (gte (~(gut by trust) u.s 0) sphere-trusted)  $(rows t.rows, kept [[%& o] kept])
   $(rows t.rows, held [o held])
 ::  +sphere-ask: the proposal a held sphere row becomes: a fact action
@@ -11985,7 +11995,7 @@
 ::  +version: what the desk's code/version.json says, for GET /version;
 ::  scripts/page-test.js holds the two together
 ::
-++  version  159
+++  version  160
 ::  ==  the calendar events reader (version 47): the calendar's timed,
 ::  all-day and dated events as situations and activities, the way the
 ::  phone client's calendar pipe wrote them (its OrreryCalendar), so
@@ -13193,6 +13203,7 @@
       ['read' %'read.json']
       ['search' %'search.json']
       ['browsing' %'browsing.json']
+      ['reins_work' %'reins-work.json']
   ==
 ::  +armillary-apply: a setting's document with Armillary's offer laid
 ::  over it, unless the owner picked their own; .attach follows again.
@@ -13465,7 +13476,7 @@
     ?+  op  `(list @t)`~
       %'set-generator'  `(list @t)`~['model']
       %'set-search'     `(list @t)`~['api_url' 'api_key']
-      $?(%'set-telegram' %'set-chat' %'set-mail' %'set-read' %'set-browsing')  `(list @t)`~['model']
+      $?(%'set-telegram' %'set-chat' %'set-mail' %'set-read' %'set-browsing' %'set-reins-work')  `(list @t)`~['model']
     ==
   ?:  =(~ keys)  merged
   ?:  (~(has by doc) 'follow_armillary')  merged
@@ -13518,6 +13529,7 @@
     %'set-outdoors'   %'outdoors.json'
     %'set-search'     %'search.json'
     %'set-browsing'   %'browsing.json'
+    %'set-reins-work'  %'reins-work.json'
   ==
 ++  settings-view
   |=  [op=@t doc=json]
@@ -13533,6 +13545,7 @@
     %'set-outdoors'   (en-outdoors (de-outdoors doc))
     %'set-search'     (en-search-masked (de-search doc))
     %'set-browsing'   (en-browsing-config (de-browsing-config doc))
+    %'set-reins-work'  (en-reins-work-config (de-reins-work-config doc))
   ==
 ++  list-json
   |=  [items=(list [id=@t name=@t]) note=@t]
@@ -13966,6 +13979,10 @@
   ?:  &(=('GET' meth) ?=([%api %reins ~] suffix))               `[%get-reins %own]
   ?:  &(=('PUT' meth) ?=([%api %reins ~] suffix))               `[%put-reins %own]
   ?:  &(=('POST' meth) ?=([%api %reins %test ~] suffix))        `[%post-reins-test %own]
+  ?:  &(=('POST' meth) ?=([%api %reins %wake ~] suffix))        `[%post-reins-wake %own]
+  ?:  &(=('GET' meth) ?=([%api %reins %work ~] suffix))         `[%get-reins-work %own]
+  ?:  &(=('PUT' meth) ?=([%api %reins %work ~] suffix))         `[%put-reins-work %own]
+  ?:  &(=('GET' meth) ?=([%api %reins %work %last ~] suffix))   `[%get-reins-work-last %own]
   ?:  &(=('GET' meth) ?=([%api %dumps ~] suffix))               `[%get-dumps %own]
   ?:  &(=('GET' meth) ?=([%api %dumps @ ~] suffix))             `[%get-dump %own]
   ?:  &(=('POST' meth) ?=([%api %dump ~] suffix))               `[%post-dump %own]
@@ -15400,6 +15417,9 @@
       [%'watches.json' [%o ~]]
       [%'templates.json' [%o ~]]
       [%'reins.json' [%o ~]]
+      [%'reins-work.json' [%o ~]]
+      [%'reins-work-state.json' [%o ~]]
+      [%'reins-work-last.json' [%o ~]]
       [%'search.json' [%o ~]]
       [%'search-last.json' [%o ~]]
       [%'sphere-trust.json' [%o ~]]
@@ -15638,6 +15658,62 @@
       ['account' s+account.c]
       ['fallback_openrouter' b+fallback-openrouter.c]
   ==
+::  +$  reins-active-entry, +de-reins-active, +reins-active-*:
+::  per-session tracking in reins-active.json so concurrent model
+::  callers never reap each other's in-flight ephemeral sessions
+::
++$  reins-active-entry
+  [key=@uv host=@p at=(unit @da)]
+++  de-reins-active
+  |=  j=json
+  ^-  (list reins-active-entry)
+  ?.  ?=([%o *] j)  ~
+  =/  sm=json  (gj j 'sessions')
+  =/  from-map=(list reins-active-entry)
+    ?.  ?=([%o *] sm)  ~
+    %+  murn  ~(tap by p.sm)
+    |=  [k=@t v=json]
+    ^-  (unit reins-active-entry)
+    =/  kp=(unit @uv)  (slaw %uv k)
+    =/  hp=(unit @p)  (slaw %p (gs v 'host'))
+    ?:  |(?=(~ kp) ?=(~ hp))  ~
+    `[u.kp u.hp (de-iso-any (gs v 'at'))]
+  =/  lhp=(unit @p)  (slaw %p (gs j 'host'))
+  =/  lkp=(unit @uv)  (slaw %uv (gs j 'key'))
+  ?:  |(?=(~ lhp) ?=(~ lkp))  from-map
+  [[u.lkp u.lhp ~] from-map]
+++  en-reins-active
+  |=  xs=(list reins-active-entry)
+  ^-  json
+  %-  pairs:enjs:format
+  :~  :-  'sessions'
+      :-  %o
+      %-  ~(gas by *(map @t json))
+      %+  turn  xs
+      |=  e=reins-active-entry
+      :-  (scot %uv key.e)
+      %-  pairs:enjs:format
+      :~  ['host' s+(scot %p host.e)]
+          ['at' ?~(at.e ~ s+(en-iso u.at.e))]
+      ==
+  ==
+++  reins-active-put
+  |=  [j=json key=@uv host=@p now=@da]
+  ^-  json
+  =/  xs=(list reins-active-entry)
+    (skip (de-reins-active j) |=(e=reins-active-entry =(key key.e)))
+  (en-reins-active [[key host `now] xs])
+++  reins-active-del
+  |=  [j=json key=@uv]
+  ^-  json
+  (en-reins-active (skip (de-reins-active j) |=(e=reins-active-entry =(key key.e))))
+++  reins-active-stale
+  |=  [j=json now=@da ttl=@dr]
+  ^-  (list reins-active-entry)
+  %+  skim  (de-reins-active j)
+  |=  e=reins-active-entry
+  ?~  at.e  &
+  (gth now (add u.at.e ttl))
 ++  reins-held-hosts
   |=  [dispatch=json devices=json]
   ^-  (set @t)
@@ -16485,4 +16561,960 @@
   ?:  (owner-prefix by.act)  by.act
   ?:  =('' payload-by)  by.act
   payload-by
+::  ==  reins work reader and active work (version 160)
+::
+::  +$  reins-work-config: reins-work.json. The periodic reader polls
+::  %reins every interval_minutes (default 60), distills changed and
+::  cleared coding sessions into sphere/coding situations, and refreshes
+::  today's brief. auto_close controls whether finished work closes the
+::  situation or marks its status "likely done: ...".
+::
++$  reins-work-config
+  [enabled=? interval=@ud auto-close=? max-daily=@ud model=@t]
+++  de-reins-work-config
+  |=  j=json
+  ^-  reins-work-config
+  :*  =/(e (gj j 'enabled') ?:(?=([%b *] e) p.e &))
+      (max 1 (min 1.440 (fall (gn j 'interval_minutes') 60)))
+      =/(a (gj j 'auto_close') ?:(?=([%b *] a) p.a &))
+      (max 1 (min 200 (fall (gn j 'max_daily') 48)))
+      (trim-cord (gs j 'model'))
+  ==
+++  en-reins-work-config
+  |=  c=reins-work-config
+  ^-  json
+  %-  pairs:enjs:format
+  :~  ['enabled' b+enabled.c]
+      ['interval_minutes' (numb:enjs:format interval.c)]
+      ['auto_close' b+auto-close.c]
+      ['max_daily' (numb:enjs:format max-daily.c)]
+      ['model' s+model.c]
+  ==
+::  +$  reins-git, +$  reins-turn, +$  reins-sess, +$  reins-cursor,
+::  +$  reins-state: shapes read from %reins scries and
+::  reins-work-state.json
+::
++$  reins-git
+  [branch=@t ahead=@ud behind=@ud dirty=@ud commits=@ud]
++$  reins-turn
+  [seq=@ud role=?(%user %assistant) text=@t]
++$  reins-sess
+  $:  sid=@t
+      who=@t
+      key=@t
+      host=@t
+      agent=@t
+      cwd=@t
+      status=@t
+      project=@t
+      title=@t
+      opts=@t
+      events=@ud
+      created=@ud
+      active=@ud
+      cleared=(unit @ud)
+      git=(unit reins-git)
+      attention=@t
+      turns=(list reins-turn)
+  ==
++$  reins-cursor
+  [last-seq=@ud cleared-seen=? fails=@ud]
++$  reins-state
+  [cursors=(map @t reins-cursor) last-cleared=@ud calls-day=@t calls-today=@ud]
+++  de-reins-state
+  |=  j=json
+  ^-  reins-state
+  =/  cs=json  (gj j 'cursors')
+  =/  cur=(map @t reins-cursor)
+    ?.  ?=([%o *] cs)  ~
+    %-  ~(gas by *(map @t reins-cursor))
+    %+  murn  ~(tap by p.cs)
+    |=  [k=@t v=json]
+    ^-  (unit [@t reins-cursor])
+    ?.  ?=([%o *] v)  ~
+    =/  ls=@ud  (fall (gn v 'last_seq') 0)
+    =/  cl=?  =/(b (gj v 'cleared_seen') ?:(?=([%b *] b) p.b |))
+    =/  fl=@ud  (fall (gn v 'fails') 0)
+    `[k [ls cl fl]]
+  :*  cur
+      (fall (gn j 'last_cleared_at') 0)
+      (trim-cord (gs j 'calls_day'))
+      (fall (gn j 'calls_today') 0)
+  ==
+++  en-reins-state
+  |=  [s=reins-state live=(set @t) cleared=(set @t) cleared-ok=?]
+  ^-  json
+  ::  when cleared scry succeeded, keep only cursors whose sid is still
+  ::  live or present in the bounded cleared buffer so the file never
+  ::  leaks old sids; on a transient cleared scry failure, preserve up
+  ::  to 300 previously seen cleared cursors
+  =/  all=(list [@t reins-cursor])  ~(tap by cursors.s)
+  =/  kept=(list [@t reins-cursor])
+    ?:  cleared-ok
+      (skim all |=([k=@t c=reins-cursor] |((~(has in live) k) (~(has in cleared) k))))
+    %+  weld
+      (skim all |=([k=@t c=reins-cursor] |((~(has in live) k) !cleared-seen.c)))
+    %+  scag  300
+    %+  sort
+      (skim all |=([k=@t c=reins-cursor] &(!(~(has in live) k) cleared-seen.c)))
+    |=([[a=@t *] [b=@t *]] (aor b a))
+  %-  pairs:enjs:format
+  :~  :-  'cursors'
+      :-  %o
+      %-  ~(gas by *(map @t json))
+      %+  turn  kept
+      |=  [k=@t c=reins-cursor]
+      :-  k
+      %-  pairs:enjs:format
+      :~  ['last_seq' (numb:enjs:format last-seq.c)]
+          ['cleared_seen' b+cleared-seen.c]
+          ['fails' (numb:enjs:format fails.c)]
+      ==
+      ['last_cleared_at' (numb:enjs:format last-cleared.s)]
+      ['calls_day' s+calls-day.s]
+      ['calls_today' (numb:enjs:format calls-today.s)]
+  ==
+++  de-reins-git
+  |=  j=json
+  ^-  (unit reins-git)
+  ?.  ?=([%o *] j)  ~
+  =/  br=@t  (trim-cord (gs j 'branch'))
+  ?:  =('' br)  ~
+  `[br (fall (gn j 'ahead') 0) (fall (gn j 'behind') 0) (fall (gn j 'dirty') 0) (fall (gn j 'commits') 0)]
+++  reins-project-of
+  |=  [project=@t cwd=@t]
+  ^-  @t
+  =/  p=@t  (trim-cord project)
+  ?.  =('' p)  p
+  =/  parts=(list tape)  (split-char '/' (trip (trim-cord cwd)))
+  ?~  parts  ''
+  (crip (rear parts))
+++  reins-sid-of
+  |=  j=json
+  ^-  (unit [sid=@t who=@t key=@t])
+  ?.  ?=([%o *] j)  ~
+  =/  who=@t  (trim-cord (gs j 'controller'))
+  =/  key=@t  (trim-cord (gs j 'key'))
+  ?:  |(=('' who) =('' key))  ~
+  `[(rap 3 who '/' key ~) who key]
+++  de-reins-turns
+  |=  j=json
+  ^-  (list reins-turn)
+  %+  murn  ?.(?=([%a *] j) ~ p.j)
+  |=  item=json
+  ^-  (unit reins-turn)
+  ?.  ?=([%o *] item)  ~
+  =/  seq=(unit @ud)  (gn item 'seq')
+  ?~  seq  ~
+  =/  r=@t  (gs item 'role')
+  =/  role=(unit ?(%user %assistant))
+    ?:  =('user' r)  `%user
+    ?:  =('assistant' r)  `%assistant
+    ~
+  ?~  role  ~
+  =/  txt=@t  (trim-cord (gs item 'text'))
+  ?:  =('' txt)  ~
+  `[u.seq u.role (cut-utf8 txt 1.000)]
+++  de-reins-sess
+  |=  j=json
+  ^-  (unit reins-sess)
+  ?.  ?=([%o *] j)  ~
+  =/  s  (reins-sid-of (gj j 'sid'))
+  ?~  s  ~
+  =/  proj=@t  (reins-project-of (gs j 'project') (gs j 'cwd'))
+  =/  attn=@t  (trim-cord (gs (gj j 'needsAttention') 'reason'))
+  :-  ~
+  :*  sid.u.s
+      who.u.s
+      key.u.s
+      (trim-cord (gs j 'host'))
+      (lower (trim-cord (gs j 'agentId')))
+      (trim-cord (gs j 'cwd'))
+      (lower (trim-cord (gs j 'status')))
+      proj
+      (trim-cord (gs j 'title'))
+      (gs j 'opts')
+      (fall (gn j 'events') 0)
+      (fall (gn j 'created') 0)
+      (fall (gn j 'active') 0)
+      (gn j 'cleared')
+      (de-reins-git (gj j 'git'))
+      attn
+      (de-reins-turns (gj j 'turns'))
+  ==
+++  de-reins-sessions
+  |=  j=json
+  ^-  (list reins-sess)
+  (murn ?.(?=([%a *] j) ~ p.j) de-reins-sess)
+::  +reins-skip-agent: helpers and shell sessions are operational, not
+::  coding workstreams
+::
+++  reins-skip-agent
+  |=  a=@t
+  ^-  ?
+  =/  l=@t  (lower (trim-cord a))
+  ?|  =('handoff-' (end [3 8] l))
+      (~(has in (sy `(list @t)`~['new-project' 'update-harness' 'drain-scan' 'reclaim' 'harness-config' 'changes' 'backups' 'shell'])) l)
+  ==
+::  +reins-opts-inference: ephemeral sessions started by orrery's own
+::  %reins inference backend carry inference:true and must never be
+::  tracked as coding workstreams
+::
+++  reins-opts-inference
+  |=  opts=@t
+  ^-  ?
+  =/  j=(unit json)  (de:json:html opts)
+  ?.  ?=([~ %o *] j)  |
+  =(`b+& (~(get by p.u.j) 'inference'))
+::  +reins-opts-sched: whether start opts explicitly mark a scheduled or
+::  routine run
+::
+++  reins-opts-sched
+  |=  opts=@t
+  ^-  ?
+  =/  j=(unit json)  (de:json:html opts)
+  ?.  ?=([~ %o *] j)  |
+  ?|  (has-key u.j 'schedule')
+      (has-key u.j 'scheduleId')
+      (has-key u.j 'routine')
+  ==
+::  +reins-sched-skip: sids of quiet or skipped scheduled runs from
+::  /gx/reins/schedules/json (reported and failed runs are kept)
+::
+++  reins-sched-skip
+  |=  j=json
+  ^-  (set @t)
+  =/  per=(list (list @t))
+    %+  turn  `(list json)`?.(?=([%a *] j) ~ p.j)
+    |=  sc=json
+    ^-  (list @t)
+    =/  from-runs=(list @t)
+      %+  murn  (ga sc 'runs')
+      |=  r=json
+      ^-  (unit @t)
+      =/  oc=@t  (lower (gs r 'outcome'))
+      ?.  |(=('quiet' oc) =('skipped' oc))  ~
+      =/  s  (reins-sid-of (gj r 'sid'))
+      ?~(s ~ `sid.u.s)
+    =/  from-last=(list @t)
+      =/  la=json  (gj sc 'last')
+      =/  raw-oc=@t  (gs la 'outcome')
+      =/  oc=@t  (lower ?:(=('' raw-oc) (gs la 'result') raw-oc))
+      ?.  |(=('quiet' oc) =('skipped' oc))  ~
+      =/  s  (reins-sid-of (gj la 'sid'))
+      ?~(s ~ ~[sid.u.s])
+    (weld from-runs from-last)
+  =/  flat=(list @t)  (zing per)
+  (sy flat)
+++  reins-skip-sess
+  |=  [s=reins-sess sched-skip=(set @t)]
+  ^-  ?
+  ?:  |((reins-skip-agent agent.s) (reins-opts-inference opts.s))  &
+  ?.  =('' attention.s)  |
+  (~(has in sched-skip) sid.s)
+::  +reins-log-turns: extract ascending user/assistant text turns from
+::  /gx/reins/session/<who>/<key>/log/<from>/json, keeping the newest 16
+::  turns clipped to 1000 bytes each
+::
+++  reins-log-turns
+  |=  j=json
+  ^-  (list reins-turn)
+  =/  all=(list reins-turn)
+    %+  murn  ?.(?=([%a *] j) ~ p.j)
+    |=  item=json
+    ^-  (unit reins-turn)
+    ?.  ?=([%o *] item)  ~
+    =/  seq=(unit @ud)  (gn item 'seq')
+    ?~  seq  ~
+    =/  ev=json  (gj item 'event')
+    ?.  =('output' (gs ev 'type'))  ~
+    =/  cj=(unit json)  (de:json:html (gs ev 'content'))
+    ?.  ?=([~ %o *] cj)  ~
+    =/  u=@t  (trim-cord (gs u.cj 'user'))
+    ?.  =('' u)  `[u.seq %user (cut-utf8 u 1.000)]
+    =/  t=@t  (trim-cord (gs u.cj 'text'))
+    ?.  =('' t)  `[u.seq %assistant (cut-utf8 t 1.000)]
+    ~
+  =/  n=@ud  (lent all)
+  ?:  (lte n 16)  all
+  (slag (sub n 16) all)
+++  reins-cleared-delta
+  |=  [turns=(list reins-turn) last-seq=@ud]
+  ^-  (list reins-turn)
+  =/  kept=(list reins-turn)
+    ?:  =(0 last-seq)  turns
+    (skim turns |=(t=reins-turn (gte seq.t last-seq)))
+  =/  n=@ud  (lent kept)
+  ?:  (lte n 16)  kept
+  (slag (sub n 16) kept)
+++  reins-git-line
+  |=  g=(unit reins-git)
+  ^-  @t
+  ?~  g  'none'
+  %+  rap  3
+  :~  'branch='  branch.u.g
+      ', ahead='  (crip (a-co:co ahead.u.g))
+      ', behind='  (crip (a-co:co behind.u.g))
+      ', dirty='  (crip (a-co:co dirty.u.g))
+      ', commits='  (crip (a-co:co commits.u.g))
+  ==
+::  +sit-tag: permanent short tag S-<4hex> derived from a situation id
+::
+++  sit-tag
+  |=  id=@t
+  ^-  @t
+  (cat 3 'S-' (crip ((x-co:co 4) (end [3 2] (sham id)))))
+::  +is-hex-any: hex digit, upper or lower case
+::
+++  is-hex-any
+  |=  c=@
+  ^-  ?
+  |((is-hex c) &((gte c 'A') (lte c 'F')))
+::  +last-sit-tag: the last [S-<4hex>] tag on a line, normalized to
+::  "S-<4 lowercase hex>", or ~
+::
+++  last-sit-tag
+  |=  rest=tape
+  ^-  (unit @t)
+  =|  got=(unit @t)
+  |-
+  ?:  (lth (lent rest) 8)  got
+  ?.  ?&  =('[' (snag 0 rest))
+          =('S' (snag 1 rest))
+          =('-' (snag 2 rest))
+          =(']' (snag 7 rest))
+      ==
+    $(rest (slag 1 rest))
+  =/  h=tape  (scag 4 (slag 3 rest))
+  ?.  (levy h is-hex-any)  $(rest (slag 1 rest))
+  $(rest (slag 8 rest), got `(cat 3 'S-' (crip (cass h))))
+::  +checked-sit-tags: [S-<4hex>] tags on list lines checked [x] or [X]
+::
+++  checked-sit-tags
+  |=  text=@t
+  ^-  (set @t)
+  %-  sy
+  %+  murn  (split-char 10 (trip text))
+  |=  l=tape
+  ^-  (unit @t)
+  =/  s=tape  (skip-spaces l)
+  ?.  ?=([@ @ @ @ @ *] s)  ~
+  ?.  ?&  |(=('-' i.s) =('*' i.s) =('+' i.s))  =(' ' i.t.s)  =('[' i.t.t.s)
+          |(=('x' i.t.t.t.s) =('X' i.t.t.t.s))  =(']' i.t.t.t.t.s)
+      ==
+    ~
+  (last-sit-tag t.t.t.t.t.s)
+::  +tick-sit-tags: flip "- [ ] ... [S-xxxx]" to "- [x] ... [S-xxxx]"
+::  for any tag in tags, leaving every other line untouched
+::
+++  tick-sit-tags
+  |=  [text=@t tags=(set @t)]
+  ^-  @t
+  ?:  =(~ tags)  text
+  =/  tick
+    |=  l=tape
+    ^-  tape
+    ?.  ?=([@ @ @ @ @ *] l)  l
+    ?.  &(=('-' i.l) =(' ' i.t.l) =('[' i.t.t.l) =(' ' i.t.t.t.l) =(']' i.t.t.t.t.l))  l
+    =/  tag=(unit @t)  (last-sit-tag t.t.t.t.t.l)
+    ?.  &(?=(^ tag) (~(has in tags) u.tag))  l
+    ['-' ' ' '[' 'x' t.t.t.t.l]
+  =/  t=tape  (trip text)
+  =|  cur=tape
+  =|  out=tape
+  |-
+  ?~  t  (crip (flop (weld (flop (tick (flop cur))) out)))
+  ?.  =('\0a' i.t)  $(t t.t, cur [i.t cur])
+  $(t t.t, cur ~, out ['\0a' (weld (flop (tick (flop cur))) out)])
+::  +clean-inline: sanitize model or metadata text for single-line brief
+::  rendering: collapse newlines/tabs/whitespace runs to one space, trim,
+::  strip leading '#' markers, and replace '['/']' with '('/')' so
+::  untrusted text can never break "## Active Work" sections or forge
+::  [T<n>]/[S-xxxx] tags.
+::
+++  clean-inline
+  |=  t=@t
+  ^-  @t
+  =/  s=tape  (trip t)
+  =|  out=tape
+  =/  sp=?  &
+  |-
+  ?~  s
+    =/  trimmed=tape
+      ?:  &(?=(^ out) =(' ' i.out))  t.out
+      out
+    =/  fwd=tape  (flop trimmed)
+    ::  strip leading '#' heading markers and following spaces
+    |-
+    ?~  fwd  ''
+    ?:  |(=('#' i.fwd) =(' ' i.fwd))  $(fwd t.fwd)
+    (crip fwd)
+  =/  c=@tD  i.s
+  ?:  |(=(32 c) =(10 c) =(13 c) =(9 c))
+    ?:  sp  $(s t.s)
+    $(s t.s, out [' ' out], sp &)
+  =/  d=@tD
+    ?:  =('[' c)  '('
+    ?:  =(']' c)  ')'
+    c
+  $(s t.s, out [d out], sp |)
+++  clean-branch
+  |=  t=@t
+  ^-  @t
+  (crip (skip (trip (clean-inline t)) |=(c=@tD =('`' c))))
+::  +$  coding-item: one sphere/coding situation for Active Work
+::
++$  coding-item
+  $:  id=@t
+      tag=@t
+      name=@t
+      project=@t
+      summary=@t
+      needs=@t
+      outcome=@t
+      branch=@t
+      state=@t
+      reins-sid=@t
+      closed=?
+  ==
+++  in-sphere
+  |=  [w=(map @t (list row)) sphere-id=@t]
+  ^-  ?
+  %+  lien  (fall (~(get by w) 'sphere') ~)
+  |=(r=row =(sphere-id (ref-or-text value.obs.r)))
+::  +coding-items: open sphere/coding situations plus those closed on
+::  day (in tz), sorted open first then closed today
+::
+++  coding-items
+  |=  [all=(list loaded) multi=(set @t) day=@t tz=@t now=@da]
+  ^-  (list coding-item)
+  =/  raw=(list coding-item)
+    %+  murn  all
+    |=  l=loaded
+    ^-  (unit coding-item)
+    ?.  =(%situation kind.body.l)  ~
+    =/  w=(map @t (list row))  (fold rows.l multi now)
+    ?.  (in-sphere w 'sphere/coding')  ~
+    =/  st=@t  (lower (winner-text w 'status'))
+    ?:  =('cancelled' st)  ~
+    =/  closed=?  =('closed' st)
+    ?:  closed
+      =/  end-at=(unit @da)
+        =/  e=(unit @da)  (de-iso-any (winner-text w 'ended'))
+        ?^  e  e
+        =/  sr=(list row)  (fall (~(get by w) 'status') ~)
+        ?~(sr ~ `at.obs.i.sr)
+      ?.  &(?=(^ end-at) =(day (local-day u.end-at tz)))  ~
+      :-  ~
+      :*  id.l  (sit-tag id.l)  name.body.l
+          (winner-text w 'project')  (winner-text w 'summary')
+          (winner-text w 'needs')  (winner-text w 'outcome')
+          (winner-text w 'branch')  (winner-text w 'session-state')
+          (winner-text w 'reins-sid')
+          &
+      ==
+    :-  ~
+    :*  id.l  (sit-tag id.l)  name.body.l
+        (winner-text w 'project')  (winner-text w 'summary')
+        (winner-text w 'needs')  (winner-text w 'outcome')
+        (winner-text w 'branch')  (winner-text w 'session-state')
+        (winner-text w 'reins-sid')
+        |
+    ==
+  %+  sort  raw
+  |=  [a=coding-item b=coding-item]
+  ?.  =(closed.a closed.b)  !closed.a
+  ?.  =(name.a name.b)  (aor name.a name.b)
+  (aor id.a id.b)
+::  +coding-title: "project: title" without doubling an existing prefix
+::
+++  coding-title
+  |=  [project=@t name=@t]
+  ^-  @t
+  =/  p=@t  (clean-inline project)
+  =/  n=@t  (clean-inline name)
+  ?:  =('' p)  n
+  ?:  =('' n)  p
+  =/  pref=@t  (cat 3 (lower p) ':')
+  ?:  =(pref (end [3 (met 3 pref)] (lower n)))  n
+  (rap 3 p ': ' n ~)
+::  +active-work-render: managed "## Active Work" block and tag map
+::
+++  active-work-render
+  |=  items=(list coding-item)
+  ^-  [block=@t tags=(list [tag=@t id=@t])]
+  ?~  items  ['' ~]
+  =/  per=(list (list @t))
+    %+  turn  `(list coding-item)`items
+    |=  c=coding-item
+    ^-  (list @t)
+    =/  box=@t  ?:(closed.c '- [x] ' '- [ ] ')
+    =/  title=@t  (coding-title project.c name.c)
+    =/  br=@t  (clean-branch branch.c)
+    =/  meta-parts=(list @t)
+      %-  zing
+      ^-  (list (list @t))
+      :~  ?:(=('' br) ~ ~[(rap 3 '`' br '`' ~)])
+          ?:  =('cleared' (lower state.c))  ~['session cleared']
+          ?:  =('active' (lower state.c))  ~['active']
+          ~
+      ==
+    =/  meta=@t
+      ?~  meta-parts  ''
+      (rap 3 ' (' (join-cords ', ' meta-parts) ')' ~)
+    =/  head=@t  (rap 3 box '**' title '**' meta ' [' tag.c ']' ~)
+    =/  desc=@t
+      =/  d=@t  (clean-inline summary.c)
+      ?:  =('' d)  ''
+      =/  last=@tD  (cut 3 [(dec (met 3 d)) 1] d)
+      ?:  |(=('.' last) =('!' last) =('?' last))  d
+      (cat 3 d '.')
+    =/  outc=@t  (clean-inline outcome.c)
+    =/  nds=@t  (clean-inline needs.c)
+    =/  stat=@t
+      ?:  &(closed.c !=('' outc))
+        (cat 3 'Outcome: ' outc)
+      ?:  =('' nds)  ''
+      (cat 3 'Status: ' nds)
+    =/  detail=@t
+      ?:  &(=('' desc) =('' stat))  ''
+      ?:  =('' desc)  (cat 3 '  ' stat)
+      ?:  =('' stat)  (cat 3 '  ' desc)
+      (rap 3 '  ' desc ' ' stat ~)
+    ?:(=('' detail) ~[head] ~[head detail])
+  =/  flat=(list @t)  (zing per)
+  =/  lines=(list @t)  ['## Active Work' flat]
+  [(join-lines lines) (turn `(list coding-item)`items |=(c=coding-item [tag.c id.c]))]
+::  +lines-preserve: split cord on LF keeping blank lines intact
+::
+++  lines-preserve
+  |=  t=@t
+  ^-  (list @t)
+  ?:  =('' t)  ~
+  =/  s=tape  (trip t)
+  =|  cur=tape
+  =|  acc=(list @t)
+  |-
+  ?~  s  (flop [(crip (flop cur)) acc])
+  ?:  =('\0a' i.s)  $(s t.s, acc [(crip (flop cur)) acc], cur ~)
+  $(s t.s, cur [i.s cur])
+::  +replace-active-work: replace or append the managed "## Active Work"
+::  section in a brief's markdown text, leaving every other section intact
+::
+++  replace-active-work
+  |=  [text=@t block=@t]
+  ^-  @t
+  =/  ls=(list @t)  (lines-preserve text)
+  =/  is-aw  |=(l=@t =('## Active Work' (trim-cord l)))
+  =/  is-h2  |=(l=@t =('## ' (end [3 3] (trim-cord l))))
+  =/  at=(unit @ud)
+    =/  i=@ud  0
+    =/  cur=(list @t)  ls
+    |-
+    ?~  cur  ~
+    ?:  (is-aw i.cur)  `i
+    $(cur t.cur, i +(i))
+  ?~  at
+    ?:  =('' block)  text
+    ?:  =('' (trim-cord text))  block
+    (rap 3 text nl nl block ~)
+  =/  before=(list @t)  (scag u.at ls)
+  =/  rest=(list @t)  (slag +(u.at) ls)
+  =/  after=(list @t)
+    |-
+    ?~  rest  ~
+    ?:  (is-h2 i.rest)  rest
+    $(rest t.rest)
+  =/  trim-end
+    |=  xs=(list @t)
+    ^-  (list @t)
+    =/  r=(list @t)  (flop xs)
+    |-
+    ?~  r  ~
+    ?:  =('' (trim-cord i.r))  $(r t.r)
+    (flop r)
+  =/  pre=(list @t)  (trim-end before)
+  ?:  =('' block)
+    ?~  after  (join-lines pre)
+    ?~  pre  (join-lines after)
+    (join-lines :(weld pre `(list @t)`~[''] after))
+  =/  mid=(list @t)  (lines-preserve block)
+  %-  join-lines
+  ;:  weld
+    pre
+    `(list @t)`?~(pre ~ ~[''])
+    mid
+    `(list @t)`?~(after ~ ~[''])
+    after
+  ==
+::  +reins-prompt: system prompt for distilling a coding session delta
+::  into sphere/coding situations
+::
+++  reins-prompt
+  ^-  @t
+  '''
+  You track coding workstreams for the owner in Orrery under sphere/coding.
+  You are given one coding session's metadata, git state, session_state (active or cleared), recent conversation turns, and the currently open coding situations for this project.
+
+  Return ONLY a JSON object with this shape (or {"actions": [...]} if the session clearly covers multiple distinct workstreams):
+  {
+    "action": "create" | "update" | "close" | "ignore",
+    "situation_id": "situation/...",
+    "project": "repo-name",
+    "title": "short workstream title (3-8 words)",
+    "description": "one concise sentence describing what the workstream is",
+    "status": "one concise clause describing current progress and what remains",
+    "branch": "git branch name if known",
+    "session_state": "active" | "cleared",
+    "resolution_note": "short note on how it finished (only for close)"
+  }
+
+  Rules:
+  - Use "ignore" for pure Q&A, quick lookups, status checks, or trivial commands with no ongoing feature, bug fix, refactor, or investigation.
+  - Use "update" with the exact existing situation_id when the session continues an existing open coding situation. Do not create duplicates.
+  - Use "create" only when the session starts a distinct new coding workstream not covered by any open situation.
+  - Use "close" when the turns and git state show the work is finished (merged, released, deployed, or explicitly completed/abandoned). Provide resolution_note.
+  - Keep title, description, and status plain, factual, and concise. Never include secrets or tokens.
+  '''
+::  +reins-open-coding: open sphere/coding situations matching project,
+::  blank project, or the session's own reins-sid (regardless of project)
+::
+++  reins-open-coding
+  |=  [all=(list loaded) multi=(set @t) proj=@t sid=@t now=@da]
+  ^-  (list coding-item)
+  =/  lp=@t  (lower (trim-cord proj))
+  %+  skim  (coding-items all multi '' 'UTC' now)
+  |=  c=coding-item
+  ?&  !closed.c
+      ?|  &(!=('' sid) =(sid reins-sid.c))
+          =('' lp)
+          =('' project.c)
+          =(lp (lower project.c))
+      ==
+  ==
+::  +reins-closed-coding: closed/cancelled sphere/coding situations linked
+::  to sid (any project/date) or closed today for proj, so the model does
+::  not recreate work the owner already closed
+::
+++  reins-closed-coding
+  |=  [all=(list loaded) multi=(set @t) proj=@t sid=@t now=@da]
+  ^-  (list coding-item)
+  =/  lp=@t  (lower (trim-cord proj))
+  =/  today=@t  (local-day now 'UTC')
+  %+  murn  all
+  |=  l=loaded
+  ^-  (unit coding-item)
+  ?.  =(%situation kind.body.l)  ~
+  =/  w=(map @t (list row))  (fold rows.l multi now)
+  ?.  (in-sphere w 'sphere/coding')  ~
+  =/  st=@t  (lower (winner-text w 'status'))
+  ?.  |(=('closed' st) =('cancelled' st))  ~
+  =/  rsid=@t  (winner-text w 'reins-sid')
+  =/  p=@t  (winner-text w 'project')
+  =/  same-sid=?  &(!=('' sid) =(sid rsid))
+  =/  today-proj=?
+    ?.  |(=('' lp) =('' p) =(lp (lower p)))  |
+    =/  end-at=(unit @da)
+      =/  e=(unit @da)  (de-iso-any (winner-text w 'ended'))
+      ?^  e  e
+      =/  sr=(list row)  (fall (~(get by w) 'status') ~)
+      ?~(sr ~ `at.obs.i.sr)
+    &(?=(^ end-at) =(today (local-day u.end-at 'UTC')))
+  ?.  |(same-sid today-proj)  ~
+  :-  ~
+  :*  id.l  (sit-tag id.l)  name.body.l
+      p  (winner-text w 'summary')
+      (winner-text w 'needs')  (winner-text w 'outcome')
+      (winner-text w 'branch')  (winner-text w 'session-state')
+      rsid  &
+  ==
+::  +reins-err-status: map an allowlist of prompt-specific turn-failed
+::  reasons from reins-complete to 422; every other error (rate_limit,
+::  overloaded, authentication_failed, billing_error, disconnects,
+::  timeouts, free-form exceptions) stays status 0 so callers treat it
+::  as transient/outage.
+::
+++  reins-err-status
+  |=  err=@t
+  ^-  @ud
+  ?.  =('turn failed: ' (end [3 13] err))  0
+  =/  why=@t  (rsh [3 13] err)
+  ?:  |(=('error_max_turns' why) =('invalid_request' why) =('max_output_tokens' why))
+    422
+  0
+::  +reins-abort-status: model error statuses that reflect an outage or
+::  broken credentials (401/402) rather than a per-session failure; abort
+::  the pass and leave session cursors untouched so nothing is dropped.
+::  403 is excluded because OpenRouter uses it for per-request moderation.
+::
+++  reins-abort-status
+  |=  s=@ud
+  ^-  ?
+  |((transient-status s) =(401 s) =(402 s))
+::  +reins-fail-cursor: cursor update on a failed model call. Outages
+::  and auth/billing errors abort without burning a strike; per-session
+::  errors take 3 strikes before advancing the cursor.
+::
+++  reins-fail-cursor
+  |=  [cur=reins-cursor s=reins-sess status=@ud]
+  ^-  [abort=? next=reins-cursor dropped=?]
+  ?:  (reins-abort-status status)
+    [& cur |]
+  =/  nf=@ud  +(fails.cur)
+  ?:  (gte nf 3)
+    [| [(max events.s last-seq.cur) ?=(^ cleared.s) 0] &]
+  [| [last-seq.cur cleared-seen.cur nf] |]
+::  +reins-sid-closed-match: whether a closed/cancelled sphere/coding
+::  situation with this reins-sid already matches dname or base-slug,
+::  preventing recreation of closed work while allowing a new distinct
+::  workstream in the same session
+::
+++  reins-sid-closed-match
+  |=  [all=(list loaded) multi=(set @t) sid=@t dname=@t base-slug=@t now=@da]
+  ^-  ?
+  ?:  =('' sid)  |
+  =/  ln=@t  (lower (trim-cord dname))
+  =/  cand=@t  (cat 3 'situation/' base-slug)
+  =/  pref=@t  (cat 3 cand '-')
+  %+  lien  all
+  |=  l=loaded
+  ?.  =(%situation kind.body.l)  |
+  =/  w=(map @t (list row))  (fold rows.l multi now)
+  ?.  (in-sphere w 'sphere/coding')  |
+  =/  st=@t  (lower (winner-text w 'status'))
+  ?.  |(=('closed' st) =('cancelled' st))  |
+  ?.  =(sid (winner-text w 'reins-sid'))  |
+  ?|  =(ln (lower (trim-cord name.body.l)))
+      =(cand id.l)
+      =(pref (end [3 (met 3 pref)] id.l))
+  ==
+::  +reins-sid-closed: whether any closed/cancelled sphere/coding
+::  situation already carries this reins-sid
+::
+++  reins-sid-closed
+  |=  [all=(list loaded) multi=(set @t) sid=@t now=@da]
+  ^-  ?
+  ?:  =('' sid)  |
+  %+  lien  all
+  |=  l=loaded
+  ?.  =(%situation kind.body.l)  |
+  =/  w=(map @t (list row))  (fold rows.l multi now)
+  ?.  (in-sphere w 'sphere/coding')  |
+  =/  st=@t  (lower (winner-text w 'status'))
+  ?.  |(=('closed' st) =('cancelled' st))  |
+  =(sid (winner-text w 'reins-sid'))
+::  +reins-sid-open: whether any open sphere/coding situation carries
+::  this reins-sid
+::
+++  reins-sid-open
+  |=  [all=(list loaded) multi=(set @t) sid=@t now=@da]
+  ^-  ?
+  ?:  =('' sid)  |
+  %+  lien  all
+  |=  l=loaded
+  ?.  =(%situation kind.body.l)  |
+  =/  w=(map @t (list row))  (fold rows.l multi now)
+  ?.  (in-sphere w 'sphere/coding')  |
+  =/  st=@t  (lower (winner-text w 'status'))
+  ?:  |(=('closed' st) =('cancelled' st))  |
+  =(sid (winner-text w 'reins-sid'))
+::  +reins-user: user prompt for one changed or cleared reins session
+::
+++  reins-user
+  |=  [s=reins-sess turns=(list reins-turn) open=(list coding-item) closed=(list coding-item) auto-close=? now=@da]
+  ^-  @t
+  =/  sstate=@t  ?~(cleared.s 'active' 'cleared')
+  =/  open-lines=(list @t)
+    ?~  open  ~['(none)']
+    %+  turn  open
+    |=  c=coding-item
+    %+  rap  3
+    :~  '- '  id.c  ' | '  name.c
+        ?:(=('' branch.c) '' (cat 3 ' | branch=' branch.c))
+        ?:(=('' state.c) '' (cat 3 ' | session=' state.c))
+        ?:(=('' summary.c) '' (cat 3 ' | desc=' summary.c))
+        ?:(=('' needs.c) '' (cat 3 ' | status=' needs.c))
+    ==
+  =/  closed-section=(list @t)
+    ?~  closed  ~
+    :-  ''
+    :-  'Recently closed coding situations (do NOT recreate these):'
+    %+  turn  closed
+    |=  c=coding-item
+    %+  rap  3
+    :~  '- '  id.c  ' | '  name.c
+        ?:(=('' outcome.c) '' (cat 3 ' | outcome=' outcome.c))
+    ==
+  =/  turn-lines=(list @t)
+    ?~  turns  ~['(no new text turns)']
+    %+  turn  turns
+    |=  t=reins-turn
+    (rap 3 '[' ?:(=(%user role.t) 'user' 'assistant') ' #' (crip (a-co:co seq.t)) '] ' text.t ~)
+  %-  join-lines
+  ;:  weld
+    ^-  (list @t)
+    :~  (cat 3 'Time: ' (en-iso now))
+        (cat 3 'Auto-close: ' ?:(auto-close 'enabled' 'disabled (still emit close if finished; ship will mark likely done)'))
+        ''
+        'Session:'
+        (cat 3 '  sid: ' sid.s)
+        (cat 3 '  project: ' ?:(=('' project.s) '(none)' project.s))
+        (cat 3 '  title: ' title.s)
+        (cat 3 '  host: ' host.s)
+        (cat 3 '  cwd: ' cwd.s)
+        (cat 3 '  status: ' status.s)
+        (cat 3 '  session_state: ' sstate)
+        (cat 3 '  git: ' (reins-git-line git.s))
+        ''
+        'Open coding situations for this project:'
+    ==
+    open-lines
+    closed-section
+    `(list @t)`~['' 'New conversation turns:']
+    turn-lines
+  ==
+::  +$  reins-plan: writer ops and counts from one model reply
+::
++$  reins-plan
+  $:  bodies=(list json)
+      rows=(list json)
+      created=@ud
+      updated=@ud
+      closed=@ud
+      ignored=@ud
+      notes=(list @t)
+  ==
+::  +reins-plan-reply: validate model JSON and build direct sphere/coding
+::  observe ops (no proposal gate). Only open sphere/coding situations
+::  may be updated or closed; updates never fall through to create;
+::  sessions with an already-closed coding situation cannot recreate it.
+::
+++  reins-plan-reply
+  |=  [reply=json s=reins-sess all=(list loaded) multi=(set @t) auto-close=? now=@da]
+  ^-  reins-plan
+  =/  acts=(list json)
+    ?.  ?=([%o *] reply)  ~
+    =/  as=json  (gj reply 'actions')
+    ?:  ?=([%a *] as)  p.as
+    ~[reply]
+  =/  sstate=@t  ?~(cleared.s 'active' 'cleared')
+  =/  src=source  ['reins' sid.s]
+  =/  have=(set @t)  (sy (turn all |=(l=loaded id.l)))
+  =/  is-open-coding
+    |=  id=@t
+    ^-  (unit [l=loaded w=(map @t (list row))])
+    =/  l=(unit loaded)  (loaded-of all id)
+    ?~  l  ~
+    ?.  =(%situation kind.body.u.l)  ~
+    =/  w=(map @t (list row))  (fold rows.u.l multi now)
+    ?.  (in-sphere w 'sphere/coding')  ~
+    =/  st=@t  (lower (winner-text w 'status'))
+    ?:  |(=('closed' st) =('cancelled' st))  ~
+    `[u.l w]
+  =/  row-of
+    |=  [sub=bid attr=@t val=json]
+    (obs-row sub attr val now ~ 85 src 'reins')
+  =/  row-if-changed
+    |=  [w=(map @t (list row)) sub=bid attr=@t val=@t]
+    ^-  (list json)
+    ?:  =('' val)  ~
+    ?:  =(val (winner-text w attr))  ~
+    ~[(row-of sub attr s+val)]
+  =|  out=reins-plan
+  =/  used=(set @t)  have
+  |-
+  ?~  acts  out(bodies (flop bodies.out), rows (flop rows.out), notes (flop notes.out))
+  =/  a=json  i.acts
+  ?.  ?=([%o *] a)  $(acts t.acts)
+  =/  kind=@t  (lower (trim-cord (gs a 'action')))
+  ?:  =('ignore' kind)
+    $(acts t.acts, ignored.out +(ignored.out))
+  =/  proj=@t
+    =/  p=@t  (clean-inline (gs a 'project'))
+    ?:(=('' p) (clean-inline project.s) p)
+  =/  title=@t  (clean-inline (gs a 'title'))
+  =/  desc=@t  (clean-inline (gs a 'description'))
+  =/  stat=@t  (clean-inline (gs a 'status'))
+  =/  br=@t
+    =/  b=@t  (clean-branch (gs a 'branch'))
+    ?.  =('' b)  b
+    ?~(git.s '' (clean-branch branch.u.git.s))
+  =/  res=@t  (clean-inline (gs a 'resolution_note'))
+  =/  sid-in=@t  (trim-cord (gs a 'situation_id'))
+  ?:  =('close' kind)
+    =/  hit  (is-open-coding sid-in)
+    ?~  hit
+      $(acts t.acts, notes.out [(cat 3 'close skipped, not an open coding situation: ' sid-in) notes.out])
+    =/  note=@t  ?:(=('' res) ?:(=('' stat) 'completed' stat) res)
+    ?.  auto-close
+      =/  rs=(list json)
+        %-  zing
+        ^-  (list (list json))
+        :~  (row-if-changed w.u.hit sid-in 'needs' (cat 3 'likely done: ' note))
+            (row-if-changed w.u.hit sid-in 'session-state' sstate)
+            (row-if-changed w.u.hit sid-in 'reins-sid' sid.s)
+            (row-if-changed w.u.hit sid-in 'branch' br)
+        ==
+      ?~  rs  $(acts t.acts, ignored.out +(ignored.out))
+      $(acts t.acts, rows.out (weld (flop rs) rows.out), updated.out +(updated.out))
+    =/  rs=(list json)
+      %-  zing
+      ^-  (list (list json))
+      :~  ~[(row-of sid-in 'status' s+'closed')]
+          ~[(row-of sid-in 'outcome' s+note)]
+          ~[(row-of sid-in 'ended' s+(en-iso now))]
+          (row-if-changed w.u.hit sid-in 'session-state' sstate)
+          (row-if-changed w.u.hit sid-in 'reins-sid' sid.s)
+          (row-if-changed w.u.hit sid-in 'branch' br)
+      ==
+    $(acts t.acts, rows.out (weld (flop rs) rows.out), closed.out +(closed.out))
+  ?:  =('update' kind)
+    =/  hit  (is-open-coding sid-in)
+    ?~  hit
+      $(acts t.acts, notes.out [(cat 3 'update skipped, not an open coding situation: ' sid-in) notes.out])
+    =/  new-name=@t  ?:(=('' title) '' (coding-title proj title))
+    =/  bs=(list json)
+      ?:  |(=('' new-name) =(new-name name.body.l.u.hit))  ~
+      ~[(pairs:enjs:format ~[['id' s+sid-in] ['name' s+new-name]])]
+    =/  rs=(list json)
+      %-  zing
+      ^-  (list (list json))
+      :~  (row-if-changed w.u.hit sid-in 'session-state' sstate)
+          (row-if-changed w.u.hit sid-in 'reins-sid' sid.s)
+          (row-if-changed w.u.hit sid-in 'project' proj)
+          (row-if-changed w.u.hit sid-in 'summary' desc)
+          (row-if-changed w.u.hit sid-in 'needs' stat)
+          (row-if-changed w.u.hit sid-in 'branch' br)
+      ==
+    ?:  &(?=(~ bs) ?=(~ rs))
+      $(acts t.acts, ignored.out +(ignored.out))
+    $(acts t.acts, bodies.out (weld (flop bs) bodies.out), rows.out (weld (flop rs) rows.out), updated.out +(updated.out))
+  ?.  =('create' kind)
+    $(acts t.acts, notes.out [(cat 3 'unknown reins action: ' kind) notes.out])
+  ?:  =('' title)
+    $(acts t.acts, notes.out ['create skipped: empty title' notes.out])
+  =/  dname=@t  (coding-title proj title)
+  =/  base-slug=@t  (slug (rap 3 'coding-' ?:(=('' proj) '' (cat 3 proj '-')) title ~))
+  ?:  (reins-sid-closed-match all multi sid.s dname base-slug now)
+    $(acts t.acts, notes.out [(cat 3 'create skipped, matching situation already closed: ' dname) notes.out])
+  =/  cand=@t  (cat 3 'situation/' base-slug)
+  =/  final-id=@t
+    ?.  (~(has in used) cand)  cand
+    =/  hx=@t  (crip ((x-co:co 4) (end [3 2] (sham [sid.s now title (lent bodies.out)]))))
+    (rap 3 'situation/' (end [3 (sub max-slug 5)] base-slug) '-' hx ~)
+  =/  b=json  (pairs:enjs:format ~[['id' s+final-id] ['name' s+dname]])
+  =/  rs=(list json)
+    %-  zing
+    ^-  (list (list json))
+    :~  ~[(row-of final-id 'sphere' (pairs:enjs:format ~[['ref' s+'sphere/coding']]))]
+        ~[(row-of final-id 'status' s+'open')]
+        ~[(row-of final-id 'started' s+(en-iso now))]
+        ~[(row-of final-id 'session-state' s+sstate)]
+        ~[(row-of final-id 'reins-sid' s+sid.s)]
+        ?:(=('' proj) ~ ~[(row-of final-id 'project' s+proj)])
+        ?:(=('' desc) ~ ~[(row-of final-id 'summary' s+desc)])
+        ?:(=('' stat) ~ ~[(row-of final-id 'needs' s+stat)])
+        ?:(=('' br) ~ ~[(row-of final-id 'branch' s+br)])
+    ==
+  $(acts t.acts, used (~(put in used) final-id), bodies.out [b bodies.out], rows.out (weld (flop rs) rows.out), created.out +(created.out))
 --
