@@ -6,10 +6,12 @@
 - Wave 1 lanes: `ui/w1a` in `../orrery-ui-w1a`, `ui/w1b` in `../orrery-ui-w1b`. Both are merged. After the merges the page test passes 245, orrery 109, nexus 97 and generator 134. The merged branch has not been on a ship yet.
 - Baseline on unchanged version 160: sphere passes on all three pairs. Co-owner passes on all three (pair 1 with the others running, pairs 2 and 3 on a lone rerun after timing failures under load).
 - Key-matrix passes only the first time on a ship. On this grubbery version a deleted body cannot be made again under its old id: the ship answers ok and the body never appears. The test deletes and remakes `situation/key-gate`, `person/key-gate-alias`, `person/key-gate-peer`, `person/key-gate-struck` and `org/key-gate-struck`, so later runs fail 7 checks. `~/fleet/oui/freshkey.sh DIR` makes a copy with new names, and with it those 7 pass. A read straight after a write can also miss it now and then, so rerun a single odd failure.
+- Pair 2's host failed "a share on a row only a key wrote waits for the owner" in six runs. Deploying the same version 160 again restarted its jobs, and the check has passed since. The likely cause is a job stuck on a peer read from before the channel fix, which is not proven.
+- Paused before the first wave 1 deploy: the seven reused-name checks failed more than three times on plain version 160, so the owner decides whether key-matrix may use fresh names on each run.
 
 ## State
 
-- [ ] Baseline matrices on each pair
+- [x] Baseline matrices on each pair (key with fresh names, 161 checks on each pair)
 - [ ] Wave 1
 - [ ] Wave 2
 - [ ] Wave 3
