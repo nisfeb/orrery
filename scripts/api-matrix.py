@@ -1468,6 +1468,13 @@ else:
     # the fresh read must land while the stub still answers for this page: restored first, the stub
     # answered the car section's canned facts and left a task of them for the next run to trip on
     gate.wait('the fresh read lands', lambda: (lambda v: v if v.get('status') != 'queued' else None)(dictish(curl('GET', API + '/follow?path=' + FPAGE)[1])), 90)
+    code, d = curl('POST', API + '/follow/stop', {'path': 'Bad Path'})
+    check('stopping a path that is not a lattice page path is refused', code == 400, (code, d))
+    code, d = curl('POST', API + '/follow/stop', {'path': FPAGE})
+    check('stopping a followed page removes the follow and keeps the situation', code == 200 and dictish(d).get('ok') is True and dictish(curl('GET', API + '/follow?path=' + FPAGE)[1]).get('status') == 'none' and dictish(curl('GET', API + '/body/' + FSIT)[1]).get('id') == FSIT, (code, d))
+    code, d = curl('POST', API + '/follow/stop', {'path': FPAGE})
+    check('stopping a page not followed is 404', code == 404, (code, d))
+    owner_only('stopping a follow is the owner\'s, even to a writing key', 'POST', '/follow/stop')
     TG_CANNED = was_canned
     curl('PUT', API + '/read/settings', {'enabled': False})
     curl('PUT', API + '/generator', {'api_key': None})

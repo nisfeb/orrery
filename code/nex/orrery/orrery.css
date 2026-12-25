@@ -220,6 +220,7 @@ span.dot.a { background: var(--accent); } span.dot.g { background: var(--green);
 .stack { grid-template-columns: minmax(0, 1fr); }
 :is(.cols, .g2, .g3, .g4, .stack) > .card { margin-bottom: 0; }
 .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.grow { flex: 1; }
 .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 13px 15px; text-align: left; color: inherit; text-decoration: none; }
 .tile .n { font: 650 1.35rem var(--mono); display: block; }
 /* forms: label.f holds its words, then its field, so they stay together on a phone */
@@ -285,29 +286,43 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
 .card .stack { gap: 10px; }
 .cols > .stack { align-content: start; }
 .acts { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
-.act { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: .6rem 1rem .8rem; box-shadow: var(--shadow-card); min-width: 0; }
-.act.late { border-left: 4px solid var(--red); }
+.act { display: grid; gap: 1rem; min-width: 0; }
+.act.late > .card:first-child { border-left: 4px solid var(--red); }
 /* the split Inbox: the list and the picked action; one column shows every action and no list */
 .inbox { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
 .inbox-sel { margin: 0 0 1rem; }
+.chips + .inbox-sel, .chips + .card + .inbox-sel { margin-top: .8rem; }
 .inbox-sel select.i { width: auto; min-width: 0; max-width: 100%; }
 .inbox button.row { cursor: pointer; font: inherit; }
 @media (min-width: 1001px) { .act.off { display: none; } .inbox > .acts { position: sticky; top: 1rem; } }
 @media (max-width: 1000px) { .inbox { grid-template-columns: minmax(0, 1fr); } .inbox > .picks { display: none; } }
-.act .yes { margin: .1rem 0 .4rem 19px; color: var(--text-secondary); font-size: .88rem; }
-.act .why, .act .payload { margin-left: 19px; font-size: .86rem; }
-.act details { margin: .5rem 0 0 19px; }
-.act summary { cursor: pointer; color: var(--accent); font-weight: 560; font-size: .86rem; }
-.act details > * { margin-top: .6rem; }
+.act .t { font-size: 1.1rem; margin: 0 0 6px; }
+.act p.sec { margin: 0 0 12px; }
+.act .payload { font-size: .86rem; margin: 0 0 12px; }
+.act .card > .bar { margin-top: 4px; }
+.act .f2, .act .kv { margin-top: 2px; }
+.act .f2 > .f { display: grid; gap: 4px; align-content: start; min-width: 0; font-size: .84rem; font-weight: 580; }
+.act .f2 .bar > span:not(.hint) { font-weight: 400; }
+.tl { border-left: 2px solid var(--border); margin-left: 5px; padding-left: 16px; display: grid; gap: 14px; }
+.tl > div { position: relative; }
+.tl > div:before { content: ""; position: absolute; left: -21px; top: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--surface); }
+.tl > .old:before { background: var(--text-muted); }
+.sec { color: var(--text-secondary); }
+.sm { font-size: .86rem; }
+.xs { font-size: .76rem; }
+.mono { font-family: var(--mono); }
+.act .answer { margin-top: 10px; }
+.fold { margin-top: 1rem; }
+.fold > summary { cursor: pointer; color: var(--accent); font-weight: 560; font-size: .86rem; }
+.card.amb .row { flex-wrap: wrap; }
+.card.amb .row > .m { flex: 1 1 60%; }
+.card.amb .row > .e { margin-left: 19px; justify-content: flex-start; }
 .act .bar > span { min-width: 0; }
 .instruct textarea.i { min-height: 56px; }
 .chips + .instruct, .chips + .acts, .chips + .empty, .chips + .card { margin-top: 1rem; }
 .bar + .chips { margin-top: .8rem; }
 .instruct { margin: 1rem 0; }
 .instruct .bar { margin-top: 8px; }
-.act > .row, .card.amb .row { flex-wrap: wrap; }
-.act > .row > .m, .card.amb .row > .m { flex: 1 1 60%; }
-.act > .row > .e, .card.amb .row > .e { margin-left: 19px; justify-content: flex-start; }
 .act .refine .bar, .act .assign { margin-top: 6px; }
 @media (max-width: 600px) {
   .cmd { flex-wrap: wrap; border-radius: 20px; padding: 8px; }
@@ -362,6 +377,8 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
 /* ==== area: world ==== */
 /* World, Capture and Journal draw inside .wc, so these small rules touch nothing else */
 .wc .grow { flex: 1; }
+.wc .row .m > b > a { color: inherit; text-decoration: none; }
+.wc .row .m > b > a:hover { text-decoration: underline; }
 .wc .sec { color: var(--text-secondary); }
 .wc .mut { color: var(--text-muted); }
 .wc .sm { font-size: .86rem; }
@@ -431,15 +448,14 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
 .wc .brief-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 .wc .row[data-journal-day], .wc .row[data-journal-week] { cursor: pointer; }
 .wc pre { margin: 0; background: var(--surface-muted); border: 1px solid var(--border); border-radius: 12px; padding: 12px; font: 12.5px/1.55 var(--mono); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-.wc .bars { display: flex; align-items: flex-end; gap: 4px; height: 90px; }
-.wc .bar-i { flex: 1; height: 100%; display: flex; align-items: flex-end; border-radius: 4px; }
-.wc .bar-i i { display: block; width: 100%; background: var(--accent); border-radius: 4px 4px 0 0; opacity: .8; }
-.wc .bar-i:hover i { opacity: 1; }
+.wc .bars { display: flex; align-items: flex-end; gap: 2px; height: 92px; border-bottom: 1px solid var(--border-strong); }
+.wc .bar-i { flex: 1; height: 100%; display: flex; align-items: flex-end; justify-content: center; border-radius: 4px; }
+.wc .bar-i i { display: block; width: min(22px, 100%); background: var(--accent); border-radius: 4px 4px 0 0; }
+.wc .bar-i:hover i { background: var(--accent-hover, var(--accent)); }
 .wc textarea.i#dump-text { min-height: 12rem; font: 13px/1.4 var(--mono); }
 .wc #dump-lists > .card + .card { margin-top: 1rem; }
 .wc #dump-lists label.field { display: flex; flex-wrap: wrap; gap: 4px 8px; max-width: 100%; }
 .wc #dump-lists :is(select, input) { min-width: 0; max-width: 100%; }
-.wc #dump-lists .dump-item { border-top: 1px solid var(--border); }
 /* ==== area: settings ==== */
 
 /* ==== the screens from before the overhaul, until each area redoes its own ==== */
@@ -548,10 +564,13 @@ select { max-width: 100%; font: inherit; padding: .2rem .3rem; border: 1px solid
 .picker-list .pick { display: block; padding: .3rem .7rem; cursor: pointer; white-space: nowrap; }
 .picker-list .pick.on, .picker-list .pick:hover { background: var(--line); }
 #dump-text { width: 100%; min-height: 11rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-.dump-item { border-top: 1px solid var(--line); padding: .75rem 0; }
-.dump-item:first-child { border-top: none; padding-top: 0; }
 .dump-preview { font-size: .9em; white-space: pre-wrap; max-height: 8rem; overflow: auto; }
-.dump-cands { display: flex; flex-wrap: wrap; gap: .4rem; margin: .4rem 0; }
+.dump-more { margin-top: .3rem; }
+.dump-more > summary { cursor: pointer; color: var(--accent); font-size: .8rem; font-weight: 560; }
+.dump-more > * + * { margin-top: .5rem; }
+#dump-lists .row > .e select.i { width: auto; max-width: 11rem; }
+#dump-lists .dump-item { flex-wrap: wrap; }
+#dump-lists .dump-item > .m { flex: 1 1 14rem; }
 .owner-badge { font-size: .8rem; padding: .15rem .5rem; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); text-decoration: none; white-space: nowrap; }
 .owner-badge:hover { color: var(--text); border-color: var(--text); }
 .owner-banner { margin: 0 0 .8rem; padding: .5rem .9rem; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-size: .9rem; display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }

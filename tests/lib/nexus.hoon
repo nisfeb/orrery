@@ -42,6 +42,7 @@
     ['GET' `path`~ %get-page %own]
     ['GET' `path`~['orrery.css'] %get-css %own]
     ['GET' `path`~['orrery.js'] %get-js %own]
+    ['GET' `path`~['icon.svg'] %get-icon %own]
     ['GET' `path`~[%api %state] %get-state %any]
     ['GET' `path`~[%api %body 'x0' 'x1'] %get-body %any]
     ['GET' `path`~[%api %body 'x0' 'x1' %prep] %get-body-prep %any]

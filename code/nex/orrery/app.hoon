@@ -1839,6 +1839,7 @@
     %get-page               (serve-file eyre-id %'orrery.html')
     %get-css                (serve-file eyre-id %'orrery.css')
     %get-js                 (serve-file eyre-id %'orrery.js')
+    %get-icon               (serve-file eyre-id %'icon.svg')
     %get-state              (serve-state eyre-id args act)
     %get-body               (serve-body eyre-id s2 s3 args act)
     %get-body-prep          (serve-body-prep eyre-id s2 s3 act)
@@ -1929,6 +1930,7 @@
     %post-follow            (serve-follow eyre-id jon act)
     %get-follow             (serve-follow-get eyre-id args)
     %post-follow-wake       (serve-prod eyre-id %'follow.sig' 'follow')
+    %post-follow-stop       (serve-follow-stop eyre-id jon)
     %get-travel             (serve-travel eyre-id)
     %put-travel             (serve-set-doc eyre-id 'set-travel' jon)
     %get-watches            (serve-watches eyre-id)
@@ -9055,6 +9057,22 @@
   ;<  ~  bind:m  (put-follow 1 name doc)
   ;<  ~  bind:m  (follow-hand 1 page title text linked sit act now)
   (send-json eyre-id 202 (pairs:enjs:format ~[['ok' b+&] ['path' s+page] ['status' s+(gs:orr doc 'status')]]))
+::  +serve-follow-stop: POST /api/follow/stop {path}: the owner stops
+::  following a page. The follow grub goes; the situation and its facts
+::  stay, and sending the page again follows it afresh.
+::
+++  serve-follow-stop
+  |=  [eyre-id=@ta jon=json]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ?.  ?=([%o *] jon)  (send-err eyre-id 400 'a JSON object is required')
+  =/  page=@t  (trim-cord:orr (gs:orr jon 'path'))
+  ?:  |(=('' page) ?=(~ (page-segs:orr page)))  (send-err eyre-id 400 'path: a lattice page path is required')
+  =/  name=@ta  (follow-name:orr page)
+  ;<  was=json  bind:m  (follow-doc 1 name)
+  ?:  =('' (gs:orr was 'path'))  (send-err eyre-id 404 'no such follow')
+  ;<  *  bind:m  (cull-soft:io (rf 1 /follows name))
+  (send-json eyre-id 200 (pairs:enjs:format ~[['ok' b+&] ['path' s+page]]))
 ::  +serve-follow-get: GET /api/follow?path=: the follow of one page as
 ::  it stands, its situation read live; status none for a page never sent
 ::
@@ -13354,13 +13372,14 @@
       %'orrery.html'  `'text/html; charset=utf-8'
       %'orrery.css'   `'text/css; charset=utf-8'
       %'orrery.js'    `'text/javascript; charset=utf-8'
+      %'icon.svg'     `'image/svg+xml'
     ==
   ?~  ct  (send-err eyre-id 404 'no such file')
   ;<  vw=view:nexus  bind:m  (peek:io (rf 1 / name) `[/ %mime])
   ?.  ?=([%file *] vw)  (send-err eyre-id 404 'no such file')
   =/  got=(unit mime)  (mole |.(!<(mime (need-vase:tarball sang.vw))))
   ?~  got  (send-err eyre-id 500 'unreadable file')
-  ::  nosniff: each of the three files is served with its own type, and
+  ::  nosniff: each of these files is served with its own type, and
   ::  a browser must not guess a different one out of the bytes. The
   ::  page's script policy is in the page itself (+script-policy), since
   ::  its script is inlined at load: a header could not name its hash
@@ -13961,6 +13980,10 @@
     =/  k=@t  (trim-cord:orr (gs:orr jon 'kind'))
     ?:(|(=('transcript' k) =('chat-log' k) =('notes' k) =('email' k)) k 'notes')
   =/  target=@t  (trim-cord:orr (gs:orr jon 'target'))
+  =/  speaker=@t  (cut-utf8:orr (trim-cord:orr (gs:orr jon 'speaker')) 140)
+  =/  said-at=@t  (cut-utf8:orr (trim-cord:orr (gs:orr jon 'said_at')) 40)
+  =/  source=@t  (cut-utf8:orr (trim-cord:orr (gs:orr jon 'source')) 300)
+  =/  facts-only=?  ?=([%b %.y] (gj:orr jon 'facts_only'))
   ;<  tok=?  bind:m
     ?:  =('' target)  (pure:(fiber:fiber:nexus ,?) &)
     =/  pk  (parse-bid:orr target)
@@ -13979,6 +14002,10 @@
         ['kind' s+kind]
         ['text' s+text]
         ['target_hint' s+target]
+        ['speaker' s+speaker]
+        ['said_at' s+said-at]
+        ['source' s+source]
+        ['facts_only' b+facts-only]
         ['status' s+'processing']
         ['target' s+'']
         ['created_situation' b+|]
@@ -14286,7 +14313,17 @@
   =/  kind=@t  (gs:orr doc 'kind')
   =/  hint=@t  (gs:orr doc 'target_hint')
   =/  text=@t  (gs:orr doc 'text')
-  =/  user=@t  (dump-user:orr ctx id title kind hint text now tz)
+  =/  facts-only=?  ?=([%b %.y] (gj:orr doc 'facts_only'))
+  =/  extra=@t
+    %+  join-cords:orr  '\0a'
+    %+  skip
+      :~  ?:(=('' (gs:orr doc 'speaker')) '' (cat 3 'Speaker: ' (gs:orr doc 'speaker')))
+          ?:(=('' (gs:orr doc 'said_at')) '' (cat 3 'Said at: ' (gs:orr doc 'said_at')))
+          ?:(=('' (gs:orr doc 'source')) '' (cat 3 'Came from: ' (gs:orr doc 'source')))
+          ?:(facts-only 'Facts only: file facts and propose no actions.' '')
+      ==
+    |=(t=@t =('' t))
+  =/  user=@t  (dump-user:orr ctx id title kind hint extra text now tz)
   ::  M7: retry once after a brief backoff on transient 429/5xx model outages
   ;<  got=[status=@ud body=@t secs=@ud]  bind:m
     =/  p  (fiber:fiber:nexus ,[status=@ud body=@t secs=@ud])
@@ -14308,7 +14345,8 @@
   ?:  ?=(%| -.ans)  (fail-dump p.ans)
   =/  parsed=(unit json)  (parse-answer:orr text.p.ans)
   ?~  parsed  (fail-dump 'model answered without valid JSON')
-  =/  plan=dump-plan:orr  (de-dump-answer:orr u.parsed)
+  =/  plan0=dump-plan:orr  (de-dump-answer:orr u.parsed)
+  =/  plan=dump-plan:orr  ?:(facts-only plan0(acts ~) plan0)
   ::  M6: reject mismatched dump_id echoes from late cross-wired answers
   ?:  &(!=('' dump-id.plan) !=(`@t`id dump-id.plan))
     (fail-dump 'mismatched dump_id in model response')
@@ -14892,11 +14930,12 @@
   =/  has-bearer=?  &(!is-own ?=(^ au) ?=(^ (parse-bearer:orr u.au)))
   ?.  |(is-own has-bearer)  (send-err eyre-id 403 'forbidden')
   ::  static assets always served locally from delegate's desk
-  ?:  &(?=(^ route) is-own ?|(=(%get-page tag.u.route) =(%get-css tag.u.route) =(%get-js tag.u.route)))
+  ?:  &(?=(^ route) is-own ?|(=(%get-page tag.u.route) =(%get-css tag.u.route) =(%get-js tag.u.route) =(%get-icon tag.u.route)))
     ?+  tag.u.route  (send-err eyre-id 404 'no such route')
       %get-page  (serve-file eyre-id %'orrery.html')
       %get-css   (serve-file eyre-id %'orrery.css')
       %get-js    (serve-file eyre-id %'orrery.js')
+      %get-icon  (serve-file eyre-id %'icon.svg')
     ==
   =/  refused=(unit [code=@ud why=@t])
     %:  request-refusal:orr

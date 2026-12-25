@@ -13928,6 +13928,7 @@
   ?:  &(=('GET' meth) ?=(~ suffix))                             `[%get-page %own]
   ?:  &(=('GET' meth) ?=([%'orrery.css' ~] suffix))             `[%get-css %own]
   ?:  &(=('GET' meth) ?=([%'orrery.js' ~] suffix))              `[%get-js %own]
+  ?:  &(=('GET' meth) ?=([%'icon.svg' ~] suffix))               `[%get-icon %own]
   ?:  &(=('GET' meth) ?=([%api %state ~] suffix))               `[%get-state %any]
   ?:  &(=('GET' meth) ?=([%api %body @ @ ~] suffix))            `[%get-body %any]
   ?:  &(=('GET' meth) ?=([%api %body @ @ %prep ~] suffix))      `[%get-body-prep %any]
@@ -14007,6 +14008,7 @@
   ?:  &(=('POST' meth) ?=([%api %travel %wake ~] suffix))       `[%post-travel-wake %own]
   ?:  &(=('POST' meth) ?=([%api %position ~] suffix))           `[%post-position %writes]
   ?:  &(=('POST' meth) ?=([%api %follow %wake ~] suffix))       `[%post-follow-wake %own]
+  ?:  &(=('POST' meth) ?=([%api %follow %stop ~] suffix))       `[%post-follow-stop %own]
   ?:  &(=('GET' meth) ?=([%api %read %settings ~] suffix))      `[%get-read-settings %writes]
   ?:  &(=('PUT' meth) ?=([%api %read %settings ~] suffix))      `[%put-read-settings %writes]
   ?:  &(=('GET' meth) ?=([%api %read %last ~] suffix))          `[%get-read-last %own]
@@ -16050,7 +16052,7 @@
   =/  tail=@t  (rsh [3 pos] text)
   (rap 3 head '\0a\0a[... middle excerpt omitted ...]\0a\0a' tail ~)
 ++  dump-user
-  |=  [ctx=reader-ctx dump-id=@ta title=@t kind=@t target-hint=@t text=@t now=@da tz=@t]
+  |=  [ctx=reader-ctx dump-id=@ta title=@t kind=@t target-hint=@t extra=@t text=@t now=@da tz=@t]
   ^-  @t
   =/  lines=(list @t)
     %+  turn  (scag 150 bodies.ctx)
@@ -16062,6 +16064,7 @@
         (rap 3 'Current time: ' (en-iso now) ' (' tz ')' ~)
         (cat 3 'Dump kind: ' ?:(=('' kind) 'notes' kind))
         ?:(=('' title) '' (cat 3 'Title: ' title))
+        extra
         ?:(=('' target-hint) '' (rap 3 'Owner already selected target: ' target-hint ' (set decision="existing", confidence=100, situation_id="' target-hint '")' ~))
         'Known bodies (id | name):'
         (join-cords '\0a' lines)

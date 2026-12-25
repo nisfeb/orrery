@@ -385,8 +385,8 @@
     var cur = (a.payload && a.payload.assignee && a.payload.assignee.ref) || '';
     var people = ((state && state.bodies) || []).filter(function (b) { return b.kind === 'person' && b.id !== 'person/me'; });
     var shown = people.map(function (p) { return Object.assign({}, p, { name: (p.name || p.id) + (p.ship ? ' (their orrery)' : '') }); });
-    return '<p class="assign"><label class="field">who does it ' + personPicker('assign-who', shown, { blank: 'me', current: cur }) +
-      '</label> <button class="small" data-assign="' + esc(a.id) + '">assign</button></p>';
+    return '<div class="f assign"><span>Who does it</span><span class="bar">' + personPicker('assign-who', shown, { blank: 'me', current: cur }) +
+      '<button type="button" class="btn s" data-assign="' + esc(a.id) + '">Assign</button></span></div>';
   }
   var REFINABLE = ['task', 'calendar', 'message'];
   // the claimant is the by of the last claimed step in the history
@@ -457,9 +457,10 @@
     return '<div class="bar"><h1>Inbox</h1><span class="grow"></span>' +
       '<button type="button" class="btn" data-catch-up="1">' + icon('spark') + 'Catch it up now</button>' +
       '<button type="button" class="btn p" data-new-action="1">' + icon('plus') + 'New action</button></div>' +
-      inboxChips(opts.all || actions, filter, now) +
-      instructBox('', '', 'Tell the ship anything: "Dana was not in Barcelona", "Sam and Samuel are one person", "never propose calls"') +
-      inboxList(actions, state, filter, now, opts);
+      inboxChips(opts.all || actions, filter, now, opts.closed) +
+      inboxList(actions, state, filter, now, opts) +
+      '<details class="fold"><summary>Tell the ship in words</summary>' +
+      instructBox('', '', 'Tell the ship anything: "Dana was not in Barcelona", "Sam and Samuel are one person", "never propose calls"') + '</details>';
   }
 
   // following Armillary (version 96): which settings run on the AI this
@@ -492,7 +493,7 @@
     seen = seen || {};
     var had = (seen.dms || 0) + (seen.channels || 0);
     if (!had || (c.dms && c.dms.length) || (c.channels && c.channels.length)) return '';
-    return '<p class="bad">Your DM and channel lists are empty, but on ' + fmtTime(seen.at) + ' they held ' + (seen.dms || 0) + ' DM' + (seen.dms === 1 ? '' : 's') + ' and ' + (seen.channels || 0) + ' channel' + (seen.channels === 1 ? '' : 's') +
+    return '<p class="bad">Your DM and channel lists are empty, but the read of ' + fmtTime(seen.at) + ' held ' + (seen.dms || 0) + ' DM' + (seen.dms === 1 ? '' : 's') + ' and ' + (seen.channels || 0) + ' channel' + (seen.channels === 1 ? '' : 's') +
       '. Until you pick them again the reader reads every DM and no channel. If you emptied them on purpose, save them empty here and this goes.</p>';
   }
   // the co-owner ships: on the main ship the ones paired, the offers it holds and a form to add one;
@@ -513,17 +514,18 @@
       else if (ow.error) out += '<p class="bad">' + esc(ow.error) + '</p>';
       out += '<p class="hint">Adding or revoking other co-owner ships, making or ending keys, and backup and restore happen on <code>' + esc(ow.primary || '') + '</code>. Sharing a sphere and stopping it work here, and are signed with this ship\'s name.</p>' +
         '<div class="bar">' + btn('Disconnect from ' + (ow.primary || 'the main ship'), 'd', 'data-owner-leave="1"') + '</div>';
-      return card('Co-owner ships', out, { id: 'co-owners', icon: 'key' });
+      return card('Ships that run as you', out, { id: 'co-owners', icon: 'key' });
     }
     var offers = Array.isArray(ow.offers) ? ow.offers : [], ships = Array.isArray(ow.ships) ? ow.ships : [];
-    out = '<p class="sec">Pair other ships you control, such as a work or social ship, so they act on this ship\'s orrery with the full say you have. The readers and the executor keep running only here.</p>';
+    out = '<p class="sec">Pair other ships you control, such as a work or social ship, so they act on this ship\'s orrery with the full say you have. The readers and the executor keep running only here.</p>' +
+      '<div class="rows">' + row('g', 'This ship', 'Primary. This one holds everything.', '<span class="pill a">primary</span>') + '</div>';
     if (offers.length && !ships.length) {
       out += '<div class="kick">Offered to this ship</div><div class="rows">' + offers.map(function (o) {
         return row('a', '<code>' + esc(o.host || '') + '</code>' + (o.label ? ' ' + esc(o.label) : ''), 'Offers full co-owner access to its orrery. Accepting makes this ship a co-owner of it.',
           btn('Accept', 's p', 'data-owner-accept="' + esc(o.host || '') + '"') + btn('Decline', 's', 'data-owner-decline="' + esc(o.host || '') + '"'));
       }).join('') + '</div>';
     }
-    if (!ships.length) out += '<p class="sec">No co-owner ships are paired yet.</p>';
+    if (!ships.length) out += '<p class="sec">No other ship is paired yet.</p>';
     else out += '<div class="rows">' + ships.map(function (x) {
       // the ship keeps an old last seen, so only an answer since the invite counts
       var waiting = !(Date.parse(x.last_seen) >= Date.parse(x.added));
@@ -533,8 +535,8 @@
         btn(waiting ? 'Cancel' : 'Revoke', 's d', 'data-owner-drop="' + esc(x.ship || '') + '"' + (waiting ? ' data-waiting="1"' : '')));
     }).join('') + '</div>';
     out += '<div id="owner-add-form" class="form"><div class="f2"><label class="f">Ship<input class="i" name="ship" placeholder="~work-ship"></label>' +
-      '<label class="f">Label<input class="i" name="label" maxlength="64" placeholder="work"></label></div>' + btn('Add co-owner', 'p', 'data-owner-add="1"') + '</div>';
-    return card('Co-owner ships', out, { id: 'co-owners', icon: 'key' });
+      '<label class="f">Label<input class="i" name="label" maxlength="64" placeholder="work"></label></div>' + btn('Add a ship', 'p', 'data-owner-add="1"') + '</div>';
+    return card('Ships that run as you', out, { id: 'co-owners', icon: 'key' });
   }
   function ownerBanner(ow) {
     ow = obj(ow);
@@ -619,9 +621,7 @@
     var rest = dumps.filter(function (d) { return d.status !== 'needs_target'; });
     var out = '';
     if (need.length) {
-      out += '<div class="card" id="dump-needs"><h2>Needs your input (' + need.length + ')</h2>' +
-        '<p class="muted">It found facts and actions in these. Say where they belong and it files them.</p>';
-      out += need.map(function (d) {
+      out += card('Needs a word from you', '<div class="rows" id="dump-needs">' + need.map(function (d) {
         var cands = Array.isArray(d.candidates) ? d.candidates : [];
         var sug = d.suggested_new || {};
         var sugName = sug.name || d.title || 'New situation';
@@ -632,48 +632,36 @@
         } else if (rawSp) {
           itemSphereOpts = '<option value="" selected>Choose sphere (suggested: ' + esc(rawSp) + ')</option>' + sphereOpts;
         }
-        var truncNote = d.truncated ? ' &middot; <span class="bad">clipped to 28 KB for extraction</span>' : '';
-        var h = '<div class="dump-item" data-dump-box="' + esc(d.id) + '">' +
-          '<div>' + dumpSays('needs_target') + ' <strong>' + esc(d.title || d.kind || 'Pasted text') + '</strong> <span class="muted">' + fmtTime(d.created) + ' &middot; ' + esc(String(d.text_len || 0)) + ' B' + truncNote + '</span></div>' +
-          (d.summary ? '<p>' + esc(d.summary) + '</p>' : '') +
-          '<p class="bad">' + esc(d.question || 'Where should this go?') + '</p>' +
-          (d.preview ? '<pre class="dump-preview">' + esc(d.preview) + '</pre>' : '');
-        if (cands.length) {
-          h += '<div class="dump-cands">' + cands.map(function (c) {
-            var label = (c.name || (byId[c.id] && byId[c.id].name) || c.id);
-            return '<button type="button" class="btn s" data-dump-assign-id="' + esc(d.id) + '" data-dump-target="' + esc(c.id) + '" title="' + esc(c.reason || '') + '">Put it under ' + esc(label) + '</button>';
-          }).join('') + '</div>';
-        }
-        h += '<p><label class="field">Or pick where <select data-dump-select="' + esc(d.id) + '">' + targetOpts + '</select></label> ' +
-          '<button type="button" class="btn s" data-dump-pick-id="' + esc(d.id) + '">Put it here</button></p>' +
-          '<p><label class="field">Or a new situation <input data-dump-new-name="' + esc(d.id) + '" value="' + esc(sugName) + '"></label> ' +
+        var truncNote = d.truncated ? ' <span class="bad">Clipped to 28 KB for extraction.</span>' : '';
+        var opts = targetOpts;
+        if (cands.length) opts = opts.replace('</option>', '</option><optgroup label="Suggested">' + cands.map(function (c) {
+          return '<option value="' + esc(c.id) + '" title="' + esc(c.reason || '') + '">' + esc(c.name || (byId[c.id] && byId[c.id].name) || c.id) + '</option>';
+        }).join('') + '</optgroup>');
+        return '<div class="row dump-item" data-dump-box="' + esc(d.id) + '"><span class="dot w"></span><span class="m"><b>' + esc(d.title || d.kind || 'Pasted text') + '</b>' +
+          '<div>' + esc(d.question || 'Where should this go?') + '</div>' +
+          '<details class="dump-more"><summary>Its text, or a new situation</summary>' + dumpSays('needs_target') + ' <span class="muted">' + fmtTime(d.created) + ' &middot; ' + esc(String(d.text_len || 0)) + ' B</span>' + truncNote +
+          (d.summary ? '<p>' + esc(d.summary) + '</p>' : '') + (d.preview ? '<pre class="dump-preview">' + esc(d.preview) + '</pre>' : '') +
+          '<p><label class="field">A new situation <input data-dump-new-name="' + esc(d.id) + '" value="' + esc(sugName) + '"></label> ' +
           '<label class="field">Sphere <select data-dump-new-sphere="' + esc(d.id) + '">' + itemSphereOpts + '</select></label> ' +
           '<button type="button" class="btn s p" data-dump-create-id="' + esc(d.id) + '">Make it and file</button> ' +
-          '<button type="button" class="btn s d" data-dump-drop="' + esc(d.id) + '">Discard</button></p></div>';
-        return h;
-      }).join('') + '</div>';
+          '<button type="button" class="btn s d" data-dump-drop="' + esc(d.id) + '">Discard</button></p></details></span>' +
+          '<span class="e"><select class="i" data-dump-select="' + esc(d.id) + '" aria-label="Where it goes">' + opts + '</select>' +
+          '<button type="button" class="btn s p" data-dump-pick-id="' + esc(d.id) + '">Go on</button></span></div>';
+      }).join('') + '</div>', { cls: 'amb' });
     }
-    out += '<div class="card" id="dump-recent"><h2>Handed in lately</h2>';
-    if (!rest.length) {
-      out += '<p class="muted">Nothing handed in yet.</p>';
-    } else {
-      out += rest.map(function (d) {
-        var tgtLink = d.target ? '<a href="#body/' + esc(d.target) + '">' + esc((byId[d.target] && byId[d.target].name) || d.target) + '</a>' : '';
-        var counts = d.status === 'filed' ? ' &middot; ' + plural2(d.filed_obs || 0, 'fact', 'facts') + ', ' + plural2(d.filed_acts || 0, 'action', 'actions') : '';
-        var truncNote = d.truncated ? ' &middot; <span class="bad">clipped to 28 KB for extraction</span>' : '';
-        var retryBtn = d.status === 'error' ? '<button type="button" class="btn s" data-dump-retry="' + esc(d.id) + '">Try again</button>' : '';
-        return '<div class="dump-item">' +
-          '<div>' + dumpSays(d.status) + ' <strong>' + esc(d.title || d.kind || 'Pasted text') + '</strong>' +
-          (tgtLink ? ' &rarr; ' + tgtLink + (d.created_situation ? ' <span class="muted">(new situation)</span>' : '') : '') +
-          ' <span class="muted">' + fmtTime(d.created) + counts + truncNote + '</span></div>' +
-          (d.summary || d.preview ? '<p>' + esc(d.summary || clip(d.preview, 160)) + '</p>' : '') +
-          (d.error ? '<p class="bad">' + dumpError(d.error) + '</p>' : '') +
-          '<div class="bar">' + retryBtn + '<button type="button" class="btn s" data-dump-view="' + esc(d.id) + '">See the text</button>' +
-          '<button type="button" class="btn s d" data-dump-drop="' + esc(d.id) + '">Delete</button></div>' +
-          '<div id="dump-raw-' + esc(d.id) + '">' + dumpText(d.id) + '</div></div>';
-      }).join('');
-    }
-    return out + '</div>';
+    return out + card('Recent', !rest.length ? '<p class="muted">Nothing handed in yet.</p>' : '<div class="rows" id="dump-recent">' + rest.map(function (d) {
+      var tgtLink = d.target ? '<a href="#body/' + esc(d.target) + '">' + esc((byId[d.target] && byId[d.target].name) || d.target) + '</a>' : '';
+      var sub = d.status === 'filed' ? plural2(d.filed_obs || 0, 'fact', 'facts') + ', ' + plural2(d.filed_acts || 0, 'action', 'actions') + '. ' + fmtTime(d.created)
+        : d.status === 'error' ? 'Not read. Your text is kept. ' + fmtTime(d.created) : (d.status === 'processing' ? 'Reading. ' : '') + fmtTime(d.created);
+      var truncNote = d.truncated ? '<p class="bad">Clipped to 28 KB for extraction.</p>' : '';
+      var fold = (d.summary || d.preview ? '<p>' + esc(d.summary || clip(d.preview, 160)) + '</p>' : '') + (d.error ? '<p class="bad">' + dumpError(d.error) + '</p>' : '') + truncNote +
+        '<div class="bar"><button type="button" class="btn s d" data-dump-drop="' + esc(d.id) + '">Delete</button></div>';
+      return '<div class="row dump-item"><span class="dot ' + (d.status === 'error' ? 'r' : d.status === 'processing' ? 'a' : 'g') + '"></span><span class="m"><b>' + esc(d.title || d.kind || 'Pasted text') + '</b>' +
+        (tgtLink ? ' &rarr; ' + tgtLink + (d.created_situation ? ' <span class="muted">(new situation)</span>' : '') : '') + '<div>' + sub + '</div>' +
+        '<details class="dump-more"' + (dumpOpen[d.id] !== undefined ? ' open' : '') + '><summary>Text and errors</summary>' + fold + '<div id="dump-raw-' + esc(d.id) + '">' + dumpText(d.id) + '</div></details></span>' +
+        '<span class="e">' + (d.status === 'error' ? '<button type="button" class="btn s" data-dump-retry="' + esc(d.id) + '">Try again</button>' : '') +
+        '<button type="button" class="btn s q" data-dump-view="' + esc(d.id) + '">See</button></span></div>';
+    }).join('') + '</div>', {});
   }
 
   // what a key may do, in words: what it sees, what it may propose, whether it writes, and whether
@@ -712,7 +700,7 @@
       list = '<div class="scroll">' + thead(['Name', 'Writes as', 'May', 'Last used', 'Ends', '']);
       rows.forEach(function (c) {
         list += '<tr>' + cell('Name', '<b>' + esc(c.name || '') + '</b><span class="id">' + esc(c.id || '') + (c.made ? ', made ' + fmtTime(c.made) : '') + '</span>') + cell('Writes as', '<span class="mono">' + esc(c.by || '') + '</span>') +
-          cell('May', mayText(c.scope)) + cell('Last used', c.used ? fmtTime(c.used) : '<span class="muted">never</span>') +
+          cell('May', mayText(c.scope)) + cell('Last used', c.used ? when(c.used) : '<span class="muted">never</span>') +
           cell('Ends', c.expires ? fmtTime(c.expires) : 'Never') +
           cell('', isDel ? '' : '<button type="button" class="btn s d" data-revoke="' + esc(c.id || '') + '" data-name="' + esc(c.name || c.id || '') + '">Revoke</button>') + '</tr>';
       });
@@ -960,7 +948,10 @@
   // what needs a look: each check a line that opens to its items, and a
   // check with nothing to say says nothing. The page alone shows it: it
   // never pushes (the owner's choice, 2026-10-30)
-  function needsLook(state, acts, rec, verdicts, now) {
+  function needsLook(state, acts, rec, verdicts, now) { return needsLookLines(state, acts, rec, verdicts, now).join('') || '<p class="muted">Nothing needs a look.</p>'; }
+  // how many lines that tab would show from what Today holds: the state, the open actions and the settings' records
+  function needsLookCount(state, acts, rec, now) { return needsLookLines(state, acts, rec, {}, now).length; }
+  function needsLookLines(state, acts, rec, verdicts, now) {
     state = state || {}; rec = rec || {}; verdicts = verdicts || {};
     now = now || new Date().toISOString();
     var all = state.bodies || [], byId = index(state), out = [];
@@ -1025,7 +1016,7 @@
     var failed = (rec.exec_last || {}).failed || [];
     if (failed.length) line(failed.length + ' action' + (failed.length === 1 ? '' : 's') + ' the executor could not carry out',
       list(failed.map(function (f) { return '<li>' + namedText(f.title || f.id || '', byId) + ' <span class="muted">' + esc(clip(f.note || '', 160)) + '</span></li>'; })));
-    return out.length ? out.join('') : '<p class="muted">Nothing needs a look.</p>';
+    return out;
   }
 
   // the table, a kind at a time: one row per body, the columns the
@@ -1054,7 +1045,7 @@
       var t = rowsAt(b, KNOWN_FOR[i][0]).map(function (r) { return plain(r.value, byId); }).filter(Boolean).join(', ');
       if (t) return KNOWN_FOR[i][1] + ownClock(t);
     }
-    var x = allRows(b)[0];
+    var x = allRows(b).filter(function (y) { return y.attr !== 'twin'; })[0];
     return x ? x.attr + ' ' + ownClock(plain(x.r.value, byId)) : '';
   }
   function lastHeard(b) { return allRows(b).reduce(function (m, x) { return x.r.at && x.r.at > m ? x.r.at : m; }, ''); }
@@ -1098,7 +1089,7 @@
       var heard = lastHeard(b);
       out += '<tr>' + cell('Name', '<a class="who" href="#body/' + esc(b.id) + '">' + icon(b.kind) + ' ' + esc(b.name || b.id) + '</a>') + cell('Kind', esc(cap(b.kind))) +
         cell('Known for', esc(clip(knownFor(b, byId), 90))) + cell('Sphere', sphereNames(b).map(function (n) { return '<span class="pill">' + esc(n) + '</span>'; }).join(' ')) +
-        cell('Last heard', heard ? '<span class="mut">' + fmtTime(heard) + '</span>' : '') + c.cols.map(function (col) {
+        cell('Last heard', heard ? '<span class="mut">' + when(heard) + '</span>' : '') + c.cols.map(function (col) {
           if (col === 'phase') return cell(col, esc(phase(b, now)));
           return cell(col, rowsAt(b, col).map(function (r) {
             var t = esc(clip(ownClock(plain(r.value, byId)), 80)), low = typeof r.conf === 'number' && r.conf < 80;
@@ -1215,7 +1206,7 @@
         var s = r.source || {}, live = r.status === 'live', val = r.value;
         return '<tr>' + cell('Fact', '<a href="#body/' + esc(r.subject) + '">' + esc(r.name || r.subject) + '</a> <b>' + esc(r.attr) + '</b> ' + esc(clip(ownClock(plain(val, byId)), 80)) + (live ? '' : ' ' + badge(r.class || r.status))) +
           cell('From', '<button class="link" data-facts-source="' + esc((s.kind || '') + '|' + (s.id || '')) + '" title="everything from this source">' + esc(clip((s.kind || '') + (s.id ? ' ' + s.id : ''), 60)) + '</button>' + (r.by && r.by !== s.kind ? '<span class="sec">, ' + esc(r.by) + '</span>' : '')) +
-          cell('Sure', '<span class="sec">' + esc(String(r.conf)) + '%</span>') + cell('When', '<span class="sec">' + fmtTime(r.seen) + '</span>') +
+          cell('Sure', '<span class="sec">' + esc(String(r.conf)) + '%</span>') + cell('When', '<span class="sec">' + when(r.seen) + '</span>') +
           cell('', live ? (notTrue(r.subject, r.attr, val, true) + ' <button type="button" class="btn s q" data-private="' + esc(r.id) + '" data-keep="1">Keep private</button>') : '') + '</tr>';
       }).join('') + '</tbody></table></div>';
     }
@@ -1319,7 +1310,7 @@
     phase: phase,
     // the frame
     AREAS: AREAS, icon: icon, tabs: tabs, tabList: tabList, card: card, dialog: dialog, waitLine: waitLine, keepForm: keepForm, isCurrent: isCurrent, tokenOf: tokenOf, tabCache: tabCache, mayWrite: mayWrite, needs: needs,
-    yesCount: yesCount, searchCard: searchCard, searchResults: searchResults, prepCard: prepCard, radarCard: radarCard, needsLook: needsLook, exploreTable: exploreTable, exploreRows: exploreRows, partsCard: partsCard, exploreFilter: exploreFilter,
+    yesCount: yesCount, searchCard: searchCard, searchResults: searchResults, prepCard: prepCard, radarCard: radarCard, needsLook: needsLook, needsLookCount: needsLookCount, exploreTable: exploreTable, exploreRows: exploreRows, partsCard: partsCard, exploreFilter: exploreFilter,
     factsCard: factsCard, factsRows: factsRows, factsQuery: factsQuery,
     inbox: inbox, keys: keys, locationCard: locationCard, pairingCard: pairingCard, ownersCard: ownersCard, ownerBanner: ownerBanner, importPreview: importPreview, byWho: byWho, bodySharingCard: bodySharingCard, forWhom: forWhom, assignBox: assignBox,
     personPicker: personPicker, matchScore: matchScore, pickMatches: pickMatches, pickList: pickList, payloadLine: payloadLine, namedText: namedText, esc: esc, fmtValue: fmtValue,
@@ -1333,7 +1324,7 @@
   // ---- area: today and inbox ----
   SCREEN.today = function () { return 'today'; };
   // each filter is a screen of its own, so a move between filters draws; History also reads every action
-  SCREEN.inbox = function (tab) { return tab ? 'inbox:' + tab : 'inbox'; };
+  SCREEN.inbox = function (tab) { return tab ? 'inbox:' + (INBOX_CLOSED[tab] ? 'history' : tab) : 'inbox'; };
   TABS.today = [];
   TABS.inbox = [];
   // Today reads the state and the settings page's records (travel, weather, nudges, the brief)
@@ -1343,8 +1334,11 @@
 
   // ---- the Inbox: filters, the sentence for a yes, the list ----
   var OPEN_STATUS = { proposed: true, approved: true, claimed: true, waiting: true };
-  var INBOX_FILTERS = [['waiting', 'Open'], ['late', 'Late'], ['snoozed', 'Snoozed'], ['quiet', 'Quiet drafts'], ['assigned', 'With others'], ['history', 'History']];
-  var NOTHING = { waiting: 'Nothing waiting.', late: 'Nothing late.', snoozed: 'Nothing snoozed.', quiet: 'Nothing held for quiet hours.', assigned: 'Nothing with other people.', history: 'Nothing in the history yet.' };
+  var INBOX_FILTERS = [['waiting', 'Waiting'], ['approved', 'Approved'], ['late', 'Late'], ['snoozed', 'Snoozed'], ['assigned', 'With others'], ['quiet', 'Quiet drafts'], ['done', 'Done'], ['dismissed', 'Dismissed'], ['failed', 'Failed']];
+  // the tabs that read every action, not only the open ones; history is the old address for all of them
+  var INBOX_CLOSED = { history: 1, done: 1, dismissed: 1, failed: 1 };
+  var NOTHING = { waiting: 'Nothing waiting.', approved: 'Nothing approved and still open.', late: 'Nothing late.', snoozed: 'Nothing snoozed.', quiet: 'Nothing held for quiet hours.', assigned: 'Nothing with other people.',
+    done: 'Nothing done yet.', dismissed: 'Nothing dismissed.', failed: 'Nothing failed.', history: 'Nothing in the history yet.' };
   function snoozedUntil(a, now) {
     var t = Date.parse((a.payload || {}).snooze_until || '');
     return !isNaN(t) && t > now ? t : 0;
@@ -1357,13 +1351,15 @@
   function inFilter(a, filter, now) {
     now = now || Date.now();
     if (filter === 'history') return !OPEN_STATUS[a.status];
+    if (filter === 'done' || filter === 'dismissed' || filter === 'failed') return a.status === filter;
     if (!OPEN_STATUS[a.status]) return false;
     var snoozed = snoozedUntil(a, now) > 0, quiet = a.status === 'proposed' && !!(a.payload && a.payload.quiet === true);
     if (filter === 'late') return lateBy(a, now) > 0;
     if (filter === 'snoozed') return snoozed;
     if (filter === 'quiet') return quiet && !snoozed;
     if (filter === 'assigned') return assignedAway(a) && !snoozed;
-    return !snoozed && !quiet && !assignedAway(a);
+    if (filter === 'approved') return a.status !== 'proposed' && !snoozed && !assignedAway(a);
+    return a.status === 'proposed' && !snoozed && !quiet && !assignedAway(a);
   }
   // proposed, and not snoozed, quiet or with someone else: what Today and the menu count
   function needsYes(a, now) { return a.status === 'proposed' && inFilter(a, 'waiting', now); }
@@ -1392,79 +1388,107 @@
       default: return 'Does what a "' + a.kind + '" action does when you approve it.';
     }
   }
-  // the filters as chips, each a link to its address, with a count
-  function inboxChips(actions, filter, now) {
+  // the filters as chips, each a link to its address, with a count. The
+  // closed ones count only when the whole list is held (counts.closed)
+  function inboxChips(actions, filter, now, closed) {
     return '<div class="chips" role="group" aria-label="Filter">' + INBOX_FILTERS.map(function (f) {
-      var n = f[0] === 'history' ? 0 : (actions || []).filter(function (a) { return inFilter(a, f[0], now); }).length;
+      var shut = INBOX_CLOSED[f[0]], src = shut ? closed : actions;
+      var n = src ? src.filter(function (a) { return inFilter(a, f[0], now); }).length : 0;
       return '<a class="chip" href="#inbox' + (f[0] === 'waiting' ? '' : '/' + f[0]) + '"' + (f[0] === filter ? ' aria-current="page"' : '') + '>' + esc(f[1]) + (n ? ' <span class="count">' + n + '</span>' : '') + '</a>';
     }).join('') + '</div>';
   }
+  // the words on the main button, by what approving does
+  var YES_LABEL = { task: 'Approve', note: 'Keep it', message: 'Send it', calendar: 'Put it on the calendar', resolve: 'Close it', merge: 'Merge them', 'delete': 'Delete it', fact: 'It is true', correct: 'Strike it', preference: 'Keep it' };
+  function yesLabel(a) { return a.kind === 'calendar' && a.payload && a.payload.mode === 'cancel' ? 'Take it off the calendar' : YES_LABEL[a.kind] || 'Approve'; }
+  var STATUS_WORD = { proposed: 'waiting', approved: 'approved', claimed: 'being carried out', waiting: 'waits for a step', done: 'done', dismissed: 'dismissed', failed: 'failed' };
   // what to do with an open action besides yes and no
   var SNOOZES = [[60, '1 hour'], [240, '4 hours'], [1440, 'A day'], [10080, 'A week']];
-  function actionMore(a, state, now) {
-    var open = a.status === 'proposed' || a.status === 'approved', high = !!(a.payload && a.payload.priority === 'high'), out = '';
-    if (open) {
-      out += '<div class="f2"><label class="f">Due<span class="bar"><span>' + (a.due ? fmtTime(a.due) : 'No due date') + '</span> ' +
-        '<button type="button" class="btn s" data-due-open="' + esc(a.id) + '" data-due-now="' + esc(a.due || '') + '">Move due</button></span></label>' +
-        '<label class="f">Snooze<span class="bar"><select class="i" data-snooze-for="' + esc(a.id) + '" aria-label="Snooze for">' + SNOOZES.map(function (s) { return '<option value="' + s[0] + '">' + s[1] + '</option>'; }).join('') + '</select>' +
-        '<button type="button" class="btn s" data-snooze-set="' + esc(a.id) + '">Snooze</button>' +
-        (snoozedUntil(a, now) ? '<button type="button" class="btn s q" data-snooze-clear="' + esc(a.id) + '">Wake it now</button>' : '') + '</span></label></div>';
-      // high (version 110): nagged about once late; only a due makes it late
-      if (a.due) out += '<p><button type="button" class="btn s" data-priority="' + esc(a.id) + '" data-level="' + (high ? '' : 'high') + '">' + (high ? 'not high' : 'mark high') + '</button></p>';
-    }
+  // the fields of a proposed or approved action: due, who does it, priority and snooze
+  function actionFields(a, state, now) {
+    var high = !!(a.payload && a.payload.priority === 'high'), id = esc(a.id), cells = [];
+    cells.push('<div class="f"><span>Due</span><span class="bar"><span>' + (a.due ? fmtTime(a.due) : 'No due date') + '</span> ' +
+      '<button type="button" class="btn s" data-due-open="' + id + '" data-due-now="' + esc(a.due || '') + '">Move due</button></span></div>');
+    if (a.status === 'proposed' && ASSIGNABLE.indexOf(a.kind) >= 0 && !(a.payload && a.payload.twin)) cells.push(assignBox(a, state));
+    // high (version 110): nagged about once late; only a due makes it late
+    cells.push('<div class="f"><span>Priority</span><span class="bar"><span>' + (high ? 'High, nag when late' : 'Normal') + '</span>' +
+      (a.due ? ' <button type="button" class="btn s" data-priority="' + id + '" data-level="' + (high ? '' : 'high') + '">' + (high ? 'Not high' : 'Make high') + '</button>' : '<span class="hint">Set a due time first.</span>') + '</span></div>');
+    cells.push('<div class="f"><span>Snooze</span><span class="bar"><select class="i" data-snooze-for="' + id + '" aria-label="Snooze for">' + SNOOZES.map(function (s) { return '<option value="' + s[0] + '">' + s[1] + '</option>'; }).join('') + '</select>' +
+      '<button type="button" class="btn s" data-snooze-set="' + id + '">Snooze</button>' + (snoozedUntil(a, now) ? '<button type="button" class="btn s q" data-snooze-clear="' + id + '">Wake it now</button>' : '') + '</span></div>');
+    return '<div class="f2">' + cells.join('') + '</div>';
+  }
+  // the lines of the history, newest first, as the ship recorded them
+  function actionHistory(a) {
+    var h = (a.history || []).slice().reverse();
+    if (!h.length) return '';
+    return card('History', '<div class="tl">' + h.map(function (x, i) {
+      return '<div' + (i === h.length - 1 ? ' class="old"' : '') + '><b>' + esc(String(x.status || '').replace(/^./, function (c) { return c.toUpperCase(); })) + '</b> <span class="mut xs">' + fmtTime(x.at) + (x.by ? ', ' + esc(x.by) : '') + '</span>' + (x.note ? '<div class="sm sec">' + esc(x.note) + '</div>' : '') + '</div>';
+    }).join('') + '</div>');
+  }
+  // what the executor did last, from the settings when Today has read them; the button wakes it
+  function carryingCard(ex) {
+    ex = ex || {};
+    var bits = [[ex.sent, 'sent'], [ex.placed, 'placed'], [ex.ticked, 'ticked'], [ex.deleted, 'deleted'], [ex.moved, 'moved'], [(ex.failed || []).length, 'failed']].filter(function (x) { return x[0]; }).map(function (x) { return x[1] + ' ' + x[0]; });
+    return card('Carrying things out', (ex.at ? '<p class="sm sec">Last pass ' + fmtTime(ex.at) + '. ' + (bits.length ? esc(bits.join(', ').replace(/^./, function (c) { return c.toUpperCase(); })) : 'Nothing to carry out') + '.</p>' : '') +
+      '<div class="bar" style="margin-top:8px"><button type="button" class="btn s" data-exec-wake="1">Run now</button></div>', { icon: 'job' });
+  }
+  // one action as a card: what it is, the way to say yes, no or something else, its fields, why it is here, and how to change it
+  function actionItem(a, state, byId, now, openSet, off, extra) {
+    extra = extra || {};
+    var open = !!OPEN_STATUS[a.status], editable = a.status === 'proposed' || a.status === 'approved', late = lateBy(a, now), snz = snoozedUntil(a, now), id = esc(a.id), high = !!(a.payload && a.payload.priority === 'high');
+    var pills = (high ? '<span class="pill r">high</span>' : '') + (a.status === 'claimed' ? '<span class="pill a">claimed by ' + esc(claimant(a)) + '</span>' : '') +
+      (a.status === 'waiting' ? '<span class="pill w">waiting' + (a.payload && a.payload.depends_on ? ' on ' + esc(a.payload.depends_on) : '') + '</span>' : '') +
+      (snz ? '<span class="pill w">snoozed until ' + fmtTime(new Date(snz).toISOString()) + '</span>' : '') + (a.payload && a.payload.quiet === true && a.status === 'proposed' ? '<span class="pill">quiet draft</span>' : '');
+    var mv = MOVES[a.status] || [], main = mv.filter(function (m) { return m !== 'dismissed'; });
+    var bar = main.map(function (m, i) {
+      return '<button type="button" class="btn' + (i === 0 ? ' p' : m === 'failed' ? ' d' : '') + '" data-move="' + id + ':' + m + '">' + esc(i === 0 && m === 'approved' ? yesLabel(a) : MOVE_LABEL[m]) + '</button>';
+    });
+    if (a.status === 'proposed') bar.splice(1, 0, '<button type="button" class="btn" data-answer-open="' + id + '">Answer in words</button>');
+    if (mv.indexOf('dismissed') >= 0) bar.push('<button type="button" class="btn d" data-move="' + id + ':dismissed">Dismiss</button>');
+    var thens = (extra.after && extra.after[a.id]) || [];
+    var kv = [['About', a.about && a.about.length ? links(a.about, byId) : ''],
+      ['Why', a.payload && typeof a.payload.why === 'string' && a.payload.why ? namedText(a.payload.why, byId) : ''],
+      ['Comes after', a.payload && a.payload.depends_on ? namedValue(a.payload.depends_on, byId) : ''],
+      ['Then', thens.map(function (t) { return namedText(t.title, byId); }).join(', ')],
+      ['Asked by', byWho(a.by, state) + ', ' + fmtTime(a.proposed) + forWhom(a, state) + (late ? ' <span class="bad">late by ' + span(late) + '</span>' : '')]]
+      .filter(function (r) { return r[1]; }).map(function (r) { return '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>'; }).join('');
+    var rSpec = { effect: 'approve', kind: a.kind };
+    if (a.by) rSpec.by = a.by;
+    if (a.payload && a.payload.to) rSpec.to = a.payload.to;
+    else if (a.about && a.about.length) rSpec.about = a.about[0];
+    if (a.kind === 'message' && a.payload && (a.payload.channel || a.payload.via)) rSpec.channel = a.payload.channel || a.payload.via;
+    var always = a.status === 'proposed' && a.kind !== 'merge' && a.kind !== 'delete' ? '<button type="button" class="btn q" data-approve-rule="' + id + '" data-rule="' + esc(JSON.stringify(rSpec)) + '">Always allow ones like this</button>' : '';
     // a note under a proposed action refines it before approval (version 36). The ship refines
     // the reader's three kinds and no other; a merge or a home action has no payload shape a note could be held to.
-    if (a.status === 'proposed' && REFINABLE.indexOf(a.kind) >= 0) {
-      out += '<div class="refine"><label class="f">Change it in your words<input class="i" data-refine-text="' + esc(a.id) + '" placeholder="Say what should be different"></label>' +
-        '<div class="bar"><button type="button" class="btn s" data-refine="' + esc(a.id) + '">Rewrite</button><span class="hint" data-refine-note="' + esc(a.id) + '"></span></div></div>';
-    } else if (a.status === 'proposed') {
-      out += instructBox('', a.id, 'Answer it: "remove her", "she was never there"');
-    }
-    // who does it (version 95): someone with their own orrery gets it in their Inbox once this is approved
-    if (a.status === 'proposed' && ASSIGNABLE.indexOf(a.kind) >= 0 && !(a.payload && a.payload.twin)) out += assignBox(a, state);
-    if (a.status === 'proposed' && a.kind !== 'merge' && a.kind !== 'delete') {
-      var rSpec = { effect: 'approve', kind: a.kind };
-      if (a.by) rSpec.by = a.by;
-      if (a.payload && a.payload.to) rSpec.to = a.payload.to;
-      else if (a.about && a.about.length) rSpec.about = a.about[0];
-      if (a.kind === 'message' && a.payload && (a.payload.channel || a.payload.via)) rSpec.channel = a.payload.channel || a.payload.via;
-      out += '<p><button type="button" class="btn s q" data-approve-rule="' + esc(a.id) + '" data-rule="' + esc(JSON.stringify(rSpec)) + '">Always allow ones like this</button></p>';
-    }
-    return out;
-  }
-  // one action: what it is, what a yes does, and the rest behind More
-  function actionItem(a, state, byId, now, openSet, off) {
-    var high = !!(a.payload && a.payload.priority === 'high'), late = lateBy(a, now), snz = snoozedUntil(a, now);
-    var dot = late ? 'r' : a.status === 'proposed' ? 'a' : a.status === 'waiting' ? 'w' : 'g';
-    var pills = '<span class="pill">' + esc(a.kind) + '</span>' + (high ? '<span class="pill r">high</span>' : '') +
-      (a.status === 'approved' ? '<span class="pill g">approved</span>' : '') +
-      (a.status === 'claimed' ? '<span class="pill a">claimed by ' + esc(claimant(a)) + '</span>' : '') +
-      (a.status === 'waiting' ? '<span class="pill w">waiting' + (a.payload && a.payload.depends_on ? ' on ' + esc(a.payload.depends_on) : '') + '</span>' : '') +
-      (snz ? '<span class="pill w">snoozed until ' + fmtTime(new Date(snz).toISOString()) + '</span>' : '') +
-      (a.payload && a.payload.quiet === true && a.status === 'proposed' ? '<span class="pill">quiet draft</span>' : '');
-    var sub = 'Proposed ' + fmtTime(a.proposed) + ' by ' + byWho(a.by, state) + (a.due ? ' &middot; due ' + fmtTime(a.due) : '') + forWhom(a, state) +
-      (late ? ' <span class="bad">late by ' + span(late) + '</span>' : '') + (a.about && a.about.length ? '<br>about ' + links(a.about, byId) : '');
-    return '<li class="act' + (late ? ' late' : '') + (off ? ' off' : '') + '" data-id="' + esc(a.id) + '"><div class="row"><span class="dot ' + dot + '"></span><span class="m"><b>' + namedText(a.title, byId) + '</b><div>' + sub + '</div></span>' +
-      '<span class="e">' + pills + moveButtons(a) + '</span></div>' +
-      (OPEN_STATUS[a.status] ? '<p class="yes">' + esc(yesDoes(a, byId)) + '</p>' : '') + whyLine(a.payload, byId) + payloadLine(a.payload, byId) +
-      (OPEN_STATUS[a.status] ? '<details data-act="' + esc(a.id) + '"' + (openSet && openSet[a.id] ? ' open' : '') + '><summary>More</summary>' + actionMore(a, state, now) + '</details>' : '') + '</li>';
+    var change = a.status === 'proposed' && REFINABLE.indexOf(a.kind) >= 0
+      ? '<label class="f">Change it in your words<input class="i" data-refine-text="' + id + '" placeholder="Say what should be different"></label>' +
+        '<div class="bar"><button type="button" class="btn" data-refine="' + id + '">Rewrite</button>' + always + '<span class="hint" data-refine-note="' + id + '"></span></div>'
+      : always ? '<div class="bar">' + always + '</div>' : '';
+    var body = '<h3 class="t">' + namedText(a.title, byId) + '</h3>' + (open ? '<p class="sec">' + esc(yesDoes(a, byId)) + '</p>' : '') + payloadLine(a.payload, byId) +
+      (bar.length ? '<div class="bar">' + bar.join('') + '</div>' : '') +
+      (a.status === 'proposed' ? '<div class="answer" data-answer-box="' + id + '" hidden>' + instructBox('', a.id, 'Answer it: "remove her", "she was never there"') + '</div>' : '') +
+      (editable ? '<hr>' + actionFields(a, state, now) : '') + (kv ? '<hr><dl class="kv">' + kv + '</dl>' : '') + (change ? '<hr>' + change : '');
+    return '<li class="act' + (late ? ' late' : '') + (off ? ' off' : '') + '" data-id="' + id + '">' +
+      card(a.kind + ', ' + (STATUS_WORD[a.status] || a.status), body, { right: pills }) + actionHistory(a) + '</li>';
   }
   // inboxList(actions, state, filter, now, opts): the actions under one filter, newest first.
-  // opts.open: the ids whose More is open, which a refresh keeps open
+  // opts.all: every action held, for what comes after what; opts.pick: the picked id
   function inboxList(actions, state, filter, now, opts) {
     now = now || Date.now(); opts = opts || {};
     var byId = index(state), mine = (actions || []).filter(function (a) { return inFilter(a, filter, now); });
     if (!mine.length) return '<div class="empty"><b>' + esc(NOTHING[filter] || NOTHING.waiting) + '</b></div>';
     var pick = mine.some(function (a) { return a.id === opts.pick; }) ? opts.pick : mine[0].id;
+    var after = Object.create(null);
+    (opts.all || actions || []).forEach(function (a) { var d = a.payload && a.payload.depends_on; if (d && OPEN_STATUS[a.status]) (after[d] = after[d] || []).push(a); });
     // two panes at desktop: the list, and the picked action. Every action is
     // in the page and the rest are only hidden, so words typed under one are
     // still there after looking at another. Narrow screens show them all.
-    return (filter === 'waiting' ? lateCard(mine, byId, now) : '') + inboxSelects(mine, byId) + '<div class="cols inbox"><section class="card picks"><div class="rows">' + mine.map(function (a) {
+    return (filter === 'waiting' || filter === 'approved' ? lateCard(mine, byId, now) : '') + inboxSelects(mine, byId) + '<div class="cols inbox"><section class="card picks"><div class="rows">' + mine.map(function (a) {
       var on = a.id === pick, late = lateBy(a, now);
       return '<button type="button" class="row' + (on ? ' on' : '') + '" data-inbox-pick="' + esc(a.id) + '" aria-pressed="' + on + '" data-of-kind="' + esc(a.kind) + '" data-of-by="' + esc(a.by || '') + '" data-of-about="' + esc((a.about || []).join(' ')) + '">' +
         '<span class="dot ' + (late ? 'r' : a.status === 'proposed' ? 'a' : a.status === 'waiting' ? 'w' : 'g') + '"></span><span class="m"><b>' + namedText(a.title, byId) + '</b><div>' +
-        (late ? 'Late by ' + span(late) : a.due ? 'Due ' + fmtTime(a.due) : 'Proposed ' + fmtTime(a.proposed)) + '</div></span><span class="e"><span class="pill">' + esc(a.kind) + '</span></span></button>';
-    }).join('') + '</div></section><ul class="acts">' + mine.map(function (a) { return actionItem(a, state, byId, now, opts.open, a.id !== pick); }).join('') + '</ul></div>' +
+        (late ? 'Late by ' + span(late) : a.due ? 'Due ' + fmtTime(a.due) : 'Proposed ' + fmtTime(a.proposed)) + '</div></span><span class="e"><span class="pill' + (lateBy(a, now) ? ' r' : '') + '">' + esc(a.kind) + '</span></span></button>';
+    }).join('') + '</div></section><ul class="acts">' + mine.map(function (a) { return actionItem(a, state, byId, now, null, a.id !== pick, { after: after }); }).join('') +
+      (filter === 'waiting' || filter === 'approved' ? '<li class="carry">' + carryingCard(opts.exec) + '</li>' : '') + '</ul></div>' +
       '<div class="empty" data-none-left hidden><b>Nothing matches these choices.</b></div>';
   }
   // the selects that narrow the list: kind, what it is about, who proposed it
@@ -1569,16 +1593,36 @@
     var m = Math.max(0, Math.round(ms / 60000));
     return m < 1 ? 'under a minute' : m === 1 ? 'a minute' : m < 90 ? m + ' minutes' : Math.round(m / 60) + ' hours';
   }
+  // when a location share ends, in words
+  function locWhen(g, now) {
+    var live = g.until && Date.parse(g.until) > now;
+    return g.always ? 'Until stopped' : live ? 'Until ' + clock(g.until) + (g.home ? ' or until you are home' : '') : g.home ? 'Until you are home' : '';
+  }
+  // Near you: who shares where they are with you, and who you share with, from GET /location
+  function nearYou(loc, now) {
+    loc = loc || {};
+    var mine = loc.out || [], theirs = loc.in || [], peers = loc.peers || [];
+    var nameOf = function (ship, name) { var p = peers.filter(function (x) { return x.ship === ship; })[0]; return p && p.name ? p.name : name || ship; };
+    var rows = theirs.map(function (e) {
+      return '<div class="row"><span class="dot g"></span><span class="m"><b>' + esc(nameOf(e.ship, e.name)) + ' is sharing where they are</b><div>' +
+        esc((e.km_from_home != null ? 'About ' + e.km_from_home + ' km from home' : 'Where they are') + (e.until && Date.parse(e.until) > now ? ', until ' + clock(e.until) : '')) + '</div></span></div>';
+    }).concat(mine.map(function (g) {
+      return '<div class="row"><span class="dot a"></span><span class="m"><b>You share with ' + esc(nameOf(g.ship)) + '</b><div>' + esc(locWhen(g, now) || 'For a while') + (g.exact ? '' : ', to about a kilometre') + '</div></span>' +
+        '<span class="e"><button type="button" class="btn s d" data-loc-stop="' + esc(g.ship) + '">Stop</button></span></div>';
+    }));
+    return rows.length ? card('Near you', '<div class="rows">' + rows.join('') + '</div>', { icon: 'place' }) : '';
+  }
   // today(state, actions, settings, now, bar): the first screen. A part with
   // nothing in it is left out, unless every part is empty
   function today(state, actions, settings, now, bar) {
     now = now || Date.now(); settings = settings || {}; actions = actions || []; bar = bar || {};
     var byId = index(state), d = new Date(now), hour = d.getHours(), nowIso = d.toISOString();
-    var me = byId['person/me'] && byId['person/me'].name && byId['person/me'].name !== 'me' ? byId['person/me'].name : '';
+    var meBody = byId[(state && state.me) || 'person/me'] || byId['person/me'], me = meBody && meBody.name && meBody.name !== 'me' ? meBody.name : '';
     var waitingYes = actions.filter(function (a) { return needsYes(a, now); });
     var lateN = actions.filter(function (a) { return lateBy(a, now) > 0; }).length;
     var snoozedN = actions.filter(function (a) { return inFilter(a, 'snoozed', now); }).length;
     var sits = ((state && state.situations) || []).map(function (id) { return byId[id]; }).filter(Boolean);
+    var lookN = needsLookCount(state, actions, settings, nowIso);
     var tile = function (n, label, href) { return '<a class="tile" href="' + href + '"><span class="n">' + n + '</span><span class="lbl">' + label + '</span></a>'; };
     var weather = settings.weather_last || {}, gen = settings.generator_last || {};
     var out = '<div class="bar"><div><div class="kick">' + DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ', ' + clock(now) + '</div><h1 class="hello">' +
@@ -1586,7 +1630,7 @@
       (weather.note && weatherSays(weather.note) === weather.note ? '<span class="pill">' + icon('cloud') + esc(weather.note) + '</span>' : '') +
       (gen.at && !isNaN(Date.parse(gen.at)) ? '<span class="pill">' + icon('spark') + 'Thought ' + esc(ago(now - Date.parse(gen.at))) + ' ago</span>' : '') + '</div></div>' +
       askBar(bar.mode || 'find', bar.busy, bar.result) +
-      '<div class="g4">' + tile(waitingYes.length, 'Waiting for your yes', '#inbox') + tile(lateN, 'Late', '#inbox/late') + tile(sits.length, 'Open situations', '#world') + tile(snoozedN, 'Snoozed', '#inbox/snoozed') + '</div>';
+      '<div class="g4">' + tile(waitingYes.length, 'Waiting for your yes', '#inbox') + tile(lateN, 'Late', '#inbox/late') + tile(sits.length, 'Open situations', '#world') + tile(lookN, 'Need a look', '#world/look') + '</div>';
     var left = '', right = '';
     left += lateCard(actions, byId, now);
     if (sits.length) {
@@ -1596,12 +1640,12 @@
     }
     if (waitingYes.length) {
       left += card('Waiting for your yes', '<div class="rows">' + waitingYes.slice(0, 3).map(function (a) {
-        return '<div class="row"><span class="dot a"></span><span class="m"><b>' + namedText(a.title, byId) + '</b><div>' + esc(yesDoes(a, byId)) + '</div></span><span class="e">' + moveButtons(a) + '</span></div>';
-      }).join('') + '</div>', { icon: 'inbox', right: '<a class="btn s q" href="#inbox">See all</a>' });
+        return '<div class="row"><span class="dot a"></span><span class="m"><b>' + namedText(a.title, byId) + '</b><div>' + esc(yesDoes(a, byId)) + '</div></span><span class="e"><span class="pill">' + esc(a.kind) + '</span>' + moveButtons(a) + '</span></div>';
+      }).join('') + '</div>', { icon: 'inbox', right: '<a class="btn s q" href="#inbox">See all' + (waitingYes.length > 3 ? ' ' + waitingYes.length : '') + '</a>' });
     }
     var brief = settings.brief_last || {};
     if (brief.text) {
-      left += card('The latest brief', '<p>' + esc(String(brief.text).slice(0, 600)) + '</p><hr><div class="bar"><a class="btn s" href="#journal">Read it all</a>' +
+      left += card(brief.day === d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) && hour < 12 ? 'This morning\'s brief' : 'The latest brief', '<p>' + esc(String(brief.text).slice(0, 600)) + '</p><hr><div class="bar"><a class="btn s" href="#journal">Read it all</a>' +
         '<button type="button" class="btn s" data-make-brief="1">Make a new one</button><span class="hint">For ' + esc(brief.day || '') + (brief.at ? ', made ' + clock(brief.at) : '') + '</span></div>', { icon: 'journal' });
     }
     var nx = settings.travel_last && settings.travel_last.next;
@@ -1620,7 +1664,9 @@
         return '<a class="row" href="#body/' + esc(b.id) + '"><span class="dot ' + (at < nowIso ? 'g' : 'a') + '"></span><span class="m"><b>' + esc(clock(at) + ' ' + (b.name || b.id)) + '</b></span></a>';
       }).join('') + '</div>', { icon: 'clock' });
     }
-    if (weather.note || weather.alerts) {
+    var wdoc = settings.weather_doc || {};
+    if ((wdoc.periods || []).length || (wdoc.alerts || []).length) right += weatherCard(wdoc);
+    else if (weather.note || weather.alerts) {
       right += card('Weather', (weather.note ? '<p>' + esc(weatherSays(weather.note)) + '</p>' : '') + (weather.alerts ? '<p><span class="pill w">Alert</span> ' + esc(String(weather.alerts)) + (weather.alerts === 1 ? ' weather alert is' : ' weather alerts are') + ' in force.</p>' : '') +
         (weather.forecast_at ? '<p class="hint">Forecast from ' + esc(clock(weather.forecast_at)) + '</p>' : ''), { icon: 'cloud' });
     }
@@ -1632,11 +1678,13 @@
         return '<div class="row"><span class="dot g"></span><span class="m"><b>' + esc(clock(s.at) + ' ' + (s.title || '')) + '</b><div>' + (s.pushed === false ? 'Not pushed, the push failed' : 'Pushed') + '</div></span></div>';
       }).join('') + '</div><div class="bar"><button type="button" class="btn s" data-look-nudge="1">Look now</button></div>', { icon: 'spark' });
     }
+    var near = nearYou(settings.location_doc, now);
+    if (near) right += near;
     var recent = ((state && state.bodies) || []).filter(function (b) { return b.id !== 'person/me' && changedAt(b); })
       .sort(function (a, b) { var x = changedAt(a), y = changedAt(b); return x < y ? 1 : x > y ? -1 : 0; }).slice(0, 5);
     if (recent.length) {
       right += card('Recently changed', '<div class="rows">' + recent.map(function (b) {
-        return '<a class="row" href="#body/' + esc(b.id) + '"><span class="mut">' + icon(ICONS[b.kind] ? b.kind : 'thing') + '</span><span class="m"><b>' + esc(b.name || b.id) + '</b><div>' + fmtTime(changedAt(b)) + '</div></span></a>';
+        return '<a class="row" href="#body/' + esc(b.id) + '"><span class="mut">' + icon(ICONS[b.kind] ? b.kind : 'thing') + '</span><span class="m"><b>' + esc(b.name || b.id) + '</b><div>' + when(changedAt(b)) + '</div></span></a>';
       }).join('') + '</div>', { icon: 'activity' });
     }
     if (!left && !right) return out + card('Nothing needs you', '<p>Nothing is late, waiting for your yes, or open. Use the bar above to find something, tell the ship something, or ask it to do something.</p>', { icon: 'check' });
@@ -1665,6 +1713,7 @@
     if (tab === 'pushes') return ['/state', '/policy'];
     if (tab === 'private') return ['/state', '/private?rows=1'];
     if (id && tab === 'contents') return ['/state', '/shares', '/private'];
+    if (id && tab === 'manage') return ['/state', '/shares', '/policy'];
     return ['/state', '/shares'];
   };
 
@@ -1678,7 +1727,7 @@
       '<span class="m"><b>' + title + '</b>' + (sub ? '<div>' + sub + '</div>' : '') + '</span><span class="e">' + (end || '') + '</span></div>';
   }
   function shRows(list) { return '<div class="rows">' + list.join('') + '</div>'; }
-  function shDate(t) { return fmtTime(t).slice(0, 16); }
+  function shDate(t) { return fmtTime(t); }
   function shPlural(n, one, many) { return n + ' ' + (n === 1 ? one : many || one + 's'); }
   function shTable(cols, rows) { return '<div class="scroll">' + thead(cols) + rows.join('') + '</tbody></table></div>'; }
   function accessWords(mode) { return mode === 'edit' ? 'Reads and adds' : 'Reads only'; }
@@ -1781,8 +1830,30 @@
   function shShareErr(m) {
     return m.ok ? '' : '<p class="bad">The ship did not answer about sharing, so who each sphere is shared with is not shown. Reload to try again.</p>';
   }
+  // exactly what Delete takes: the sphere and each thing filed in it, by kind
+  function shGoneWords(name, kids) {
+    var kinds = {};
+    kids.forEach(function (b) { kinds[b.kind] = (kinds[b.kind] || 0) + 1; });
+    var list = Object.keys(kinds).sort().map(function (k) { return kinds[k] + ' ' + k + (kinds[k] === 1 ? '' : 's'); });
+    return '<p>This deletes the sphere ' + esc(name) + (kids.length ? ' and the ' + shPlural(kids.length, 'thing') + ' filed in it (' + esc(list.join(', ')) + '), with their facts' : '') + ' from your ship. There is no undo.</p>' +
+      '<p class="hint">Nothing else is touched. Keep it instead, and it stays as a sphere of your own.</p>';
+  }
+  // a sphere that came from another ship and has no follow now: its host stopped sharing it.
+  // The ship deletes the follow and keeps what was read, so the twin row it laid on accepting is what is left
+  function shDead(m) {
+    if (!m.ok) return [];
+    return ((m.state && m.state.bodies) || []).filter(function (b) { return b.kind === 'sphere' && !m.local[b.id] && rowsAt(b, 'twin').length; }).map(function (b) {
+      var t = rowsAt(b, 'twin')[0], v = obj(t.value);
+      return { b: b, host: v.ship || '', obs: t.obs || '' };
+    });
+  }
   function shNeeds(m) {
     var state = m.state, rows = [];
+    shDead(m).forEach(function (x) {
+      rows.push(shRow('w', esc(x.host ? nameOfShip(x.host, state) : 'The host') + ' stopped sharing ' + esc(x.b.name || x.b.id),
+        'What you already hold stays. Nothing new will come. ' + esc(shPlural(shMembers(state, x.b.id).length, 'thing')) + ' came from it.',
+        shBtn('Keep it as mine', 's', 'data-sh-gone-keep="' + esc(x.b.id) + '" data-obs="' + esc(x.obs) + '"') + shBtn('Delete it', 's d', 'data-sh-gone-del="' + esc(x.b.id) + '"')));
+    });
     m.offers.forEach(function (o) {
       var fol = m.peers.filter(function (f) { return f.host === o.host && f.sphere === o.sphere; })[0];
       var who = esc(nameOfShip(o.host, state)), at = 'data-host="' + esc(o.host) + '" data-sphere="' + esc(o.sphere) + '"';
@@ -2065,14 +2136,18 @@
     return '<div class="g2">' + card('For you, from other ships', mine.length ? shRows(mine.map(line)) : '<p class="sec">None.</p>') +
       card('For others, from you', theirs.length ? shRows(theirs.map(line)) : '<p class="sec">None.</p>') + '</div>' + (rest.length ? card('Open here', shRows(rest.map(line))) : '') + shGive(m, s);
   }
-  function ownManage(m, s) {
-    var id = s.id, ppl = shPeople(m, id);
-    var out = '<div class="g2">' + card('About it', shRows([shRow('sphere', esc(s.name || id), s.attrs && s.attrs.summary && s.attrs.summary.value ? esc(String(s.attrs.summary.value)) : 'No note about what it is for.', id === 'sphere/home' ? '' : shBtn('Rename', 's', 'data-sh-rename="1" data-sphere="' + esc(id) + '"'))])) +
-      card('What reaches your phone', '<p>A task given to you and a drive that is now yours always arrive as a proposal. Whether every other change is pushed is one setting for every ship.</p><p><a href="#sharing/pushes">Change it</a></p>') + '</div>';
+  function ownManage(m, s, extra) {
+    var id = s.id, ppl = shPeople(m, id), sum = rowsAt(s, 'summary')[0], pol = extra && extra.policy, home = id === 'sphere/home';
+    var out = '<div class="g2">' + card('About it', '<div class="form" id="sh-about"><label class="f">Name<input class="i" name="sh-name" maxlength="60" value="' + esc(s.name || id) + '"' + (home ? ' readonly' : '') + '></label>' +
+      '<label class="f">What it is for<input class="i" name="sh-summary" maxlength="200" value="' + esc(sum && typeof sum.value === 'string' ? sum.value : '') + '"></label>' +
+      '<div class="bar">' + shBtn('Save', 'p', 'data-sh-about="' + esc(id) + '"') + '</div></div>') +
+      card('What reaches your phone', shRows([shRow('g', 'A task given to me', 'Always, as a proposal'), shRow('g', 'A drive that is now mine', 'Always')]) +
+        (pol ? '<label class="tog"><input type="checkbox" role="switch" data-sh-push="1"' + (obj(pol).peer_push === 'all' ? ' checked' : '') + '><span>Every change someone makes<small>One notification for each batch. Applies to every ship you share with, not only this sphere.</small></span></label>'
+          : '<p class="hint">Whether every other change is pushed is one setting for every ship. <a href="#sharing/pushes">Change it</a></p>')) + '</div>';
     out += card('End it', shRows([
       shRow('x', 'Stop sharing with everyone', 'They stop reading at once and keep what they already have. What each of you holds stays.',
         ppl.length ? shBtn('Stop all sharing', 's d', 'data-sh-stop-all="' + esc(id) + '"') : shBtn('Stop all sharing', 's d', 'disabled')),
-      id === 'sphere/home' ? '' : shRow('x', 'Delete the sphere', 'Ends every share of it and tells their ships. They keep what they already have. There is no undo.', shBtn('Delete', 's d', 'data-sh-del="' + esc(id) + '"'))].filter(Boolean)));
+      home ? '' : shRow('x', 'Delete the sphere', 'Ends every share of it and tells their ships. They keep what they already have. There is no undo.', shBtn('Delete', 's d', 'data-sh-del="' + esc(id) + '"'))].filter(Boolean)));
     return out;
   }
 
@@ -2293,7 +2368,8 @@
     if (tab === 'single') return singleTab(data.state, data.shares);
     if (tab === 'matches') return matchesTab(data.state, data.shares);
     if (tab === 'location') return '<div class="sh">' + shTop('Location') + locationCard(data.loc) + '</div>';
-    if (tab === 'ships') return '<div class="sh">' + shTop('Co-owner ships') + ownersCard(data.owners, data.state) + '</div>';
+    if (tab === 'ships') return '<div class="sh">' + shTop('Co-owner ships') + '<div class="g2">' + ownersCard(data.owners, data.state) +
+      card('What a co-owner ship may do', '<p class="sec">It sees and changes everything you can here, and its work is signed with its name. It cannot add ships, mint keys, export or restore.</p>') + '</div></div>';
     if (tab === 'keys') return '<div class="sh">' + keys(data.clients || [], data.schema || {}, data.minted || null, data.owners) + '</div>';
     if (tab === 'pushes') return pushesTab(data.policy);
     if (tab === 'private') return privateTab(data.state, data.priv);
@@ -2621,14 +2697,16 @@
     var named = index(st), out;
     if (!v.observations || !v.observations.length) out = '<p class="muted">Nothing recorded yet.</p>';
     else {
-      out = '<div class="tl">' + v.observations.map(function (o) {
+      var items = v.observations.map(function (o) {
         var live = o.status === 'live', struck = o.status === 'retracted' && /^struck by the owner/.test(o.note || '');
         var why = String(o.note || '').replace(/^struck by the owner:?\s*/, '');
         var said = live ? '' : struck ? ' You struck this' + (why ? ': ' + esc(why) : '') + '.' : ' ' + badge(o.status) + (o.note ? ' <span class="muted">' + esc(o.note) + '</span>' : '');
         var btns = live ? ' <button type="button" class="lnk" data-retract="' + esc(o.id) + '">Take back</button> <button type="button" class="lnk" data-private="' + esc(o.id) + '" data-keep="1">Keep private</button>' :
           struck ? ' <button type="button" class="lnk" data-undo-strike="1" data-subject="' + esc(v.id) + '" data-attr="' + esc(o.attr) + '" data-value="' + esc(typeof o.value === 'string' ? o.value : (o.value && o.value.ref) || '') + '">Undo</button>' : '';
         return '<div' + (live ? '' : ' class="old"') + '><b>' + esc(o.attr) + '</b> <span class="v">' + namedValue(o.value, named) + '</span><div class="xs mut">' + fmtTime(o.at) + ', ' + source(o.source) + (o.by && o.by !== (o.source || {}).kind ? ', ' + esc(o.by) : '') + '.' + said + btns + '</div></div>';
-      }).join('') + '</div>';
+      });
+      var tl = function (a) { return '<div class="tl">' + a.join('') + '</div>'; };
+      out = tl(items.slice(0, 20)) + (items.length > 20 ? '<details class="look"><summary>' + (items.length - 20) + ' older</summary>' + tl(items.slice(20)) + '</details>' : '');
     }
     return card('Timeline', out, { icon: 'clock' });
   }
@@ -2681,7 +2759,7 @@
   function thingPage(tab, v, st, extra) {
     st = st || {}; extra = extra || {};
     var all = THING_SECTIONS.indexOf(tab) < 0, id = esc(v.id);
-    var prep = thingOpen(v) ? '<div id="body-prep" data-id="' + id + '"></div>' : card('Prep', '<p class="muted">Prep is made for an open situation.</p>', { icon: 'spark' });
+    var prep = thingOpen(v) ? '<div id="body-prep" data-id="' + id + '"></div>' : '';
     var sharing = '<div class="card" id="body-sharing" data-id="' + id + '"><h2>Sharing</h2><p class="muted">Loading who this is shared with.</p></div>';
     if (!all) return '<div class="wc">' + ({ facts: thingFacts(v, st), timeline: thingTimeline(v, st), prep: prep, pages: thingPages(v), notes: thingNotes(v), sharing: sharing }[tab]) + '</div>';
     var ph = v.kind === 'situation' ? phase(v) : '';
@@ -2737,15 +2815,26 @@
   var READERS_LINK = '<a href="#settings/readers">Settings</a>', DAY_LINK = '<a href="#settings/day">Settings</a>';
   function cjHead(title, right) { return '<div class="bar"><h1>' + esc(title) + '</h1><span class="grow"></span>' + (right || '') + '</div>'; }
   function cjDay(s) { return String(s || '').slice(0, 10); }
+  // a day as the headings read it: Thursday 24 December, or 24 Dec short, or Today
+  function dayDate(s) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; }
+  function dayWords(s, noWeekday) { var d = dayDate(s); return d ? (noWeekday ? '' : DAYS[d.getDay()] + ' ') + d.getDate() + ' ' + MONTHS[d.getMonth()] : String(s || ''); }
+  function dayShort(s) { var d = dayDate(s); return d ? d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3) : String(s || ''); }
+  function isToday(s) { var d = dayDate(s), n = new Date(); return !!d && d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate(); }
 
   function captureDumpForm(st) {
     var sits = ((st && st.bodies) || []).filter(function (b) { return b.kind === 'situation' || b.kind === 'activity'; })
       .sort(function (a, b) { return String(a.name || a.id).localeCompare(String(b.name || b.id)); });
-    return card('Hand orrery some text', '<div class="form" id="dump-form"><p class="hint">Raw text, up to 256 KB. It is sent to the right situation, a new one is made if needed, and you are asked below when it is not sure.</p>' +
+    var people = ((st && st.bodies) || []).filter(function (b) { return b.kind === 'person' && b.id !== ((st && st.me) || 'person/me'); })
+      .sort(function (a, b) { return String(a.name || a.id).localeCompare(String(b.name || b.id)); });
+    return card('Hand orrery some text', '<div class="form" id="dump-form">' +
       '<textarea class="i" id="dump-text" name="text" rows="10" placeholder="Paste a transcript, a chat log, notes or an email, or drop a .txt, .md or .vtt file"></textarea>' +
-      '<div class="f2">' + wcField('What it is', wcSelect('kind', [['transcript', 'Meeting transcript'], ['chat-log', 'Chat log'], ['notes', 'Notes'], ['email', 'Email thread']], 'transcript')) + wcField('Title', wcInput('title', 'text', '', 'optional')) + '</div>' +
-      wcField('Put it under', wcSelect('target', [['', 'Work it out for me']].concat(sits.map(function (b) { return [b.id, (b.name || b.id) + ' (' + b.id + ')']; })), '')) +
-      '<div class="bar">' + wcBtn('Read it', 'data-dump-send="1"', 'p') + '<input type="file" data-dump-file="1" accept=".txt,.md,.vtt,.srt,.log,text/plain" aria-label="load text file"><span class="hint">Usually 20 to 60 seconds. You can leave this page.</span></div></div>', { icon: 'capture' });
+      '<div class="f2">' + wcField('What it is', wcSelect('kind', [['transcript', 'Meeting transcript'], ['chat-log', 'Chat log'], ['notes', 'Notes'], ['email', 'Email thread']], 'transcript')) +
+      wcField('Who is speaking', wcSelect('speaker', [['', 'Not said'], ['the owner', 'Me']].concat(people.map(function (b) { return [b.name || b.id, b.name || b.id]; })), '')) +
+      wcField('When it was said', wcInput('said_at', 'datetime-local', '', '')) + wcField('Where it came from', wcInput('source', 'text', '', 'A link, if any')) +
+      wcField('Title', wcInput('title', 'text', '', 'optional')) +
+      wcField('Put it under', wcSelect('target', [['', 'Work it out for me']].concat(sits.map(function (b) { return [b.id, (b.name || b.id) + ' (' + b.id + ')']; })), '')) + '</div>' +
+      '<label class="tog"><input type="checkbox" role="switch" name="facts_only"><span>Facts only, propose nothing<small>Good for old mail or an archive.</small></span></label>' +
+      '<div class="bar">' + wcBtn('Read it', 'data-dump-send="1"', 'p') + '<input type="file" data-dump-file="1" accept=".txt,.md,.vtt,.srt,.log,text/plain" aria-label="load text file"><span class="hint">Raw text, up to 256 KB. Usually 20 to 60 seconds. You can leave this page.</span></div></div>', { icon: 'capture' });
   }
 
   // what a reader's day came to: the outcomes the ship wrote, in words
@@ -2768,7 +2857,7 @@
     });
     items.sort(function (a, b) { return String(b.it.at || '') < String(a.it.at || '') ? -1 : 1; });
     var tile = function (v, l) { return '<div class="tile"><span class="n">' + v + '</span><span class="sm sec">' + l + '</span></div>'; };
-    var chips = '<div class="chips"><button type="button" class="chip" data-read-reader="" aria-pressed="' + !d.reader + '">All readers</button>' + readers.map(function (r) {
+    var chips = '<div class="chips"><button type="button" class="chip" data-read-reader="" aria-pressed="' + !d.reader + '">All readers</button>' + Object.keys(READER_NAME).map(function (r) {
       return '<button type="button" class="chip" data-read-reader="' + r + '" aria-pressed="' + (d.reader === r) + '">' + READER_NAME[r] + '</button>';
     }).join('') + '</div>';
     var dayPick = '<select class="i" data-read-day="1" aria-label="Day">' + days.map(function (k) { return '<option value="' + esc(k) + '"' + (k === day ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select>';
@@ -2777,16 +2866,16 @@
         '<div class="g4" style="margin:12px 0">' + tile(n, 'Seen') + tile(facts, 'Gave facts') + tile(empty, 'Nothing in them') + tile(notRead, 'Not read') + '</div>' +
         card('What each message came to', items.length ? '<div class="scroll">' + thead(['When', 'Reader', 'Conversation', 'Came to', 'Why']) + items.map(function (x) {
           var it = x.it;
-          return '<tr>' + cell('When', fmtTime(it.at)) + cell('Reader', esc(READER_NAME[x.r])) + cell('Conversation', esc(clip(it.chat || '', 60))) + cell('Came to', outcomePill(it.outcome)) +
-            cell('Why', esc(clip(lines(it.notes).join(' \u00b7 ') || (typeof it.facts === 'number' && it.facts ? it.facts + ' facts' : ''), 160))) + '</tr>';
+          return '<tr>' + cell('When', when(it.at)) + cell('Reader', esc(READER_NAME[x.r])) + cell('Conversation', esc(clip(it.chat || '', 60))) + cell('Came to', outcomePill(it.outcome)) +
+            cell('Why', esc(clip(lines(it.notes).join(' \u00b7 ') || (typeof it.facts === 'number' && it.facts ? it.facts + ' facts' : ''), it.outcome === 'facts' || it.outcome === 'nothing' ? 160 : 600))) + '</tr>';
         }).join('') + '</tbody></table></div>' : '<p class="muted">The ship keeps the items of the last two days only. This day is counted above.</p>');
     var parts = Object.keys(READER_NAME).map(function (r) {
       var l = rec[READER_REC[r]] || {}, at = l.at || l.pass_at, down = l.down && l.down.at ? l.down : null;
-      var sub = (at ? 'Last pass ' + fmtTime(at) : 'No pass recorded') + (down ? '. The model could not be read at ' + fmtTime(down.at) + (down.notes && down.notes.length ? ': ' + esc(clip(down.notes.join('; '), 200)) : '') : '');
+      var sub = (at ? 'Last pass ' + fmtTime(at) : 'No pass recorded') + (down ? '. The model could not be read ' + fmtTime(down.at) + (down.notes && down.notes.length ? ': ' + esc(clip(down.notes.join('; '), 200)) : '') : '');
       return wcRow(down ? 'r' : at ? 'g' : '', esc(READER_NAME[r]), sub, wcBtn('Read now', 'data-wake-reader="' + r + '"', 's'));
     });
     return body + card('The readers', wcRows(parts, '') + '<p class="hint">Each reader\'s switch, model and limits are on ' + READERS_LINK + '.</p>', { icon: 'inbox' }) +
-      card('Would a chat pass find anything?', '<p class="sm sec">Counts what changed in the last day without reading any of it.</p><div style="margin-top:8px">' + wcBtn('Peek without reading', 'data-chat-peek="1"', 's') + '</div><div id="peek-out"></div>', { icon: 'search' });
+      card('Would a chat pass find anything?', '<div id="peek-out"><p class="sm sec">Counts what changed in the last day without reading any of it.</p></div><div style="margin-top:8px">' + wcBtn('Peek without reading', 'data-chat-peek="1"', 's') + ' ' + wcBtn('Read now', 'data-wake-reader="chat"', 's p') + '</div>', { icon: 'search' });
   }
   function plural2(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
   function peekWords(p) {
@@ -2804,7 +2893,7 @@
     var research = (r.research || []).map(function (x) {
       var safe = /^https?:\/\//i.test(x.url || '');
       return wcRow('i:note', safe ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer">' + esc(clip(x.url, 70)) + '</a>' : esc(clip(x.url || '', 70)),
-        '<a href="#body/' + esc(x.id) + '">' + esc(x.name || x.id) + '</a>, ' + fmtTime(x.at),
+        '<a href="#body/' + esc(x.id) + '">' + esc(x.name || x.id) + '</a>. ' + fmtTime(x.at),
         '<button type="button" class="btn s q" data-browsing-unrelate="1" data-url="' + esc(x.url) + '" data-body="' + esc(x.id) + '">Not about this</button>' +
         '<button type="button" class="btn s" data-browsing-place="1" data-url="' + esc(x.url) + '" data-body="' + esc(x.id) + '">Make it the place</button>');
     });
@@ -2812,23 +2901,24 @@
       return wcRow('w', esc(f.title), 'Left half done.', wcBtn('Make it a task', 'data-form-task="' + esc(f.id) + '"', 's p') + wcBtn('Drop', 'data-form-drop="' + esc(f.id) + '"', 's'));
     });
     var topics = ((r.interests && r.interests.topics) || []).map(function (t) { return t.topic; }).filter(Boolean);
-    var passLine = last.pass_at ? '<p class="sm sec">' + fmtTime(last.pass_at) + '. ' + (last.unread || 0) + ' new pages, ' + (last.tied || 0) + ' tied to something, ' + (last.sent || 0) + ' read by the model, ' + (last.filed || 0) + ' facts filed' + (last.trimmed ? ', ' + last.trimmed + ' old texts trimmed' : '') + '.</p>' +
-      lines(last.notes).map(function (n) { return '<p class="muted">' + esc(n) + '</p>'; }).join('') : '<p class="muted">No pass yet.</p>';
+    var passLine = last.pass_at ? '<p class="sm sec">' + when(last.pass_at) + '. ' + (typeof s.inbox === 'number' ? s.inbox + ' pages waiting, ' : '') + (last.unread || 0) + ' new, ' + (last.tied || 0) + ' tied to something, ' + (last.sent || 0) + ' read by the model, ' + (last.filed || 0) + ' facts filed' + (last.trimmed ? ', ' + last.trimmed + ' old texts trimmed' : '') + '.</p>' +
+      lines(last.notes).map(function (n) { return '<p class="muted">' + esc(n) + '</p>'; }).join('') : '<p class="muted">' + (typeof s.inbox === 'number' ? s.inbox + ' pages waiting. ' : '') + 'No pass yet.</p>';
     return warn + '<div class="cols"><div class="col">' +
       card('Pages tied to your plans', wcRows(research, 'No pages are filed under a plan in the last two weeks.'), { icon: 'note', right: wcBtn('File a page', 'data-file-page="1"', 's') }) +
       card('Forms you left half done', wcRows(forms, 'None.'), { icon: 'inbox' }) + '</div><div class="col">' +
       card('What you have been into', topics.length ? '<div class="chips">' + topics.map(function (t) { return wcPill(t); }).join('') + '</div><p class="hint" style="margin-top:8px">Named once a week from titles and sites, never page text.</p>' : '<p class="muted">Nothing named yet.</p>', { icon: 'eye' }) +
-      card('Last pass', '<p class="sm">' + (typeof s.inbox === 'number' ? s.inbox + ' pages waiting' + (s.days ? ', ' + s.days + ' days kept' : '') + '.' : '') + '</p>' + passLine +
+      card('Last pass', passLine +
         '<div class="bar" style="margin-top:8px">' + wcBtn('Run now', 'data-browsing-wake="1"', 's') + '<a class="btn s q" href="#settings/readers">What it never reads</a></div>', { icon: 'job' }) + '</div></div>';
   }
 
   var FOLLOW_STATE = { following: ['Following', 'g'], queued: ['Queued', 'w'], failed: ['Could not be read', 'r'], resolved: ['Resolved', ''] };
   function capturePages(d) {
     var list = Array.isArray(d.follows) ? d.follows : [], byId = index(d.state || {});
-    var table = '<div class="scroll">' + thead(['Page', 'Situation', 'State', 'Note', 'Last read']) + list.map(function (f) {
-      var st = FOLLOW_STATE[f.status] || [String(f.status || ''), ''], sit = f.situation ? '<a href="#body/' + esc(f.situation) + '">' + esc((byId[f.situation] && byId[f.situation].name) || f.situation) + '</a>' : '';
-      return '<tr>' + cell('Page', '<b>' + esc(f.path || f.name || '') + '</b>' + (f.title ? '<div class="muted">' + esc(f.title) + '</div>' : '')) + cell('Situation', sit) + cell('State', wcPill(st[0], st[1])) +
-        cell('Note', esc(clip(f.note || '', 200))) + cell('Last read', f.read_at ? fmtTime(f.read_at) : '') + '</tr>';
+    var table = '<div class="scroll">' + thead(['Page', 'Situation', 'State', 'Still needs', '']) + list.map(function (f) {
+      var st = FOLLOW_STATE[f.status] || [String(f.status || ''), ''], sb = f.situation && byId[f.situation], sit = f.situation ? '<a href="#body/' + esc(f.situation) + '">' + esc((sb && sb.name) || f.situation) + '</a>' : '';
+      return '<tr>' + cell('Page', '<b>' + esc(f.path || f.name || '') + '</b>' + (f.title ? '<div class="muted">' + esc(f.title) + '</div>' : '') + (f.read_at ? '<div class="muted">Read ' + fmtTime(f.read_at) + '</div>' : '')) + cell('Situation', sit) +
+        cell('State', wcPill(st[0], st[1]) + (f.note ? '<div class="muted">' + esc(clip(f.note, 200)) + '</div>' : '')) + cell('Still needs', esc(sb ? textOfAttr(sb, 'needs', byId) : '')) +
+        cell('Stop', wcBtn('Stop', 'data-follow-stop="' + esc(f.path || '') + '"', 's q')) + '</tr>';
     }).join('') + '</tbody></table></div>';
     var hint = '<p class="hint" style="margin-top:8px">Follow a page by sending it from lattice with "Send to orrery". It is read again at every edit.</p>';
     return card('Lattice pages orrery follows', (list.length ? table + '<hr><div class="bar">' + wcBtn('Look at every page now', 'data-follow-wake="1"') + '</div>' : '<div class="empty">' + icon('note') + '<p>No pages are followed. Follow a page from lattice to have orrery read it again whenever it changes.</p></div>') + hint, { icon: 'note' });
@@ -2856,20 +2946,20 @@
     w = w || {};
     var ps = (Array.isArray(w.periods) ? w.periods : []).slice(0, 6), as = Array.isArray(w.alerts) ? w.alerts : [];
     if (!ps.length && !as.length) return card('Weather', '<p class="muted">' + esc(weatherSays(w.note) || 'No forecast yet.') + '</p>', { icon: 'cloud' });
-    return card('Weather', (ps.length ? '<div class="g3" style="text-align:center">' + ps.slice(0, 3).map(function (p) {
-      return '<div><div class="mut xs">' + fmtTime(p.start).slice(5, 16) + '</div><b class="mono">' + esc(String(p.temp)) + '\u00b0</b><div class="xs sec">' + esc(String(p.rain || 0)) + '% rain</div><div class="xs sec">' + esc(clip(p.short || '', 40)) + '</div></div>';
+    return card('Weather', (ps.length ? '<div class="g4" style="text-align:center">' + ps.slice(0, 4).map(function (p, i) {
+      return '<div><div class="mut xs">' + (i === 0 && Date.parse(p.start) <= Date.now() ? 'Now' : clock(p.start)) + '</div><b class="mono">' + esc(String(p.temp)) + '\u00b0</b><div class="xs sec">' + esc(String(p.rain || 0)) + '% rain</div><div class="xs sec">' + esc(clip(p.short || '', 40)) + '</div></div>';
     }).join('') + '</div>' : '') + as.map(function (a) { return '<p class="sm">' + wcPill('Alert', 'w') + ' ' + esc(clip(a.headline || a.event || '', 200)) + '</p>'; }).join(''), { icon: 'cloud' });
   }
   function journalDay(d) {
     var b = d.picked || d.brief_last, latest = !d.picked, days = ((d.briefs && d.briefs.days) || []).filter(function (x) { return !b || x !== b.day; }).slice(0, 14);
     var main = !b || !b.day
       ? card('Brief', '<div class="empty">' + icon('journal') + '<p>No brief yet. Turn it on under Your day in ' + DAY_LINK + ', or make one now.</p>' + wcBtn('Make one now', 'data-brief-wake="1"', 'p') + '</div>', { icon: 'journal' })
-      : card('Brief for ' + b.day, '<div class="brief-text">' + esc(b.text || '') + '</div>' + (latest && b.map ? '<p><img class="brief-map" alt="Today\'s stops on a map" src="' + API + '/brief/map?at=' + encodeURIComponent(b.at || '') + '"></p>' : '') +
+      : card('Brief for ' + dayWords(b.day), '<div class="brief-text">' + esc(b.text || '') + '</div>' + (latest && b.map ? '<p><img class="brief-map" alt="Today\'s stops on a map" src="' + API + '/brief/map?at=' + encodeURIComponent(b.at || '') + '"></p>' : '') +
         briefLines(b).map(function (n) { return '<p class="muted">' + esc(n) + '</p>'; }).join('') + '<p class="hint">Made ' + fmtTime(b.at) + (b.tags ? '. ' + Object.keys(b.tags).length + ' actions tagged' : '') + '.</p>',
         { icon: 'journal', right: latest ? wcBtn('Make again', 'data-brief-wake="1"', 's') : wcBtn('Back to the latest', 'data-journal-day=""', 's') });
     var sent = (d.nudge && d.nudge.sent) || [];
     return '<div class="cols"><div class="col">' + main + '</div><div class="col">' +
-      card('Earlier days', wcRows(days.map(function (x) { return '<button type="button" class="row" data-journal-day="' + esc(x) + '"><span class="dot"></span><span class="m"><b>' + esc(x) + '</b></span></button>'; }), 'No earlier briefs are kept.'), { icon: 'clock' }) +
+      card('Earlier days', wcRows(days.map(function (x) { return '<button type="button" class="row" data-journal-day="' + esc(x) + '"><span class="dot"></span><span class="m"><b>' + esc(dayWords(x)) + '</b></span></button>'; }), 'No earlier briefs are kept.'), { icon: 'clock' }) +
       '<div id="evening-slot">' + card('Evening review', '<p class="muted">Looking\u2026</p>', { icon: 'moon' }) + '</div>' +
       card('Pushed to your phone' + (sent.length && d.nudge.day ? ' on ' + d.nudge.day : ''), wcRows(sent.map(function (n) { return wcRow('g', esc(n.title || ''), n.at ? fmtTime(n.at) : '', ''); }), 'Nothing pushed yet.'), { icon: 'spark' }) +
       '<div id="weather-slot"></div></div></div>';
@@ -2878,9 +2968,9 @@
     var r = d.picked || d.review_last, latest = !d.picked, weeks = ((d.reviews && d.reviews.days) || []).filter(function (x) { return !r || x !== r.day; }).slice(0, 12);
     var main = !r || !r.day
       ? card('Week', '<div class="empty">' + icon('journal') + '<p>No review yet. It is written on Sunday when you turn it on under Your day in ' + DAY_LINK + '.</p>' + wcBtn('Make the review now', 'data-review-wake="1"', 'p') + '</div>', { icon: 'journal' })
-      : card('Week to ' + r.day, '<div class="brief-text">' + esc(r.text || '') + '</div>' + (r.line ? '<p class="sec" style="margin-top:8px">' + esc(r.line) + '</p>' : '') + '<p class="hint">Made ' + fmtTime(r.at) + '.</p>',
+      : card('Week to ' + dayWords(r.day), '<div class="brief-text">' + esc(r.text || '') + '</div>' + (r.line ? '<p class="sec" style="margin-top:8px">' + esc(r.line) + '</p>' : '') + '<p class="hint">Made ' + fmtTime(r.at) + '.</p>',
         { icon: 'journal', right: latest ? wcBtn('Make now', 'data-review-wake="1"', 's') : wcBtn('Back to the latest', 'data-journal-week=""', 's') });
-    return '<div class="cols">' + main + card('Earlier weeks', wcRows(weeks.map(function (x) { return '<button type="button" class="row" data-journal-week="' + esc(x) + '"><span class="dot"></span><span class="m"><b>To ' + esc(x) + '</b></span></button>'; }), 'No earlier reviews are kept.'), { icon: 'clock' }) + '</div>';
+    return '<div class="cols">' + main + card('Earlier weeks', wcRows(weeks.map(function (x) { return '<button type="button" class="row" data-journal-week="' + esc(x) + '"><span class="dot"></span><span class="m"><b>To ' + esc(dayWords(x, true)) + '</b></span></button>'; }), 'No earlier reviews are kept.'), { icon: 'clock' }) + '</div>';
   }
   function dayList(store) {
     var m = store && typeof store === 'object' && !Array.isArray(store) ? store : {};
@@ -2894,8 +2984,8 @@
     var max = Math.max.apply(null, vals.filter(function (v) { return typeof v === 'number'; }).concat([0]));
     return '<div class="bars">' + vals.map(function (v, i) {
       var has = typeof v === 'number' && max > 0;
-      return '<span class="bar-i" role="img" aria-label="' + esc(days[i] + ': ' + (typeof v === 'number' ? fmt(v) : 'nothing')) + '" title="' + esc(days[i] + ': ' + (typeof v === 'number' ? fmt(v) : 'nothing')) + '"><i style="height:' + (has ? Math.max(3, Math.round(100 * v / max)) : 0) + '%"></i></span>';
-    }).join('') + '</div><div class="bar xs mut" style="justify-content:space-between;margin-top:4px"><span>' + esc(days[0] || '') + '</span><span>' + esc(days[days.length - 1] || '') + '</span></div>';
+      return '<span class="bar-i" role="img" aria-label="' + esc(dayShort(days[i]) + ': ' + (typeof v === 'number' ? fmt(v) : 'nothing')) + '" title="' + esc(dayShort(days[i]) + ': ' + (typeof v === 'number' ? fmt(v) : 'nothing')) + '"><i style="height:' + (has ? Math.max(3, Math.round(100 * v / max)) : 0) + '%"></i></span>';
+    }).join('') + '</div><div class="bar xs mut" style="justify-content:space-between;margin-top:4px"><span>' + esc(days[0] ? dayShort(days[0]) : '') + '</span><span>' + esc(days.length ? (isToday(days[days.length - 1]) ? 'Today' : dayShort(days[days.length - 1])) : '') + '</span></div>';
   }
   function journalBody(d) {
     var hs = dayList(d.health_days || d.health), ws = dayList(d.work_days || d.work);
@@ -2912,10 +3002,10 @@
     var recent = keys.slice(-7).reverse();
     return '<div class="g2">' + chart('Steps', steps, function (a) { return Math.round(a).toLocaleString('en-US'); }, function (v) { return v.toLocaleString('en-US') + ' steps'; }) +
       chart('Sleep', sleep, function (a) { return hm(a * 60); }, function (v) { return hm(v * 60); }) + chart('At the desk', desk, function (a) { return hm(a); }, function (v) { return hm(v); }) +
-      card('Workouts', wcRows(workouts.slice(-6).reverse().map(function (x) { var m = Math.round(spanHours([x.w]) * 60); return wcRow('g', esc(x.w.type || 'Workout') + (m ? ', ' + m + ' min' : ''), esc(x.day), ''); }), 'None kept.')) + '</div>' +
+      card('Workouts', wcRows(workouts.slice(-6).reverse().map(function (x) { var m = Math.round(spanHours([x.w]) * 60); var wd = dayDate(x.day); return wcRow('g', esc(x.w.type || 'Workout') + (m ? ', ' + m + ' min' : ''), esc((wd ? DAYS[wd.getDay()] : x.day) + (x.w.start && clock(x.w.start) ? ' ' + clock(x.w.start) : '')), ''); }), 'None kept.')) + '</div>' +
       card('As a table', '<div class="scroll">' + thead(['Day', 'Steps', 'Sleep', 'Desk']) + recent.map(function (k) {
         var s = steps[keys.indexOf(k)], sl = sleep[keys.indexOf(k)], dk = desk[keys.indexOf(k)];
-        return '<tr>' + cell('Day', esc(k)) + cell('Steps', s === null ? '' : esc(s.toLocaleString('en-US'))) + cell('Sleep', sl === null ? '' : esc(hm(sl * 60))) + cell('Desk', dk === null ? '' : esc(hm(dk))) + '</tr>';
+        return '<tr>' + cell('Day', esc(dayShort(k) + (isToday(k) ? ', so far' : ''))) + cell('Steps', s === null ? '' : esc(s.toLocaleString('en-US'))) + cell('Sleep', sl === null ? '' : esc(hm(sl * 60))) + cell('Desk', dk === null ? '' : esc(hm(dk))) + '</tr>';
       }).join('') + '</tbody></table></div>') + '<p class="hint">Yours only. These days are never facts and never reach a share. Sixty days are kept.</p>';
   }
   function journalAgents(d) {
@@ -2925,7 +3015,7 @@
   function journalTab(tab, data, now) {
     data = data || {};
     tab = tab && JTAB[tab] ? tab : 'day';
-    var date = tab === 'day' ? '<div style="width:165px"><input class="i" type="date" data-journal-date="1" aria-label="Show a day" value="' + esc(cjDay(data.picked && data.picked.day)) + '"></div>' : '';
+    var date = tab === 'day' ? '<div style="width:165px"><input class="i" type="date" data-journal-date="1" aria-label="Show a day" value="' + esc(cjDay((data.picked || data.brief_last || {}).day)) + '"></div>' : '';
     return '<div class="wc">' + cjHead('Journal', date) + (tab === 'day' ? journalDay(data) : tab === 'week' ? journalWeek(data) : tab === 'body' ? journalBody(data) : journalAgents(data)) + '</div>';
   }
   Object.assign(render, { captureTab: captureTab, journalTab: journalTab, peekWords: peekWords, eveningCard: eveningCard, weatherCard: weatherCard });
@@ -3254,9 +3344,9 @@
   function setTelegram(t, last, state) {
     t = t || {}; last = last || {};
     var tail = '';
-    if (last.at) tail += '<p class="hint">Last update ' + esc(String(last.update_id)) + ' at ' + fmtTime(last.at) + ' from ' + esc(last.from || '') + ' in ' + esc(last.chat || '') + ': ' + esc(last.outcome || '') + '. Read today: ' + (last.read_today || 0) + '.</p>' + setFold(last);
+    if (last.at) tail += '<p class="hint">Last update ' + esc(String(last.update_id)) + ', ' + fmtTime(last.at) + ' from ' + esc(last.from || '') + ' in ' + esc(last.chat || '') + ': ' + esc(last.outcome || '') + '. Read today: ' + (last.read_today || 0) + '.</p>' + setFold(last);
     if (last.down && last.down.update_id) {
-      tail += '<p class="bad">Update ' + esc(String(last.down.update_id)) + ' is waiting since ' + fmtTime(last.down.at) + '. The model could not be read. It tries again every five minutes. Fix the model or the key, then wake the reader.</p>' +
+      tail += '<p class="bad">Update ' + esc(String(last.down.update_id)) + ' has waited since ' + fmtTime(last.down.at) + '. The model could not be read. It tries again every five minutes. Fix the model or the key, then wake the reader.</p>' +
         (last.down.notes || []).map(function (n) { return '<p class="hint">' + esc(n) + '</p>'; }).join('') + '<p>' + setBtn('Wake the reader', 'data-wake="1"', 's') + '</p>';
     }
     return setReader('Telegram', 'telegram', 'Messages sent to your bot, read through its webhook.' + readToday(last, t), t.enabled,
@@ -3284,9 +3374,9 @@
     }
     var tail = '';
     if (last.at) {
-      tail += '<p class="hint">Last pass at ' + fmtTime(last.at) + ', from ' + fmtTime(last.since) + ': ' + (last.conversations || 0) + ' conversations changed' + (last.unpicked ? ' (' + last.unpicked + ' not picked)' : '') + ', ' + (last.changed || 0) + ' messages' + (last.own ? ' (' + last.own + ' of your own left unread)' : '') + '. Read ' + (last.read || 0) + ', filed ' + (last.filed || 0) + ', strangers ' + (last.strangers || 0) + ', held ' + (last.held || 0) + '. Read today: ' + (last.read_today || 0) + '.</p>' + setFold(last);
+      tail += '<p class="hint">Last pass ' + fmtTime(last.at) + ', from ' + fmtTime(last.since) + ': ' + (last.conversations || 0) + ' conversations changed' + (last.unpicked ? ' (' + last.unpicked + ' not picked)' : '') + ', ' + (last.changed || 0) + ' messages' + (last.own ? ' (' + last.own + ' of your own left unread)' : '') + '. Read ' + (last.read || 0) + ', filed ' + (last.filed || 0) + ', strangers ' + (last.strangers || 0) + ', held ' + (last.held || 0) + '. Read today: ' + (last.read_today || 0) + '.</p>' + setFold(last);
     }
-    tail += setDown(last, 'The model could not be read at ' + fmtTime((last.down || {}).at) + '. The pass stopped there and tries again on the next tick. Fix the model or the key, then read now.');
+    tail += setDown(last, 'The model could not be read ' + fmtTime((last.down || {}).at) + '. The pass stopped there and tries again on the next tick. Fix the model or the key, then read now.');
     return setReader('Chat', 'chat', 'Tlon DMs and channels, read every few minutes.' + readToday(last, c), c.enabled,
       setTog('enabled', c.enabled, 'On') + listsGone(c, last.lists_seen) + chips + pick('dms', 'DM', 'DMs and group DMs', c.dms || [], dms) + pick('channels', 'channel', 'Channels', c.channels || [], channels) +
       '<div data-chat-panel="people" hidden>' + setPeople('chat', c.people, (c.dms || []).map(String), state) + '<p class="hint">A person body with a ship needs no row.</p></div>' +
@@ -3299,8 +3389,8 @@
   function setMail(c, last) {
     c = c || {}; last = last || {};
     var tail = '';
-    if (last.at) tail += '<p class="hint">Last pass at ' + fmtTime(last.at) + ', from ' + fmtTime(last.since) + ': ' + (last.conversations || 0) + ' threads, ' + (last.changed || 0) + ' messages. Read ' + (last.read || 0) + ', filed ' + (last.filed || 0) + ', strangers ' + (last.strangers || 0) + ', held ' + (last.held || 0) + '. Read today: ' + (last.read_today || 0) + '.</p>' + setFold(last);
-    tail += setDown(last, 'The model could not be read at ' + fmtTime((last.down || {}).at) + '. The pass stopped there and tries again on the next tick.');
+    if (last.at) tail += '<p class="hint">Last pass ' + fmtTime(last.at) + ', from ' + fmtTime(last.since) + ': ' + (last.conversations || 0) + ' threads, ' + (last.changed || 0) + ' messages. Read ' + (last.read || 0) + ', filed ' + (last.filed || 0) + ', strangers ' + (last.strangers || 0) + ', held ' + (last.held || 0) + '. Read today: ' + (last.read_today || 0) + '.</p>' + setFold(last);
+    tail += setDown(last, 'The model could not be read ' + fmtTime((last.down || {}).at) + '. The pass stopped there and tries again on the next tick.');
     return setReader('Mail', 'mail', 'The mail Auspex holds, read every few minutes.' + readToday(last, c), c.enabled,
       setTog('enabled', c.enabled, 'On') + '<div class="f2">' + setField('Look every', setIn('poll_minutes', c.poll_minutes, { num: 1 }), 'Minutes') + setField('Look back at first', setIn('backfill_hours', c.backfill_hours, { num: 1 }), 'Hours') +
       setField('Reader model', setIn('model', c.model)) + '</div>' + setLimits(c),
@@ -3309,8 +3399,8 @@
   function setRead(c, last) {
     c = c || {}; last = last || {};
     var tail = '';
-    if (last.at) tail += '<p class="hint">Last read at ' + fmtTime(last.at) + ': read ' + (last.read || 0) + ', filed ' + (last.filed || 0) + '. Read today: ' + (last.read_today || 0) + '.</p>' + setFold(last);
-    tail += setDown(last, 'The model could not be read at ' + fmtTime((last.down || {}).at) + '. The text waits and is tried again in five minutes.');
+    if (last.at) tail += '<p class="hint">Last read ' + fmtTime(last.at) + ': read ' + (last.read || 0) + ', filed ' + (last.filed || 0) + '. Read today: ' + (last.read_today || 0) + '.</p>' + setFold(last);
+    tail += setDown(last, 'The model could not be read ' + fmtTime((last.down || {}).at) + '. The text waits and is tried again in five minutes.');
     return setReader('Text you hand in', 'read', 'A page from the browser extension, or a note a key sends, goes through the reader like a message.' + readToday(last, c), c.enabled,
       setTog('enabled', c.enabled, 'On') + '<div class="f2">' + setField('Reader model', setIn('model', c.model)) + '</div>' + setLimits(c),
       setBtn('Save', 'data-save-read="1"', 's p') + setBtn('Read now', 'data-read-wake="1"', 's') + setSeen(), tail);
@@ -3330,8 +3420,8 @@
   function setReinsWork(c, last) {
     c = c || {}; last = last || {};
     var tail = '';
-    if (last.at) tail += '<p class="hint">Last pass at ' + fmtTime(last.at) + ': read ' + (last.read || 0) + ' sessions, opened ' + (last.created || 0) + ', updated ' + (last.updated || 0) + ', closed ' + (last.closed || 0) + ', left alone ' + (last.ignored || 0) + '. Model calls today: ' + (last.calls_today || 0) + '.</p>' + setFold(last);
-    if (last.down) tail += '<p class="bad">The pass stopped at ' + fmtTime(last.down.at) + ': ' + esc(last.down.note || '') + '</p>';
+    if (last.at) tail += '<p class="hint">Last pass ' + fmtTime(last.at) + ': read ' + (last.read || 0) + ' sessions, opened ' + (last.created || 0) + ', updated ' + (last.updated || 0) + ', closed ' + (last.closed || 0) + ', left alone ' + (last.ignored || 0) + '. Model calls today: ' + (last.calls_today || 0) + '.</p>' + setFold(last);
+    if (last.down) tail += '<p class="bad">The pass stopped ' + fmtTime(last.down.at) + ': ' + esc(last.down.note || '') + '</p>';
     return setReader('Coding work', 'reins-work', 'Your Reins sessions, kept as situations in the coding sphere.', c.enabled !== false,
       setTog('enabled', c.enabled !== false, 'On') + setTog('auto_close', c.auto_close !== false, 'Close a situation when its session is cleared') +
       '<div class="f2">' + setField('Look every', setIn('interval_minutes', c.interval_minutes, { num: 1 }), 'Minutes') + setField('Most model calls a day', setIn('max_daily', c.max_daily, { num: 1 })) +
@@ -3407,7 +3497,7 @@
     var n = last.next;
     if (n && n.name) {
       var usual = n.typical_minutes != null && n.minutes >= n.typical_minutes + 3 ? ' (' + n.typical_minutes + ' usual)' : '';
-      out += '<p>Next: ' + esc(n.name) + ' at ' + fmtTime(n.starts) + ', ' + esc(String(n.minutes)) + ' min with traffic' + esc(usual) + (n.via ? ' via ' + esc(n.via) : '') + ', leave by ' + fmtTime(n.leave_by) + '.' +
+      out += '<p>Next: ' + esc(n.name) + ', ' + fmtTime(n.starts) + ', ' + esc(String(n.minutes)) + ' min with traffic' + esc(usual) + (n.via ? ' via ' + esc(n.via) : '') + ', leave by ' + fmtTime(n.leave_by) + '.' +
         (n.learned_min ? ' Your arrivals there add ' + esc(String(n.learned_min)) + ' min to park.' : '') + '</p>';
       if (n.incident) out += '<p class="hint">On the way: ' + esc(n.incident) + '</p>';
     }
@@ -3463,7 +3553,7 @@
     var trouble = { Proposals: g.error, 'Carrying out': (ex.failed || []).length || (ex.missing || []).length, Telegram: tl.down && tl.down.at, Chat: cl.down && cl.down.at, Mail: ml.down && ml.down.at,
       'Text you hand in': rl.down && rl.down.at, 'Coding work': kl.down };
     return card('Everything that runs on its own', '<div class="scroll">' + thead(['Job', 'Last ran', 'What it did', '']) + lines.map(function (j) {
-      return '<tr>' + cell('Job', '<span class="dot ' + (trouble[j[0]] ? 'r' : j[1] ? 'g' : '') + '"></span><b>' + esc(j[0]) + '</b>') + cell('Last ran', j[1] ? fmtTime(j[1]) : '<span class="muted">Never</span>') +
+      return '<tr>' + cell('Job', '<span class="dot ' + (trouble[j[0]] ? 'r' : j[1] ? 'g' : '') + '"></span><b>' + esc(j[0]) + '</b>') + cell('Last ran', j[1] ? when(j[1]) : '<span class="muted">Never</span>') +
         cell('What it did', '<span>' + (j[2] || '<span class="muted">Nothing yet</span>') + (j[4] || '') + '</span>') + cell('', j[3] ? setBtn('Run now', j[3], 's') : '') + '</tr>';
     }).join('') + '</tbody></table></div>', { icon: 'job' });
   }
@@ -3492,7 +3582,7 @@
     if (!hits.length) return '<p class="muted">' + (q ? 'Nothing written matches that.' : 'Nothing written yet.') + '</p>';
     return '<div class="scroll">' + thead(['When', 'What', 'Who', 'Came to']) + hits.slice(0, 100).map(function (e) {
       e = obj(e);
-      return '<tr>' + cell('When', fmtTime(e.at)) + cell('What', esc(e.op == null ? '' : e.op)) + cell('Who', esc(e.by == null ? '' : e.by)) +
+      return '<tr>' + cell('When', when(e.at)) + cell('What', esc(e.op == null ? '' : e.op)) + cell('Who', esc(e.by == null ? '' : e.by)) +
         cell('Came to', (e.ok === false ? setPill('Refused', 'r') : setPill('Applied', 'g')) + (e.why ? ' <span class="muted">' + esc(e.why) + '</span>' : '')) + '</tr>';
     }).join('') + '</tbody></table></div>' + (hits.length > 100 ? '<p class="hint">' + (hits.length - 100) + ' more. Type a word to narrow.</p>' : '');
   }
@@ -4178,31 +4268,29 @@
   // until when, who shares with you and how far from home, and a form
   function locationCard(loc) {
     loc = loc || {};
-    var out = '<p class="sec">Share where you are with someone for a while. It stops by itself at the time you set, or when you get home. ' +
-      'Your position is never kept as a fact, and the other ship keeps only the latest.</p>';
     var mine = loc.out || [], theirs = loc.in || [], peers = loc.peers || [], asks = loc.asks || [];
     var nameOf = function (ship) { var p = peers.filter(function (x) { return x.ship === ship; })[0]; return p ? p.name : ship; };
-    if (mine.length) out += '<ul>' + mine.map(function (g) {
-      var when = g.always ? 'until stopped' : ((g.until ? 'until ' + fmtTime(g.until) : '') + (g.home ? (g.until ? ' or ' : '') + 'until you are home' : ''));
-      return '<li>Sharing with ' + esc(nameOf(g.ship)) + (when ? ' ' + when : '') +
-        (g.exact ? '' : ', to about a kilometre') + ' <button type="button" class="btn s d" data-loc-stop="' + esc(g.ship) + '">Stop</button></li>';
-    }).join('') + '</ul>';
-    if (theirs.length) out += '<ul>' + theirs.map(function (e) {
-      return '<li>' + esc(e.name || e.ship) + ' is sharing: ' + (e.km_from_home != null ? esc(String(e.km_from_home)) + ' km from home' : 'where they are') + ', ' + fmtTime(e.at) +
-        (e.until ? ', until ' + fmtTime(e.until) : '') + '</li>';
-    }).join('') + '</ul>';
-    if (asks.length) out += '<h3>Asking to share with you</h3><ul>' + asks.map(function (a) {
-      return '<li><code>' + esc(a.ship) + '</code> wants to share their location' + (a.asked ? ' (since ' + fmtTime(a.asked) + ')' : '') +
-        ' <button type="button" class="btn s p" data-loc-accept="' + esc(a.ship) + '">Accept</button>' +
-        '<button type="button" class="btn s" data-loc-decline="' + esc(a.ship) + '">Decline</button></li>';
-    }).join('') + '</ul>';
-    if (!peers.length) return card('Location', out + '<p class="sec">No one here has a ship to share with yet.</p>', { id: 'location-card', icon: 'place' });
-    out += '<div id="loc-form" class="form"><div class="f2"><label class="f">With<select class="i" name="ship">' + peers.map(function (p) { return '<option value="' + esc(p.ship) + '">' + esc(p.name) + '</option>'; }).join('') + '</select></label> ' +
-      '<label class="f">For hours<input class="i" name="hours" value="2"></label></div>' +
-      '<label class="tog"><input type="checkbox" name="home"><span>Or until I am home</span></label>' +
-      '<label class="tog"><input type="checkbox" name="exact"><span>Exact<small>Otherwise about a kilometre.</small></span></label>' +
-      '<button type="button" class="btn p" data-loc-share="1">Share my location</button></div>';
-    return card('Location', out, { id: 'location-card', icon: 'place' });
+    var row = function (dot, title, sub, end) { return '<div class="row"><span class="dot ' + dot + '"></span><span class="m"><b>' + title + '</b>' + (sub ? '<div>' + sub + '</div>' : '') + '</span>' + (end ? '<span class="e">' + end + '</span>' : '') + '</div>'; };
+    var form = '<p class="sec">Share where you are with someone for a while. It stops by itself at the time you set, or when you get home. Your position is never kept as a fact, and the other ship keeps only the latest.</p>';
+    form += !peers.length ? '<p class="sec">No one here has a ship to share with yet.</p>'
+      : '<div id="loc-form" class="form"><label class="f">With<select class="i" name="ship">' + peers.map(function (p) { return '<option value="' + esc(p.ship) + '">' + esc(p.name) + '</option>'; }).join('') + '</select></label>' +
+        '<div class="f2"><label class="f">For<select class="i" name="hours">' + [[1, '1 hour'], [2, '2 hours'], [4, '4 hours'], [8, '8 hours'], [24, 'A day'], [72, '3 days']].map(function (h) { return '<option value="' + h[0] + '"' + (h[0] === 2 ? ' selected' : '') + '>' + h[1] + '</option>'; }).join('') + '</select></label>' +
+        '<label class="f">How close<select class="i" name="precision"><option value="area">About a kilometre</option><option value="exact">Exact</option></select></label></div>' +
+        '<label class="tog"><input type="checkbox" role="switch" name="home" checked><span>Stop when I am home</span></label>' +
+        '<button type="button" class="btn p" data-loc-share="1">Start sharing</button></div>';
+    var seeMe = mine.length ? '<div class="rows">' + mine.map(function (g) {
+      var when = g.always ? 'Until stopped' : ((g.until ? 'Until ' + fmtTime(g.until) : '') + (g.home ? (g.until ? ' or ' : 'Until ') + 'you are home' : ''));
+      return row('g', esc(nameOf(g.ship)), esc(when + (g.exact ? '' : (when ? '. ' : '') + 'About a kilometre.')), '<button type="button" class="btn s d" data-loc-stop="' + esc(g.ship) + '">Stop</button>');
+    }).join('') + '</div>' : '<p class="sec">No one can see where you are.</p>';
+    var iSee = theirs.length ? '<div class="rows">' + theirs.map(function (e) {
+      return row('g', esc(e.name || nameOf(e.ship)), esc((e.km_from_home != null ? e.km_from_home + ' km from home' : 'Where they are') + ', ' + fmtTime(e.at) + (e.until ? '. Until ' + fmtTime(e.until) + '.' : '.')));
+    }).join('') + '</div>' : '<p class="sec">No one is sharing where they are with you.</p>';
+    var out = '<div id="location-card" class="g2">' + card('Share where you are', form, { icon: 'place' }) + '<div class="stack">' + card('Who can see you', seeMe) + card('Who you can see', iSee);
+    if (asks.length) out += card('Asking to share with you', '<div class="rows">' + asks.map(function (a) {
+      return row('w', '<code>' + esc(a.ship) + '</code>', 'Wants to share where they are' + (a.asked ? ', since ' + fmtTime(a.asked) : '') + '.',
+        '<button type="button" class="btn s p" data-loc-accept="' + esc(a.ship) + '">Accept</button><button type="button" class="btn s" data-loc-decline="' + esc(a.ship) + '">Decline</button>');
+    }).join('') + '</div>');
+    return out + '</div></div>';
   }
   // ==  sharing (version 95): one page for every share, and a card on each
   // body. The people a share can go to are the people here with a ship.
@@ -4740,8 +4828,7 @@
     } else if (b.dataset.locShare) {
       var lv = function (name) { return field('#loc-form', name); };
       var lf = { ship: (view.querySelector('#loc-form select[name="ship"]') || {}).value, hours: numOrNull(lv('hours')),
-        home: !!view.querySelector('#loc-form input[name="home"]:checked'), precision: view.querySelector('#loc-form input[name="exact"]:checked') ? 'exact' : 'area' };
-      if (lf.home && !lv('hours')) delete lf.hours;
+        home: !!view.querySelector('#loc-form input[name="home"]:checked'), precision: lv('precision') === 'exact' ? 'exact' : 'area' };
       say('sharing your location');
       post('/location/share', lf).then(function () { dirty = false; say('location shared'); fillLocation(); }).catch(oops);
     } else if (b.dataset.locAccept) {
@@ -4808,7 +4895,7 @@
       post('/pairing', { key: b.dataset.pairKey, there: b.dataset.pairThere, same: b.dataset.pairSame === '1' })
         .then(function () { say(b.dataset.pairSame === '1' ? 'paired' : 'kept apart'); fillPairing(); }).catch(oops);
     } else if (b.dataset.locStop) {
-      api('/location/share/' + encodeURIComponent(b.dataset.locStop), { method: 'DELETE' }).then(function () { say('stopped sharing'); fillLocation(); }).catch(oops);
+      api('/location/share/' + encodeURIComponent(b.dataset.locStop), { method: 'DELETE' }).then(function () { say('stopped sharing'); todayAt = 0; fillLocation(); if (viewNow().name === 'today') later(); }).catch(oops);
     } else if (b.dataset.saveSearch) {
       var sv = function (name) { return field('#search', name); };
       var sf = { enabled: !!view.querySelector('#search input[name="enabled"]:checked'), monthly_cap: numOrNull(sv('monthly_cap')) };
@@ -5008,6 +5095,8 @@
       var titleEl = df.querySelector('input[name="title"]');
       var kindEl = df.querySelector('select[name="kind"]');
       var tgtEl = df.querySelector('select[name="target"]');
+      var spkEl = df.querySelector('select[name="speaker"]'), whenEl = df.querySelector('input[name="said_at"]'), srcEl = df.querySelector('input[name="source"]'), factsEl = df.querySelector('input[name="facts_only"]');
+      var said = whenEl && whenEl.value ? new Date(whenEl.value) : null;
       b.disabled = true;
       say('submitting dump\u2026');
       post('/dump', {
@@ -5015,19 +5104,20 @@
         title: titleEl ? titleEl.value.trim() : '',
         kind: kindEl ? kindEl.value : 'notes',
         target: tgtEl ? tgtEl.value : '',
+        speaker: spkEl ? spkEl.value : '',
+        said_at: said && !isNaN(said.getTime()) ? said.toISOString() : '',
+        source: srcEl ? srcEl.value.trim() : '',
+        facts_only: !!(factsEl && factsEl.checked),
       }).then(function () {
         b.disabled = false;
         if (txtEl) txtEl.value = '';
         if (titleEl) titleEl.value = '';
+        if (srcEl) srcEl.value = '';
+        if (whenEl) whenEl.value = '';
         dirty = false;
         say('processing pasted text\u2026');
         fillDumps(true);
       }).catch(function (e) { b.disabled = false; oops(e); });
-    } else if (b.dataset.dumpAssignId) {
-      b.disabled = true;
-      post('/dumps/' + seg(b.dataset.dumpAssignId) + '/assign', { target: b.dataset.dumpTarget })
-        .then(function (d) { dirty = false; say('filed into ' + (d && d.target || 'situation') + ' (' + ((d && d.filed_obs) || 0) + ' facts, ' + ((d && d.filed_acts) || 0) + ' actions)'); fillDumps(true); })
-        .catch(function (e) { b.disabled = false; oops(e); });
     } else if (b.dataset.dumpPickId) {
       var did = b.dataset.dumpPickId;
       var sel = view.querySelector('[data-dump-select="' + did + '"]');
@@ -5054,7 +5144,7 @@
         .catch(function (e) { b.disabled = false; oops(e); });
     } else if (b.dataset.dumpView) {
       var vid = b.dataset.dumpView;
-      var showText = function () { var box = document.getElementById('dump-raw-' + vid); if (box) box.innerHTML = dumpText(vid); };
+      var showText = function () { var box = document.getElementById('dump-raw-' + vid); if (box) { box.innerHTML = dumpText(vid); var fold = box.closest('details'); if (fold) fold.open = dumpOpen[vid] !== undefined; } };
       if (dumpOpen[vid] !== undefined) { delete dumpOpen[vid]; showText(); return; }
       api('/dumps/' + seg(vid)).then(function (d) { dumpOpen[vid] = (d && d.text) || ''; showText(); }).catch(oops);
     } else if (b.dataset.dumpDrop) {
@@ -5548,8 +5638,14 @@
     var mode = ownerInfo && ownerInfo.mode || '';
     if (todayHeld && mode === todayMode && Date.now() - todayAt < 300000) return Promise.resolve(todayHeld);
     if (todayP) return todayP;
-    todayP = api('/settings?lists=no').then(function (d) { todayP = null; todayHeld = d; todayAt = Date.now(); todayMode = mode; return d; }, function (e) { todayP = null; return todayHeld || {}; });
-    return todayP;
+    // the forecast and the location shares are read only when the settings say there is one, and a failed read leaves that card out
+    todayP = api('/settings?lists=no').then(function (d) {
+      var soft = function (path) { return api(path).catch(function () { return null; }); };
+      return Promise.all([(d.weather_last || {}).forecast_at ? soft('/weather') : null, (d.travel || {}).position_at ? soft('/location') : null]).then(function (x) {
+        todayP = null; todayHeld = Object.assign({}, d, { weather_doc: x[0], location_doc: x[1] }); todayAt = Date.now(); todayMode = mode; return todayHeld;
+      });
+    }, function (e) { todayP = null; return todayHeld || {}; });
+   return todayP;
   }
   // Today is drawn from the state at once; the first read of the settings
   // takes the ship seconds, and its parts are drawn in when it answers
@@ -5560,9 +5656,8 @@
     return Promise.resolve({});
   }
   // the bar: its mode, what was typed, the wait in progress and the last answer
-  var barMode = 'find', barText = '', barBusy = null, barResult = null, barTimer = 0;
-  var inboxOpen = Object.create(null);
-  DRAW.today = function (v, d, show) {
+  var barMode = 'find', barText = '', barBusy = null, barResult = null, barTimer = 0, focusBar = false;
+ DRAW.today = function (v, d, show) {
     var drew = show(today(d[0], openActions(d[0]), d[1] || {}, Date.now(), { mode: barMode, busy: barBusy, result: barResult }));
     if (drew) {
       var bi = document.getElementById('bar-text');
@@ -5573,7 +5668,7 @@
   var inboxPick = '', inboxSel = { kind: '', about: '', by: '' };
   DRAW.inbox = function (v, d, show) {
     var hist = v.name === 'inbox:history', state = hist ? d[0] : d;
-    var drew = show(inbox(hist ? d[1] : openActions(state), state, Date.now(), v.r.tab || 'waiting', { all: openActions(state), open: inboxOpen, pick: inboxPick }));
+    var drew = show(inbox(hist ? d[1] : openActions(state), state, Date.now(), v.r.tab || 'waiting', { all: openActions(state), closed: hist ? d[1] : null, exec: todayHeld && todayHeld.exec_last, pick: inboxPick }));
     if (drew) {
       Array.prototype.forEach.call(view.querySelectorAll('[data-inbox-sel]'), function (s) { var k = s.dataset.inboxSel; s.value = inboxSel[k]; if (s.value !== inboxSel[k]) s.value = inboxSel[k] = ''; });
       inboxShow();
@@ -5599,8 +5694,6 @@
       b.classList.toggle('on', b === on); b.setAttribute('aria-pressed', String(b === on));
       var li = items[b.dataset.inboxPick]; if (li) li.classList.toggle('off', b !== on);
     });
-    var more = on && items[on.dataset.inboxPick] && items[on.dataset.inboxPick].querySelector('details[data-act]');
-    if (more && inboxOpen[on.dataset.inboxPick] === undefined && window.matchMedia('(min-width: 1001px)').matches) more.open = true;
     view.querySelector('.cols.inbox').hidden = !on;
     view.querySelector('[data-none-left]').hidden = !!on;
   }
@@ -5690,14 +5783,14 @@
     else if (b.dataset.dueNone !== undefined) dueSave(null);
     else if (b.dataset.newSave !== undefined) newActionSave();
   });
-  view.addEventListener('toggle', function (e) {
-    var el = e.target;
-    if (el && el.tagName === 'DETAILS' && el.dataset.act) { inboxOpen[el.dataset.act] = el.open; }
-  }, true);
   view.addEventListener('input', function (e) { if (e.target && e.target.id === 'bar-text') barText = e.target.value; });
   view.addEventListener('change', function (e) {
     var k = e.target && e.target.dataset && e.target.dataset.inboxSel;
     if (k) { inboxSel[k] = e.target.value; inboxShow(); }
+    if (e.target && e.target.dataset && e.target.dataset.shPush) {
+      var all = e.target.checked;
+      api('/policy').then(function (pol) { pol.peer_push = all ? 'all' : 'asks'; return post('/policy', pol, 'PUT'); }).then(function () { say(all ? 'every change is pushed' : 'only what asks something of you is pushed'); }).catch(function (er) { e.target.checked = !all; oops(er); });
+    }
   });
   view.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && e.target && e.target.id === 'bar-text') { e.preventDefault(); barGo(); }
@@ -5718,6 +5811,9 @@
       barOutDraw();
     } else if (b.dataset.barGo) {
       barGo();
+    } else if (b.dataset.answerOpen) {
+      var abox = view.querySelector('[data-answer-box="' + b.dataset.answerOpen + '"]');
+      if (abox) { abox.hidden = !abox.hidden; var at = abox.querySelector('textarea'); if (at && !abox.hidden) at.focus(); }
     } else if (b.dataset.inboxPick) {
       inboxPick = b.dataset.inboxPick; inboxShow();
     } else if (b.dataset.dueOpen) {
@@ -5791,6 +5887,7 @@
     var f = shLast.shares && shLast.shares.sphere_follows && Object.keys(shLast.shares.sphere_follows).map(function (k) { return shLast.shares.sphere_follows[k]; }).filter(function (x) { return x.role === 'peer' && x.local === id; })[0];
     if (f && shFirstRead(f)) { shWaitFrom[id] = shWaitFrom[id] || Date.now(); shX.seconds = (Date.now() - shWaitFrom[id]) / 1000; } else { delete shWaitFrom[id]; shX.seconds = 0; }
     if (tab === 'contents') shX.priv = d[2] || shX.priv;
+    if (tab === 'manage') shX.policy = d[2] || shX.policy;
     return shX;
   }
   // after a sphere's page is drawn: ask for what its tab shows from the ship, only now, and again only when the state moves
@@ -6007,13 +6104,26 @@
         var rows = shField(dlg, 'summary') ? [{ subject: id, attr: 'summary', value: shField(dlg, 'summary'), at: shNow(), by: 'owner', source: { kind: 'user', id: 'page' }, conf: 100 }] : [];
         shRun('Making ' + name, post('/observe', { bodies: [{ id: id, name: name }], observations: rows })).then(function () { shDone('Made ' + name + '.'); }).catch(oops);
       });
-    } else if (a.shRename) {
-      var cur = ((lastState && lastState.bodies) || []).filter(function (x) { return x.id === a.sphere; })[0] || {};
-      shAsk('Rename ' + (cur.name || a.sphere), '<div class="form"><label class="f">Name<input class="i" name="name" maxlength="60" value="' + esc(cur.name || '') + '"></label><p class="hint">People you share it with may see the new name.</p></div>', 'Rename', false, function (dlg) {
-        var name = shField(dlg, 'name');
-        if (!name) { say('Give it a name first.', true); return false; }
-        shRun('Renaming', post('/observe', { bodies: [{ id: a.sphere, name: name, aliases: cur.aliases || [] }], observations: [] })).then(function () { shDone('Renamed.'); }).catch(oops);
+    } else if (a.shGoneKeep) {
+      var kn = shNameOfHere(a.shGoneKeep);
+      shRun('Keeping ' + kn, post('/retract', { id: a.obs, note: 'the host stopped sharing it; kept as my own', by: 'owner' })).then(function () { shDone('Kept ' + kn + ' as your own sphere.'); }).catch(oops);
+    } else if (a.shGoneDel) {
+      var gone = shNameOfHere(a.shGoneDel), kids = shMembers(lastState, a.shGoneDel);
+      shAsk('Delete ' + gone + ' and what came from it?', shGoneWords(gone, kids), 'Delete', true, function () {
+        var chain = Promise.resolve();
+        kids.concat([{ id: a.shGoneDel }]).forEach(function (x) { chain = chain.then(function () { return api('/body/' + seg(x.id), { method: 'DELETE' }); }); });
+        shRun('Deleting ' + gone, chain).then(function () { shDrop(); shDone('Deleted ' + gone + ' and ' + shPlural(kids.length, 'thing') + '.'); }).catch(function (e) { shDone(''); oops(e); });
       });
+    } else if (a.shAbout) {
+      var ab = ((lastState && lastState.bodies) || []).filter(function (x) { return x.id === a.shAbout; })[0] || { id: a.shAbout, name: 'Home', attrs: {} };
+      var aboutBox = b.closest('#sh-about'), nm = shField(aboutBox, 'sh-name'), sm = shField(aboutBox, 'sh-summary'), prior = rowsAt(ab, 'summary')[0];
+      if (!nm) { say('Give it a name first.', true); return; }
+      var ops = Promise.resolve();
+      if (nm !== (ab.name || '')) ops = ops.then(function () { return post('/observe', { bodies: [{ id: ab.id, name: nm, aliases: ab.aliases || [] }], observations: [] }); });
+      if (sm !== (prior && typeof prior.value === 'string' ? prior.value : '')) {
+        ops = ops.then(function () { return sm ? post('/observe', { bodies: [], observations: [{ subject: ab.id, attr: 'summary', value: sm, at: shNow(), by: 'owner', source: { kind: 'user', id: 'page' }, conf: 100 }] }) : post('/retract', { id: prior.obs, note: 'cleared', by: 'owner' }); });
+      }
+      shRun('Saving ' + nm, ops).then(function () { dirty = false; shDone('Saved.'); }).catch(oops);
     } else if (a.shDel) {
       var dn = shNameOfHere(a.shDel);
       shAsk('Delete ' + dn + '?', '<p>This removes the sphere from your ship and ends every share of it. Each ship it was shared with is told, and keeps what it already holds. There is no undo.</p>', 'Delete', true, function () {
@@ -6489,6 +6599,8 @@
       var out = document.getElementById('peek-out');
       if (out) out.innerHTML = '<p class="muted">Counting\u2026</p>';
       api('/chat/peek').then(function (p) { var o = document.getElementById('peek-out'); if (o) o.innerHTML = peekWords(p); }).catch(function (er) { var o = document.getElementById('peek-out'); if (o) o.innerHTML = '<p class="bad">' + esc(er.message) + '</p>'; });
+    } else if (ds.followStop) {
+      post('/follow/stop', { path: ds.followStop }).then(function () { say('stopped following ' + ds.followStop); later(); }).catch(oops);
     } else if (ds.followWake) {
       post('/follow/wake', {}).then(function () { say('looking at every followed page; the list updates in a moment'); setTimeout(function () { refresh(true); }, 8000); }).catch(oops);
     } else if (ds.browsingPlace) {
