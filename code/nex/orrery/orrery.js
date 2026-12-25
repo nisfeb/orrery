@@ -375,8 +375,8 @@
     var cur = (a.payload && a.payload.assignee && a.payload.assignee.ref) || '';
     var people = ((state && state.bodies) || []).filter(function (b) { return b.kind === 'person' && b.id !== 'person/me'; });
     var shown = people.map(function (p) { return Object.assign({}, p, { name: (p.name || p.id) + (p.ship ? ' (their orrery)' : '') }); });
-    return '<p class="assign"><label class="field">who does it ' + personPicker('assign-who', shown, { blank: 'me', current: cur }) +
-      '</label> <button class="small" data-assign="' + esc(a.id) + '">assign</button></p>';
+    return '<div class="f assign"><span>Who does it</span><span class="bar">' + personPicker('assign-who', shown, { blank: 'me', current: cur }) +
+      '<button type="button" class="btn s" data-assign="' + esc(a.id) + '">Assign</button></span></div>';
   }
   var REFINABLE = ['task', 'calendar', 'message'];
   // the claimant is the by of the last claimed step in the history
@@ -447,9 +447,10 @@
     return '<div class="bar"><h1>Inbox</h1><span class="grow"></span>' +
       '<button type="button" class="btn" data-catch-up="1">' + icon('spark') + 'Catch it up now</button>' +
       '<button type="button" class="btn p" data-new-action="1">' + icon('plus') + 'New action</button></div>' +
-      inboxChips(opts.all || actions, filter, now) +
-      instructBox('', '', 'Tell the ship anything: "Dana was not in Barcelona", "Sam and Samuel are one person", "never propose calls"') +
-      inboxList(actions, state, filter, now, opts);
+      inboxChips(opts.all || actions, filter, now, opts.closed) +
+      inboxList(actions, state, filter, now, opts) +
+      '<details class="fold"><summary>Tell the ship in words</summary>' +
+      instructBox('', '', 'Tell the ship anything: "Dana was not in Barcelona", "Sam and Samuel are one person", "never propose calls"') + '</details>';
   }
 
   // following Armillary (version 96): which settings run on the AI this
@@ -1255,7 +1256,7 @@
   // ---- area: today and inbox ----
   SCREEN.today = function () { return 'today'; };
   // each filter is a screen of its own, so a move between filters draws; History also reads every action
-  SCREEN.inbox = function (tab) { return tab ? 'inbox:' + tab : 'inbox'; };
+  SCREEN.inbox = function (tab) { return tab ? 'inbox:' + (INBOX_CLOSED[tab] ? 'history' : tab) : 'inbox'; };
   TABS.today = [];
   TABS.inbox = [];
   // Today reads the state and the settings page's records (travel, weather, nudges, the brief)
@@ -1265,8 +1266,11 @@
 
   // ---- the Inbox: filters, the sentence for a yes, the list ----
   var OPEN_STATUS = { proposed: true, approved: true, claimed: true, waiting: true };
-  var INBOX_FILTERS = [['waiting', 'Open'], ['late', 'Late'], ['snoozed', 'Snoozed'], ['quiet', 'Quiet drafts'], ['assigned', 'With others'], ['history', 'History']];
-  var NOTHING = { waiting: 'Nothing waiting.', late: 'Nothing late.', snoozed: 'Nothing snoozed.', quiet: 'Nothing held for quiet hours.', assigned: 'Nothing with other people.', history: 'Nothing in the history yet.' };
+  var INBOX_FILTERS = [['waiting', 'Waiting'], ['approved', 'Approved'], ['late', 'Late'], ['snoozed', 'Snoozed'], ['assigned', 'With others'], ['quiet', 'Quiet drafts'], ['done', 'Done'], ['dismissed', 'Dismissed'], ['failed', 'Failed']];
+  // the tabs that read every action, not only the open ones; history is the old address for all of them
+  var INBOX_CLOSED = { history: 1, done: 1, dismissed: 1, failed: 1 };
+  var NOTHING = { waiting: 'Nothing waiting.', approved: 'Nothing approved and still open.', late: 'Nothing late.', snoozed: 'Nothing snoozed.', quiet: 'Nothing held for quiet hours.', assigned: 'Nothing with other people.',
+    done: 'Nothing done yet.', dismissed: 'Nothing dismissed.', failed: 'Nothing failed.', history: 'Nothing in the history yet.' };
   function snoozedUntil(a, now) {
     var t = Date.parse((a.payload || {}).snooze_until || '');
     return !isNaN(t) && t > now ? t : 0;
@@ -1279,13 +1283,15 @@
   function inFilter(a, filter, now) {
     now = now || Date.now();
     if (filter === 'history') return !OPEN_STATUS[a.status];
+    if (filter === 'done' || filter === 'dismissed' || filter === 'failed') return a.status === filter;
     if (!OPEN_STATUS[a.status]) return false;
     var snoozed = snoozedUntil(a, now) > 0, quiet = a.status === 'proposed' && !!(a.payload && a.payload.quiet === true);
     if (filter === 'late') return lateBy(a, now) > 0;
     if (filter === 'snoozed') return snoozed;
     if (filter === 'quiet') return quiet && !snoozed;
     if (filter === 'assigned') return assignedAway(a) && !snoozed;
-    return !snoozed && !quiet && !assignedAway(a);
+    if (filter === 'approved') return a.status !== 'proposed' && !snoozed && !assignedAway(a);
+    return a.status === 'proposed' && !snoozed && !quiet && !assignedAway(a);
   }
   // proposed, and not snoozed, quiet or with someone else: what Today and the menu count
   function needsYes(a, now) { return a.status === 'proposed' && inFilter(a, 'waiting', now); }
@@ -1314,79 +1320,107 @@
       default: return 'Does what a "' + a.kind + '" action does when you approve it.';
     }
   }
-  // the filters as chips, each a link to its address, with a count
-  function inboxChips(actions, filter, now) {
+  // the filters as chips, each a link to its address, with a count. The
+  // closed ones count only when the whole list is held (counts.closed)
+  function inboxChips(actions, filter, now, closed) {
     return '<div class="chips" role="group" aria-label="Filter">' + INBOX_FILTERS.map(function (f) {
-      var n = f[0] === 'history' ? 0 : (actions || []).filter(function (a) { return inFilter(a, f[0], now); }).length;
+      var shut = INBOX_CLOSED[f[0]], src = shut ? closed : actions;
+      var n = src ? src.filter(function (a) { return inFilter(a, f[0], now); }).length : 0;
       return '<a class="chip" href="#inbox' + (f[0] === 'waiting' ? '' : '/' + f[0]) + '"' + (f[0] === filter ? ' aria-current="page"' : '') + '>' + esc(f[1]) + (n ? ' <span class="count">' + n + '</span>' : '') + '</a>';
     }).join('') + '</div>';
   }
+  // the words on the main button, by what approving does
+  var YES_LABEL = { task: 'Approve', note: 'Keep it', message: 'Send it', calendar: 'Put it on the calendar', resolve: 'Close it', merge: 'Merge them', 'delete': 'Delete it', fact: 'It is true', correct: 'Strike it', preference: 'Keep it' };
+  function yesLabel(a) { return a.kind === 'calendar' && a.payload && a.payload.mode === 'cancel' ? 'Take it off the calendar' : YES_LABEL[a.kind] || 'Approve'; }
+  var STATUS_WORD = { proposed: 'waiting', approved: 'approved', claimed: 'being carried out', waiting: 'waits for a step', done: 'done', dismissed: 'dismissed', failed: 'failed' };
   // what to do with an open action besides yes and no
   var SNOOZES = [[60, '1 hour'], [240, '4 hours'], [1440, 'A day'], [10080, 'A week']];
-  function actionMore(a, state, now) {
-    var open = a.status === 'proposed' || a.status === 'approved', high = !!(a.payload && a.payload.priority === 'high'), out = '';
-    if (open) {
-      out += '<div class="f2"><label class="f">Due<span class="bar"><span>' + (a.due ? fmtTime(a.due) : 'No due date') + '</span> ' +
-        '<button type="button" class="btn s" data-due-open="' + esc(a.id) + '" data-due-now="' + esc(a.due || '') + '">Move due</button></span></label>' +
-        '<label class="f">Snooze<span class="bar"><select class="i" data-snooze-for="' + esc(a.id) + '" aria-label="Snooze for">' + SNOOZES.map(function (s) { return '<option value="' + s[0] + '">' + s[1] + '</option>'; }).join('') + '</select>' +
-        '<button type="button" class="btn s" data-snooze-set="' + esc(a.id) + '">Snooze</button>' +
-        (snoozedUntil(a, now) ? '<button type="button" class="btn s q" data-snooze-clear="' + esc(a.id) + '">Wake it now</button>' : '') + '</span></label></div>';
-      // high (version 110): nagged about once late; only a due makes it late
-      if (a.due) out += '<p><button type="button" class="btn s" data-priority="' + esc(a.id) + '" data-level="' + (high ? '' : 'high') + '">' + (high ? 'not high' : 'mark high') + '</button></p>';
-    }
+  // the fields of a proposed or approved action: due, who does it, priority and snooze
+  function actionFields(a, state, now) {
+    var high = !!(a.payload && a.payload.priority === 'high'), id = esc(a.id), cells = [];
+    cells.push('<div class="f"><span>Due</span><span class="bar"><span>' + (a.due ? fmtTime(a.due) : 'No due date') + '</span> ' +
+      '<button type="button" class="btn s" data-due-open="' + id + '" data-due-now="' + esc(a.due || '') + '">Move due</button></span></div>');
+    if (a.status === 'proposed' && ASSIGNABLE.indexOf(a.kind) >= 0 && !(a.payload && a.payload.twin)) cells.push(assignBox(a, state));
+    // high (version 110): nagged about once late; only a due makes it late
+    cells.push('<div class="f"><span>Priority</span><span class="bar"><span>' + (high ? 'High, nag when late' : 'Normal') + '</span>' +
+      (a.due ? ' <button type="button" class="btn s" data-priority="' + id + '" data-level="' + (high ? '' : 'high') + '">' + (high ? 'Not high' : 'Make high') + '</button>' : '<span class="hint">Set a due time first.</span>') + '</span></div>');
+    cells.push('<div class="f"><span>Snooze</span><span class="bar"><select class="i" data-snooze-for="' + id + '" aria-label="Snooze for">' + SNOOZES.map(function (s) { return '<option value="' + s[0] + '">' + s[1] + '</option>'; }).join('') + '</select>' +
+      '<button type="button" class="btn s" data-snooze-set="' + id + '">Snooze</button>' + (snoozedUntil(a, now) ? '<button type="button" class="btn s q" data-snooze-clear="' + id + '">Wake it now</button>' : '') + '</span></div>');
+    return '<div class="f2">' + cells.join('') + '</div>';
+  }
+  // the lines of the history, newest first, as the ship recorded them
+  function actionHistory(a) {
+    var h = (a.history || []).slice().reverse();
+    if (!h.length) return '';
+    return card('History', '<div class="tl">' + h.map(function (x, i) {
+      return '<div' + (i === h.length - 1 ? ' class="old"' : '') + '><b>' + esc(String(x.status || '').replace(/^./, function (c) { return c.toUpperCase(); })) + '</b> <span class="mut xs">' + fmtTime(x.at) + (x.by ? ', ' + esc(x.by) : '') + '</span>' + (x.note ? '<div class="sm sec">' + esc(x.note) + '</div>' : '') + '</div>';
+    }).join('') + '</div>');
+  }
+  // what the executor did last, from the settings when Today has read them; the button wakes it
+  function carryingCard(ex) {
+    ex = ex || {};
+    var bits = [[ex.sent, 'sent'], [ex.placed, 'placed'], [ex.ticked, 'ticked'], [ex.deleted, 'deleted'], [ex.moved, 'moved'], [(ex.failed || []).length, 'failed']].filter(function (x) { return x[0]; }).map(function (x) { return x[1] + ' ' + x[0]; });
+    return card('Carrying things out', (ex.at ? '<p class="sm sec">Last pass ' + fmtTime(ex.at) + '. ' + (bits.length ? esc(bits.join(', ').replace(/^./, function (c) { return c.toUpperCase(); })) : 'Nothing to carry out') + '.</p>' : '') +
+      '<div class="bar" style="margin-top:8px"><button type="button" class="btn s" data-exec-wake="1">Run now</button></div>', { icon: 'job' });
+  }
+  // one action as a card: what it is, the way to say yes, no or something else, its fields, why it is here, and how to change it
+  function actionItem(a, state, byId, now, openSet, off, extra) {
+    extra = extra || {};
+    var open = !!OPEN_STATUS[a.status], editable = a.status === 'proposed' || a.status === 'approved', late = lateBy(a, now), snz = snoozedUntil(a, now), id = esc(a.id), high = !!(a.payload && a.payload.priority === 'high');
+    var pills = (high ? '<span class="pill r">high</span>' : '') + (a.status === 'claimed' ? '<span class="pill a">claimed by ' + esc(claimant(a)) + '</span>' : '') +
+      (a.status === 'waiting' ? '<span class="pill w">waiting' + (a.payload && a.payload.depends_on ? ' on ' + esc(a.payload.depends_on) : '') + '</span>' : '') +
+      (snz ? '<span class="pill w">snoozed until ' + fmtTime(new Date(snz).toISOString()) + '</span>' : '') + (a.payload && a.payload.quiet === true && a.status === 'proposed' ? '<span class="pill">quiet draft</span>' : '');
+    var mv = MOVES[a.status] || [], main = mv.filter(function (m) { return m !== 'dismissed'; });
+    var bar = main.map(function (m, i) {
+      return '<button type="button" class="btn' + (i === 0 ? ' p' : m === 'failed' ? ' d' : '') + '" data-move="' + id + ':' + m + '">' + esc(i === 0 && m === 'approved' ? yesLabel(a) : MOVE_LABEL[m]) + '</button>';
+    });
+    if (a.status === 'proposed') bar.splice(1, 0, '<button type="button" class="btn" data-answer-open="' + id + '">Answer in words</button>');
+    if (mv.indexOf('dismissed') >= 0) bar.push('<button type="button" class="btn d" data-move="' + id + ':dismissed">Dismiss</button>');
+    var thens = (extra.after && extra.after[a.id]) || [];
+    var kv = [['About', a.about && a.about.length ? links(a.about, byId) : ''],
+      ['Why', a.payload && typeof a.payload.why === 'string' && a.payload.why ? namedText(a.payload.why, byId) : ''],
+      ['Comes after', a.payload && a.payload.depends_on ? namedValue(a.payload.depends_on, byId) : ''],
+      ['Then', thens.map(function (t) { return namedText(t.title, byId); }).join(', ')],
+      ['Asked by', byWho(a.by, state) + ', ' + fmtTime(a.proposed) + forWhom(a, state) + (late ? ' <span class="bad">late by ' + span(late) + '</span>' : '')]]
+      .filter(function (r) { return r[1]; }).map(function (r) { return '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>'; }).join('');
+    var rSpec = { effect: 'approve', kind: a.kind };
+    if (a.by) rSpec.by = a.by;
+    if (a.payload && a.payload.to) rSpec.to = a.payload.to;
+    else if (a.about && a.about.length) rSpec.about = a.about[0];
+    if (a.kind === 'message' && a.payload && (a.payload.channel || a.payload.via)) rSpec.channel = a.payload.channel || a.payload.via;
+    var always = a.status === 'proposed' && a.kind !== 'merge' && a.kind !== 'delete' ? '<button type="button" class="btn q" data-approve-rule="' + id + '" data-rule="' + esc(JSON.stringify(rSpec)) + '">Always allow ones like this</button>' : '';
     // a note under a proposed action refines it before approval (version 36). The ship refines
     // the reader's three kinds and no other; a merge or a home action has no payload shape a note could be held to.
-    if (a.status === 'proposed' && REFINABLE.indexOf(a.kind) >= 0) {
-      out += '<div class="refine"><label class="f">Change it in your words<input class="i" data-refine-text="' + esc(a.id) + '" placeholder="Say what should be different"></label>' +
-        '<div class="bar"><button type="button" class="btn s" data-refine="' + esc(a.id) + '">Rewrite</button><span class="hint" data-refine-note="' + esc(a.id) + '"></span></div></div>';
-    } else if (a.status === 'proposed') {
-      out += instructBox('', a.id, 'Answer it: "remove her", "she was never there"');
-    }
-    // who does it (version 95): someone with their own orrery gets it in their Inbox once this is approved
-    if (a.status === 'proposed' && ASSIGNABLE.indexOf(a.kind) >= 0 && !(a.payload && a.payload.twin)) out += assignBox(a, state);
-    if (a.status === 'proposed' && a.kind !== 'merge' && a.kind !== 'delete') {
-      var rSpec = { effect: 'approve', kind: a.kind };
-      if (a.by) rSpec.by = a.by;
-      if (a.payload && a.payload.to) rSpec.to = a.payload.to;
-      else if (a.about && a.about.length) rSpec.about = a.about[0];
-      if (a.kind === 'message' && a.payload && (a.payload.channel || a.payload.via)) rSpec.channel = a.payload.channel || a.payload.via;
-      out += '<p><button type="button" class="btn s q" data-approve-rule="' + esc(a.id) + '" data-rule="' + esc(JSON.stringify(rSpec)) + '">Always allow ones like this</button></p>';
-    }
-    return out;
-  }
-  // one action: what it is, what a yes does, and the rest behind More
-  function actionItem(a, state, byId, now, openSet, off) {
-    var high = !!(a.payload && a.payload.priority === 'high'), late = lateBy(a, now), snz = snoozedUntil(a, now);
-    var dot = late ? 'r' : a.status === 'proposed' ? 'a' : a.status === 'waiting' ? 'w' : 'g';
-    var pills = '<span class="pill">' + esc(a.kind) + '</span>' + (high ? '<span class="pill r">high</span>' : '') +
-      (a.status === 'approved' ? '<span class="pill g">approved</span>' : '') +
-      (a.status === 'claimed' ? '<span class="pill a">claimed by ' + esc(claimant(a)) + '</span>' : '') +
-      (a.status === 'waiting' ? '<span class="pill w">waiting' + (a.payload && a.payload.depends_on ? ' on ' + esc(a.payload.depends_on) : '') + '</span>' : '') +
-      (snz ? '<span class="pill w">snoozed until ' + fmtTime(new Date(snz).toISOString()) + '</span>' : '') +
-      (a.payload && a.payload.quiet === true && a.status === 'proposed' ? '<span class="pill">quiet draft</span>' : '');
-    var sub = 'Proposed ' + fmtTime(a.proposed) + ' by ' + byWho(a.by, state) + (a.due ? ' &middot; due ' + fmtTime(a.due) : '') + forWhom(a, state) +
-      (late ? ' <span class="bad">late by ' + span(late) + '</span>' : '') + (a.about && a.about.length ? '<br>about ' + links(a.about, byId) : '');
-    return '<li class="act' + (late ? ' late' : '') + (off ? ' off' : '') + '" data-id="' + esc(a.id) + '"><div class="row"><span class="dot ' + dot + '"></span><span class="m"><b>' + namedText(a.title, byId) + '</b><div>' + sub + '</div></span>' +
-      '<span class="e">' + pills + moveButtons(a) + '</span></div>' +
-      (OPEN_STATUS[a.status] ? '<p class="yes">' + esc(yesDoes(a, byId)) + '</p>' : '') + whyLine(a.payload, byId) + payloadLine(a.payload, byId) +
-      (OPEN_STATUS[a.status] ? '<details data-act="' + esc(a.id) + '"' + (openSet && openSet[a.id] ? ' open' : '') + '><summary>More</summary>' + actionMore(a, state, now) + '</details>' : '') + '</li>';
+    var change = a.status === 'proposed' && REFINABLE.indexOf(a.kind) >= 0
+      ? '<label class="f">Change it in your words<input class="i" data-refine-text="' + id + '" placeholder="Say what should be different"></label>' +
+        '<div class="bar"><button type="button" class="btn" data-refine="' + id + '">Rewrite</button>' + always + '<span class="hint" data-refine-note="' + id + '"></span></div>'
+      : always ? '<div class="bar">' + always + '</div>' : '';
+    var body = '<h3 class="t">' + namedText(a.title, byId) + '</h3>' + (open ? '<p class="sec">' + esc(yesDoes(a, byId)) + '</p>' : '') + payloadLine(a.payload, byId) +
+      (bar.length ? '<div class="bar">' + bar.join('') + '</div>' : '') +
+      (a.status === 'proposed' ? '<div class="answer" data-answer-box="' + id + '" hidden>' + instructBox('', a.id, 'Answer it: "remove her", "she was never there"') + '</div>' : '') +
+      (editable ? '<hr>' + actionFields(a, state, now) : '') + (kv ? '<hr><dl class="kv">' + kv + '</dl>' : '') + (change ? '<hr>' + change : '');
+    return '<li class="act' + (late ? ' late' : '') + (off ? ' off' : '') + '" data-id="' + id + '">' +
+      card(a.kind + ', ' + (STATUS_WORD[a.status] || a.status), body, { right: pills }) + actionHistory(a) + '</li>';
   }
   // inboxList(actions, state, filter, now, opts): the actions under one filter, newest first.
-  // opts.open: the ids whose More is open, which a refresh keeps open
+  // opts.all: every action held, for what comes after what; opts.pick: the picked id
   function inboxList(actions, state, filter, now, opts) {
     now = now || Date.now(); opts = opts || {};
     var byId = index(state), mine = (actions || []).filter(function (a) { return inFilter(a, filter, now); });
     if (!mine.length) return '<div class="empty"><b>' + esc(NOTHING[filter] || NOTHING.waiting) + '</b></div>';
     var pick = mine.some(function (a) { return a.id === opts.pick; }) ? opts.pick : mine[0].id;
+    var after = Object.create(null);
+    (opts.all || actions || []).forEach(function (a) { var d = a.payload && a.payload.depends_on; if (d && OPEN_STATUS[a.status]) (after[d] = after[d] || []).push(a); });
     // two panes at desktop: the list, and the picked action. Every action is
     // in the page and the rest are only hidden, so words typed under one are
     // still there after looking at another. Narrow screens show them all.
-    return (filter === 'waiting' ? lateCard(mine, byId, now) : '') + inboxSelects(mine, byId) + '<div class="cols inbox"><section class="card picks"><div class="rows">' + mine.map(function (a) {
+    return (filter === 'waiting' || filter === 'approved' ? lateCard(mine, byId, now) : '') + inboxSelects(mine, byId) + '<div class="cols inbox"><section class="card picks"><div class="rows">' + mine.map(function (a) {
       var on = a.id === pick, late = lateBy(a, now);
       return '<button type="button" class="row' + (on ? ' on' : '') + '" data-inbox-pick="' + esc(a.id) + '" aria-pressed="' + on + '" data-of-kind="' + esc(a.kind) + '" data-of-by="' + esc(a.by || '') + '" data-of-about="' + esc((a.about || []).join(' ')) + '">' +
         '<span class="dot ' + (late ? 'r' : a.status === 'proposed' ? 'a' : a.status === 'waiting' ? 'w' : 'g') + '"></span><span class="m"><b>' + namedText(a.title, byId) + '</b><div>' +
-        (late ? 'Late by ' + span(late) : a.due ? 'Due ' + fmtTime(a.due) : 'Proposed ' + fmtTime(a.proposed)) + '</div></span><span class="e"><span class="pill">' + esc(a.kind) + '</span></span></button>';
-    }).join('') + '</div></section><ul class="acts">' + mine.map(function (a) { return actionItem(a, state, byId, now, opts.open, a.id !== pick); }).join('') + '</ul></div>' +
+        (late ? 'Late by ' + span(late) : a.due ? 'Due ' + fmtTime(a.due) : 'Proposed ' + fmtTime(a.proposed)) + '</div></span><span class="e"><span class="pill' + (lateBy(a, now) ? ' r' : '') + '">' + esc(a.kind) + '</span></span></button>';
+    }).join('') + '</div></section><ul class="acts">' + mine.map(function (a) { return actionItem(a, state, byId, now, null, a.id !== pick, { after: after }); }).join('') +
+      (filter === 'waiting' || filter === 'approved' ? '<li class="carry">' + carryingCard(opts.exec) + '</li>' : '') + '</ul></div>' +
       '<div class="empty" data-none-left hidden><b>Nothing matches these choices.</b></div>';
   }
   // the selects that narrow the list: kind, what it is about, who proposed it
@@ -1538,12 +1572,12 @@
     }
     if (waitingYes.length) {
       left += card('Waiting for your yes', '<div class="rows">' + waitingYes.slice(0, 3).map(function (a) {
-        return '<div class="row"><span class="dot a"></span><span class="m"><b>' + namedText(a.title, byId) + '</b><div>' + esc(yesDoes(a, byId)) + '</div></span><span class="e">' + moveButtons(a) + '</span></div>';
-      }).join('') + '</div>', { icon: 'inbox', right: '<a class="btn s q" href="#inbox">See all</a>' });
+        return '<div class="row"><span class="dot a"></span><span class="m"><b>' + namedText(a.title, byId) + '</b><div>' + esc(yesDoes(a, byId)) + '</div></span><span class="e"><span class="pill">' + esc(a.kind) + '</span>' + moveButtons(a) + '</span></div>';
+      }).join('') + '</div>', { icon: 'inbox', right: '<a class="btn s q" href="#inbox">See all' + (waitingYes.length > 3 ? ' ' + waitingYes.length : '') + '</a>' });
     }
     var brief = settings.brief_last || {};
     if (brief.text) {
-      left += card('The latest brief', '<p>' + esc(String(brief.text).slice(0, 600)) + '</p><hr><div class="bar"><a class="btn s" href="#journal">Read it all</a>' +
+      left += card(brief.day === d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) && hour < 12 ? 'This morning\'s brief' : 'The latest brief', '<p>' + esc(String(brief.text).slice(0, 600)) + '</p><hr><div class="bar"><a class="btn s" href="#journal">Read it all</a>' +
         '<button type="button" class="btn s" data-make-brief="1">Make a new one</button><span class="hint">For ' + esc(brief.day || '') + (brief.at ? ', made ' + clock(brief.at) : '') + '</span></div>', { icon: 'journal' });
     }
     var nx = settings.travel_last && settings.travel_last.next;
@@ -2742,7 +2776,7 @@
     var ps = (Array.isArray(w.periods) ? w.periods : []).slice(0, 6), as = Array.isArray(w.alerts) ? w.alerts : [];
     if (!ps.length && !as.length) return card('Weather', '<p class="muted">' + esc(weatherSays(w.note) || 'No forecast yet.') + '</p>', { icon: 'cloud' });
     return card('Weather', (ps.length ? '<div class="g4" style="text-align:center">' + ps.slice(0, 4).map(function (p, i) {
-      return '<div><div class="mut xs">' + (i === 0 && Date.parse(p.start) <= Date.now() ? 'Now' : fmtTime(p.start).slice(5, 16)) + '</div><b class="mono">' + esc(String(p.temp)) + '\u00b0</b><div class="xs sec">' + esc(String(p.rain || 0)) + '% rain</div><div class="xs sec">' + esc(clip(p.short || '', 40)) + '</div></div>';
+      return '<div><div class="mut xs">' + (i === 0 && Date.parse(p.start) <= Date.now() ? 'Now' : clock(p.start)) + '</div><b class="mono">' + esc(String(p.temp)) + '\u00b0</b><div class="xs sec">' + esc(String(p.rain || 0)) + '% rain</div><div class="xs sec">' + esc(clip(p.short || '', 40)) + '</div></div>';
     }).join('') + '</div>' : '') + as.map(function (a) { return '<p class="sm">' + wcPill('Alert', 'w') + ' ' + esc(clip(a.headline || a.event || '', 200)) + '</p>'; }).join(''), { icon: 'cloud' });
   }
   function journalDay(d) {
@@ -5222,7 +5256,6 @@
   }
   // the bar: its mode, what was typed, the wait in progress and the last answer
   var barMode = 'find', barText = '', barBusy = null, barResult = null, barTimer = 0, focusBar = false;
-  var inboxOpen = Object.create(null);
   DRAW.today = function (v, d, show) {
     var drew = show(today(d[0], openActions(d[0]), d[1] || {}, Date.now(), { mode: barMode, busy: barBusy, result: barResult }));
     if (drew) {
@@ -5234,7 +5267,7 @@
   var inboxPick = '', inboxSel = { kind: '', about: '', by: '' };
   DRAW.inbox = function (v, d, show) {
     var hist = v.name === 'inbox:history', state = hist ? d[0] : d;
-    var drew = show(inbox(hist ? d[1] : openActions(state), state, Date.now(), v.r.tab || 'waiting', { all: openActions(state), open: inboxOpen, pick: inboxPick }));
+    var drew = show(inbox(hist ? d[1] : openActions(state), state, Date.now(), v.r.tab || 'waiting', { all: openActions(state), closed: hist ? d[1] : null, exec: todayHeld && todayHeld.exec_last, pick: inboxPick }));
     if (drew) {
       Array.prototype.forEach.call(view.querySelectorAll('[data-inbox-sel]'), function (s) { var k = s.dataset.inboxSel; s.value = inboxSel[k]; if (s.value !== inboxSel[k]) s.value = inboxSel[k] = ''; });
       inboxShow();
@@ -5260,8 +5293,6 @@
       b.classList.toggle('on', b === on); b.setAttribute('aria-pressed', String(b === on));
       var li = items[b.dataset.inboxPick]; if (li) li.classList.toggle('off', b !== on);
     });
-    var more = on && items[on.dataset.inboxPick] && items[on.dataset.inboxPick].querySelector('details[data-act]');
-    if (more && inboxOpen[on.dataset.inboxPick] === undefined && window.matchMedia('(min-width: 1001px)').matches) more.open = true;
     view.querySelector('.cols.inbox').hidden = !on;
     view.querySelector('[data-none-left]').hidden = !!on;
   }
@@ -5351,10 +5382,6 @@
     else if (b.dataset.dueNone !== undefined) dueSave(null);
     else if (b.dataset.newSave !== undefined) newActionSave();
   });
-  view.addEventListener('toggle', function (e) {
-    var el = e.target;
-    if (el && el.tagName === 'DETAILS' && el.dataset.act) { inboxOpen[el.dataset.act] = el.open; }
-  }, true);
   view.addEventListener('input', function (e) { if (e.target && e.target.id === 'bar-text') barText = e.target.value; });
   view.addEventListener('change', function (e) {
     var k = e.target && e.target.dataset && e.target.dataset.inboxSel;
@@ -5379,6 +5406,9 @@
       barOutDraw();
     } else if (b.dataset.barGo) {
       barGo();
+    } else if (b.dataset.answerOpen) {
+      var abox = view.querySelector('[data-answer-box="' + b.dataset.answerOpen + '"]');
+      if (abox) { abox.hidden = !abox.hidden; var at = abox.querySelector('textarea'); if (at && !abox.hidden) at.focus(); }
     } else if (b.dataset.inboxPick) {
       inboxPick = b.dataset.inboxPick; inboxShow();
     } else if (b.dataset.dueOpen) {
