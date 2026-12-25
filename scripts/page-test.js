@@ -459,7 +459,7 @@ ok('an answer that lands after the owner moved to another view is kept, not draw
 ok('the state is asked for only if it moved: the page names its rev, and "same" keeps what it holds, drawn once',
   src.includes("var rev = had && typeof had.rev === 'number' ? '?rev=' + had.rev : '';") && src.includes("return api('/state' + rev).then(function (s) { return s && s.same ? had : s; });")
   && src.includes('var again = seen[v.here] === d && drawn === v.here;')
-  && src.indexOf('var again = seen[v.here] === d && drawn === v.here;') < src.indexOf("seen['bodies '] = s; seen['inbox '] = s;"));
+  && src.indexOf('var again = seen[v.here] === d && drawn === v.here;') < src.indexOf("      keepState(s);\n"));
 const tidyState = { me: 'person/me', bodies: [
   { id: 'person/me', kind: 'person', name: 'jackson', ship: '~zod', aliases: ['~bus'], attrs: { home: { value: { ref: 'place/home' } } } },
   { id: 'person/lena', kind: 'person', name: 'Lena', ship: '~wet', aliases: [], attrs: { relationship: { value: 'wife' } } },
@@ -1677,6 +1677,21 @@ ok('taking a step out moves what waited on the others and frees what waited on i
 ok('a step may only wait for one before it, and its words are escaped', (() => { const h = render.templateForm('A<b>', render.templateRows({ steps: [{ title: '<i>' }, { title: 'two', depends_on_step: 0 }] }));
   const sel = h.split('name="step_after"'); return !h.includes('<i>') && !h.includes('A<b>') && !sel[1].split('</select>')[0].includes('value="0"') && sel[2].includes('<option value="0" selected>'); })());
 ok('a new template gets a free id the ship takes', render.templateId('Weekend Trip!', {}) === 'weekend-trip' && render.templateId('Weekend trip', { 'weekend-trip': {}, 'weekend-trip-2': {} }) === 'weekend-trip-3' && /^[a-z0-9-]+$/.test(render.templateId('\u65c5', {})));
+
+// what the pictures of the pages showed
+const noPoint = 'no point: no home with a geo and no position from the phone';
+ok('the ship\'s own note on missing weather is told in plain words', ['today', 'journal', 'settings'].every((w) => {
+  const h = w === 'today' ? render.today({ bodies: [], actions: [], situations: [] }, [], { weather_last: { note: noPoint } }, Date.parse('2026-10-18T21:00:00Z'))
+    : w === 'journal' ? render.weatherCard({ note: noPoint }) : render.settingsTab('around', { weather_last: { note: noPoint } });
+  return !h.includes('no point') && h.includes('No weather yet') && !(w === 'today' && h.includes('<span class="pill">')); }));
+ok('a stamp held as a fact reads as the reader\'s own time', /^2026-12-2[67] \d\d:\d\d:49$/.test(render.fmtValue('2026-12-26T22:03:49Z')) && render.fmtValue('2026-12-26') === '2026-12-26'
+  && !render.exploreRows({ bodies: [{ id: 'activity/swim', kind: 'activity', name: 'Swim', attrs: { starts: { value: '2026-12-26T22:03:49Z', at: '2026-12-01T00:00:00Z' } } }] }, { kind: 'activity' }).includes('T22:03:49Z'));
+ok('the menu counts what Today says is waiting for a yes', render.yesCount({ actions: [{ status: 'proposed', kind: 'task' }, { status: 'approved', kind: 'task' }, { status: 'proposed', kind: 'task', payload: { quiet: true } }] }) === 1
+  && render.yesCount(null) === 0);
+
+ok('a stamp with parts of a second is told on the reader\'s clock too', !render.fmtValue('2026-12-26T22:03:49.385Z').includes('T'));
+ok('a screen whose first answer fails says so, and does not keep the last screen under its name',
+  src.includes("if (drawn !== v.here && isCurrent(v.token, viewNow().token)) show('<p class=\"bad\">This page could not be read. Open it again to try once more.</p>');"));
 
 // a second function or var of one name silently replaces the first
 const named = {};

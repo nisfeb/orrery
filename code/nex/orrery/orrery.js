@@ -19,9 +19,11 @@
     }
     // a twin: the same body on another ship (version 89)
     if (typeof v === 'object' && !Array.isArray(v) && typeof v.ship === 'string' && typeof v.id === 'string') return esc(v.id) + ' on ' + esc(v.ship);
-    if (typeof v === 'string') return esc(v);
+    if (typeof v === 'string') return esc(ownClock(v));
     return esc(JSON.stringify(v));
   }
+  // a fact that is a whole stamp is told on the reader's clock; other text as it is
+  function ownClock(s) { return /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?Z$/.test(s) ? fmtTime(s) : s; }
   // a stamp as the reader's own clock shows it, in local time; the ship
   // speaks UTC and a stamp it cannot parse is shown as it came
   function fmtTime(t) {
@@ -903,7 +905,7 @@
     // outdoors (version 76): the weather from the National Weather Service, and Parks on the Air parks near you
     var od = w.outdoors || {}, wl = w.weather || {}, pl = w.parks || {};
     out += '<div id="outdoors"><p class="muted">Outdoors: the weather for home (or your phone\'s last place) adds minutes to the time to leave in rain or storms, and the brief names the days an outing\'s weather comes ' +
-      '(set wind-mph, rain-max, temp-f on the activity). ' + (wl.forecast_at ? 'Forecast ' + fmtTime(wl.forecast_at) + (wl.alerts ? ', ' + wl.alerts + ' alert' + (wl.alerts === 1 ? '' : 's') : '') + '.' : esc(wl.note || 'No forecast yet.')) +
+      '(set wind-mph, rain-max, temp-f on the activity). ' + (wl.forecast_at ? 'Forecast ' + fmtTime(wl.forecast_at) + (wl.alerts ? ', ' + wl.alerts + ' alert' + (wl.alerts === 1 ? '' : 's') : '') + '.' : esc(weatherSays(wl.note) || 'No forecast yet.')) +
       (pl.at ? ' Parks ' + fmtTime(pl.at) + ': ' + (pl.near || 0) + ' near, ' + (pl.added || 0) + ' new' + (pl.note ? ' (' + esc(pl.note) + ')' : '') + '.' : '') + '</p>' +
       '<p><label class="field"><input type="checkbox" name="weather"' + (od.weather !== false ? ' checked' : '') + '> weather</label> ' +
       '<label class="field"><input type="checkbox" name="pota"' + (od.pota ? ' checked' : '') + '> POTA parks</label> ' +
@@ -1629,7 +1631,7 @@
       out += '<tr>' + cell('name', '<a href="#body/' + esc(b.id) + '">' + esc(b.name || b.id) + '</a>') + c.cols.map(function (col) {
         if (col === 'phase') return cell(col, esc(phase(b, now)));
         return cell(col, rowsAt(b, col).map(function (r) {
-          var t = esc(clip(plain(r.value, byId), 80)), low = typeof r.conf === 'number' && r.conf < 80;
+          var t = esc(clip(ownClock(plain(r.value, byId)), 80)), low = typeof r.conf === 'number' && r.conf < 80;
           var inner = r.value && typeof r.value === 'object' && typeof r.value.ref === 'string' ? '<a href="#body/' + esc(r.value.ref) + '">' + t + '</a>' : t;
           return '<span class="v' + (low ? ' low' : '') + '" title="' + esc(whence(r)) + '">' + inner + '</span>';
         }).join(', '));
@@ -1812,7 +1814,7 @@
     phase: phase,
     // the frame
     AREAS: AREAS, icon: icon, tabs: tabs, tabList: tabList, card: card, dialog: dialog, waitLine: waitLine, keepForm: keepForm, isCurrent: isCurrent, tokenOf: tokenOf, tabCache: tabCache, mayWrite: mayWrite, mainOnly: mainOnly, needs: needs,
-    explore: explore, searchCard: searchCard, searchResults: searchResults, prepCard: prepCard, radarCard: radarCard, needsLook: needsLook, exploreTable: exploreTable, exploreRows: exploreRows, partsCard: partsCard, exploreFilter: exploreFilter,
+    yesCount: yesCount, explore: explore, searchCard: searchCard, searchResults: searchResults, prepCard: prepCard, radarCard: radarCard, needsLook: needsLook, exploreTable: exploreTable, exploreRows: exploreRows, partsCard: partsCard, exploreFilter: exploreFilter,
     factsCard: factsCard, factsRows: factsRows, factsQuery: factsQuery,
     bodies: bodies, body: body, inbox: inbox, settings: settings, keys: keys, spheres: spheres, locationCard: locationCard, pairingCard: pairingCard, browsingCard: browsingCard, transferCard: transferCard, ownersCard: ownersCard, ownerBanner: ownerBanner, importPreview: importPreview, byWho: byWho, sharing: sharing, bodySharingCard: bodySharingCard, forWhom: forWhom, assignBox: assignBox,
     personPicker: personPicker, matchScore: matchScore, pickMatches: pickMatches, pickList: pickList, payloadLine: payloadLine, namedText: namedText, esc: esc, fmtValue: fmtValue,
@@ -1859,6 +1861,11 @@
     if (filter === 'assigned') return assignedAway(a) && !snoozed;
     return !snoozed && !quiet && !assignedAway(a);
   }
+  // proposed, and not snoozed, quiet or with someone else: what Today and the menu count
+  function needsYes(a, now) { return a.status === 'proposed' && inFilter(a, 'waiting', now); }
+  function yesCount(state) { return ((state && state.actions) || []).filter(function (a) { return needsYes(a); }).length; }
+  // the weather record's note. The ship's own line for having no place to ask about is told in plain words.
+  function weatherSays(note) { return /^no point\b/.test(note || '') ? 'No weather yet. It needs a home with a point on the map, or your phone\'s place.' : String(note || ''); }
   // yesDoes(action, byId): the plain sentence for what approving it will do
   function yesDoes(a, byId) {
     var p = a.payload || {};
@@ -2064,7 +2071,7 @@
     now = now || Date.now(); settings = settings || {}; actions = actions || []; bar = bar || {};
     var byId = index(state), d = new Date(now), hour = d.getHours(), nowIso = d.toISOString();
     var me = byId['person/me'] && byId['person/me'].name && byId['person/me'].name !== 'me' ? byId['person/me'].name : '';
-    var waitingYes = actions.filter(function (a) { return a.status === 'proposed' && inFilter(a, 'waiting', now); });
+    var waitingYes = actions.filter(function (a) { return needsYes(a, now); });
     var lateN = actions.filter(function (a) { return lateBy(a, now) > 0; }).length;
     var snoozedN = actions.filter(function (a) { return inFilter(a, 'snoozed', now); }).length;
     var sits = ((state && state.situations) || []).map(function (id) { return byId[id]; }).filter(Boolean);
@@ -2072,7 +2079,7 @@
     var weather = settings.weather_last || {}, gen = settings.generator_last || {};
     var out = '<div class="bar"><div><div class="kick">' + DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ', ' + clock(now) + '</div><h1 class="hello">' +
       (hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') + (me ? ', ' + esc(me) : '') + '</h1></div><span class="grow"></span><div class="chips">' +
-      (weather.note ? '<span class="pill">' + icon('cloud') + esc(weather.note) + '</span>' : '') +
+      (weather.note && weatherSays(weather.note) === weather.note ? '<span class="pill">' + icon('cloud') + esc(weather.note) + '</span>' : '') +
       (gen.at && !isNaN(Date.parse(gen.at)) ? '<span class="pill">' + icon('spark') + 'Thought ' + esc(ago(now - Date.parse(gen.at))) + ' ago</span>' : '') + '</div></div>' +
       askBar(bar.mode || 'find', bar.busy, bar.result) +
       '<div class="g4">' + tile(waitingYes.length, 'Waiting for your yes', '#inbox') + tile(lateN, 'Late', '#inbox/late') + tile(sits.length, 'Open situations', '#world') + tile(snoozedN, 'Snoozed', '#inbox/snoozed') + '</div>';
@@ -2110,7 +2117,7 @@
       }).join('') + '</div>', { icon: 'clock' });
     }
     if (weather.note || weather.alerts) {
-      right += card('Weather', (weather.note ? '<p>' + esc(weather.note) + '</p>' : '') + (weather.alerts ? '<p><span class="pill w">Alert</span> ' + esc(String(weather.alerts)) + (weather.alerts === 1 ? ' weather alert is' : ' weather alerts are') + ' in force.</p>' : '') +
+      right += card('Weather', (weather.note ? '<p>' + esc(weatherSays(weather.note)) + '</p>' : '') + (weather.alerts ? '<p><span class="pill w">Alert</span> ' + esc(String(weather.alerts)) + (weather.alerts === 1 ? ' weather alert is' : ' weather alerts are') + ' in force.</p>' : '') +
         (weather.forecast_at ? '<p class="hint">Forecast from ' + esc(clock(weather.forecast_at)) + '</p>' : ''), { icon: 'cloud' });
     }
     var sent = (settings.nudge_last && settings.nudge_last.sent) || [];
@@ -3255,7 +3262,7 @@
   function weatherCard(w) {
     w = w || {};
     var ps = (Array.isArray(w.periods) ? w.periods : []).slice(0, 6), as = Array.isArray(w.alerts) ? w.alerts : [];
-    if (!ps.length && !as.length) return card('Weather', '<p class="muted">' + esc(w.note || 'No forecast yet.') + '</p>', { icon: 'cloud' });
+    if (!ps.length && !as.length) return card('Weather', '<p class="muted">' + esc(weatherSays(w.note) || 'No forecast yet.') + '</p>', { icon: 'cloud' });
     return card('Weather', (ps.length ? '<div class="g3" style="text-align:center">' + ps.slice(0, 3).map(function (p) {
       return '<div><div class="mut xs">' + fmtTime(p.start).slice(5, 16) + '</div><b class="mono">' + esc(String(p.temp)) + '\u00b0</b><div class="xs sec">' + esc(String(p.rain || 0)) + '% rain</div><div class="xs sec">' + esc(clip(p.short || '', 40)) + '</div></div>';
     }).join('') + '</div>' : '') + as.map(function (a) { return '<p class="sm">' + wcPill('Alert', 'w') + ' ' + esc(clip(a.headline || a.event || '', 200)) + '</p>'; }).join(''), { icon: 'cloud' });
@@ -3730,7 +3737,7 @@
   function setOutdoors(od, wl, pl) {
     od = od || {}; wl = wl || {}; pl = pl || {};
     return card('Weather and parks', '<p class="hint">The weather for home adds minutes to the time to leave in rain or storms, and the brief names the days an outing\'s weather comes. ' +
-      (wl.forecast_at ? 'Forecast ' + fmtTime(wl.forecast_at) + (wl.alerts ? ', ' + wl.alerts + ' alert' + (wl.alerts === 1 ? '' : 's') : '') + '.' : esc(wl.note || 'No forecast yet.')) +
+      (wl.forecast_at ? 'Forecast ' + fmtTime(wl.forecast_at) + (wl.alerts ? ', ' + wl.alerts + ' alert' + (wl.alerts === 1 ? '' : 's') : '') + '.' : esc(weatherSays(wl.note) || 'No forecast yet.')) +
       (pl.at ? ' Parks ' + fmtTime(pl.at) + ': ' + (pl.near || 0) + ' near, ' + (pl.added || 0) + ' new' + (pl.note ? ' (' + esc(pl.note) + ')' : '') + '.' : '') + '</p>' +
       '<div id="outdoors" class="form"><div class="f2">' + setTog('weather', od.weather !== false, 'Read the weather for home', 'From the National Weather Service.') + setTog('pota', od.pota, 'Parks on the Air') +
       setField('Park location', setIn('pota_location', od.pota_location, { ph: 'US-CO' })) + setField('Within', setIn('pota_radius_km', od.pota_radius_km, { num: 1, ph: '40' }), 'Kilometres') + '</div>' +
@@ -3767,7 +3774,7 @@
       ['Time to leave', tv.at, tr.name ? 'Next: ' + esc(tr.name) + ', leave by ' + fmtTime(tr.leave_by) : 'Nothing to leave for', 'data-travel-wake="1"'],
       ['Daily brief', br.at, br.at ? 'For ' + esc(br.day || '') + ', ' + Object.keys(br.tags || {}).length + ' actions tagged' : '', 'data-brief-wake="1"', setNotes(br)],
       ['Week review', rv.at, rv.at ? 'Written' : '', 'data-review-wake="1"'],
-      ['Weather', wl.forecast_at, wl.forecast_at ? (wl.alerts || 0) + ' alerts' : esc(wl.note || ''), ''],
+      ['Weather', wl.forecast_at, wl.forecast_at ? (wl.alerts || 0) + ' alerts' : esc(weatherSays(wl.note)), ''],
       ['Parks', pl.at, pl.at ? (pl.near || 0) + ' near, ' + (pl.added || 0) + ' new' : '', ''],
       ['Place lookups', sl.at, sl.at ? (sl.looked || 0) + ' looked up, ' + (sl.filled || 0) + ' facts' : '', ''],
     ];
@@ -4266,12 +4273,20 @@
   // block at the end of the app. d is the list of answers needs() asked for,
   // or the one answer when it asked for one.
   var DRAW = {};
+  // on a phone the tab strip scrolls: bring the open tab into it
+  function showTab() {
+    document.querySelectorAll('.tabs a[aria-current=page]').forEach(function (a) {
+      var bar = a.parentNode; bar.scrollLeft = a.offsetLeft - bar.offsetLeft - (bar.clientWidth - a.offsetWidth) / 2;
+    });
+  }
   function drawView(v, d, show) {
     if (v.name !== 'wgraph') unmountGraph();
     if (v.name !== 'settings') pendingImport = null;
     if (v.name !== 'dump' && dumpPollTimer) { clearTimeout(dumpPollTimer); dumpPollTimer = null; }
     var f = DRAW[v.r.area];
-    return f ? f(v, d, show) : show('<p class="muted">Nothing here yet.</p>');
+    var did = f ? f(v, d, show) : show('<p class="muted">Nothing here yet.</p>');
+    showTab();
+    return did;
   }
   // a move to a view seen before draws it from what was seen, at once
   function drawSeen(v) {
@@ -4282,6 +4297,15 @@
   }
   // the state: with the rev drawn already the ship answers "same" when
   // nothing moved since, and the state already held stands
+  // what every answer with the state in it leaves behind, whichever screen asked
+  function keepState(s) {
+    if (!s || s === lastState) return;
+    lastState = s;
+    if (typeof s.rev === 'number') lastRev = String(s.rev);
+    countEl.textContent = yesCount(s) || '';
+    // the state answers the bodies, inbox and spheres views alike
+    seen['bodies '] = s; seen['inbox '] = s; seen['spheres '] = s;
+  }
   function freshState() {
     var had = lastState;
     var rev = had && typeof had.rev === 'number' ? '?rev=' + had.rev : '';
@@ -4365,14 +4389,9 @@
         if (still) { awaitMove -= 1; if (awaitMove > 0) setTimeout(function () { refresh(!dirty); }, 1000); }
         else { awaitMove = 0; awaitGone = null; }
       }
-      if (s && s !== lastState) {
-        lastState = s;
-        if (typeof s.rev === 'number') lastRev = String(s.rev);
-        var n = (s.actions || []).filter(function (a) { return a.status === 'proposed'; }).length;
-        countEl.textContent = n ? String(n) : '';
-        // the state answers the bodies, inbox and spheres views alike
-        seen['bodies '] = s; seen['inbox '] = s; seen['spheres '] = s;
-      }
+      keepState(s);
+      // a page opened on a screen that reads no state still gets its menu count
+      if (!lastState) freshState().then(keepState, function () {});
       seen[v.here] = d; seenAt[v.here] = Date.now();
       tabCache.put(v.token, lastRev, d);
       // the owner moved on while it was out: kept, not drawn over the
@@ -4386,6 +4405,7 @@
       // on screen, says how old it is, and turns writes off
       var old = seen[v.here] && drawn === v.here && ownerInfo && ownerInfo.mode === 'delegate';
       say(String(e.message || e) + (old ? '. Showing the answer from ' + ageWords(Date.now() - (seenAt[v.here] || Date.now())) + ' ago, and nothing can be saved until the main ship answers' : ''), true);
+      if (drawn !== v.here && isCurrent(v.token, viewNow().token)) show('<p class="bad">This page could not be read. Open it again to try once more.</p>');
       loadOwners().then(applyWriteState);
     });
     p.then(function () { refreshing = false; if (again) { again = false; refresh(); } });
