@@ -394,8 +394,10 @@ ok('a title reads by name, keeps an id it has no name for, and stays escaped', t
 const locHtml = render.locationCard({ out: [{ ship: '~sampel', until: '2026-10-08T22:00:00Z', home: true, exact: false }], in: [{ ship: '~zod', name: 'Lena', km_from_home: 3, at: '2026-10-08T20:00:00Z' }],
   peers: [{ id: 'person/lena', name: 'Lena', ship: '~zod' }, { id: 'person/sam', name: 'Sam', ship: '~sampel' }] });
 ok('the location card says who you share with and until when, who shares with you and how far, and offers the people with a ship (version 88)',
-  locHtml.includes('Sharing with Sam until') && locHtml.includes('or until you are home') && locHtml.includes('to about a kilometre') && locHtml.includes('data-loc-stop="~sampel"')
-  && locHtml.includes('Lena is sharing: 3 km from home') && locHtml.includes('<option value="~zod">Lena</option>') && locHtml.includes('data-loc-share="1"'));
+  locHtml.includes('<h2>Who can see you</h2>') && locHtml.includes('<b>Sam</b><div>Until 2026-10-08 22:00:00 or you are home. About a kilometre.') && locHtml.includes('data-loc-stop="~sampel"')
+  && locHtml.includes('<h2>Who you can see</h2>') && locHtml.includes('<b>Lena</b><div>3 km from home at') && locHtml.includes('<option value="~zod">Lena</option>') && locHtml.includes('data-loc-share="1">Start sharing'));
+ok('the location form is the mockup\'s: With, For, How close and a Stop when I am home switch', locHtml.includes('<h2>Share where you are</h2>') && locHtml.includes('<option value="2" selected>2 hours</option>') && locHtml.includes('<select class="i" name="precision">') && locHtml.includes('name="home" checked><span>Stop when I am home')
+  && render.locationCard({ asks: [{ ship: '~fip', asked: '2026-10-08T20:00:00Z' }] }).includes('<h2>Asking to share with you</h2>') && render.locationCard({ asks: [{ ship: '~fip' }] }).includes('data-loc-accept="~fip"') && !render.locationCard({}).includes('Asking to share'));
 ok('with no one to share with, the card says so', render.locationCard({}).includes('No one here has a ship to share with yet.'));
 const weekEmpty = settingsHtml({ kinds: {} }, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {}, {});
 ok('an empty week card says nothing has come in', weekEmpty.includes('Nothing from your phone yet') && weekEmpty.includes('Nothing from your computer yet') && weekEmpty.includes('Today: none yet'));
@@ -665,7 +667,7 @@ const locAlwaysAndAsk = render.locationCard({
   peers: [{ ship: '~sampel', name: 'Sampel' }],
 });
 ok('locationCard renders always grants and incoming asks with accept/decline',
-  locAlwaysAndAsk.includes('until stopped')
+  locAlwaysAndAsk.includes('Until stopped')
   && locAlwaysAndAsk.includes('data-loc-accept="~bus"')
   && locAlwaysAndAsk.includes('data-loc-decline="~bus"'));
 ok('KIND_COLORS includes sphere and settings wake timers respect editing()',
@@ -1263,7 +1265,7 @@ ok('changes come from the facts search, each person a chip', ch({}).includes('ro
   return h.includes('Tax documents') && h.includes('status') && !h.includes('The van') && h.includes('data-sh-who="~zod"') && h.includes('Everyone'); })());
 ok('the facts of other ships can be struck as not true', ch({ found: { rows: [{ id: 'c1', subject: 'situation/tax', name: 'Tax', attr: 'status', value: 'open', seen: '2026-12-24T09:00:00Z', by: '~zod' }] } }).includes('data-correct="situation/tax"'));
 ok('tasks about its people, for you and for others', (() => { const h = ph('tasks', 'sphere/work'); return h.includes('Send the tax papers') && h.includes('Sam') && !h.includes('Done thing'); })() && ph('tasks', 'sphere/home').includes('Pick up the cake'));
-ok('stopping says what they keep, and deleting says what ends', (() => { const h = ph('manage', 'sphere/work'); return h.includes('keep what they already have') && h.includes('data-sh-stop-all="sphere/work"') && h.includes('data-sh-rename="1"') && h.includes('data-sh-del="sphere/work"'); })());
+ok('stopping says what they keep, and deleting says what ends', (() => { const h = ph('manage', 'sphere/work'); return h.includes('keep what they already have') && h.includes('data-sh-stop-all="sphere/work"') && h.includes('data-sh-about="sphere/work"') && h.includes('data-sh-del="sphere/work"'); })());
 ok('Home cannot be deleted, and a sphere shared with no one has nothing to stop', !ph('manage', 'sphere/home').includes('data-sh-del') && ph('manage', 'sphere/money').includes('disabled'));
 ok('an unknown sphere says so and links back', render.spherePage('sphere/nope', 'people', shS, shAll, {}).includes('No such sphere') && render.spherePage('sphere/nope', 'people', shS, shAll, {}).includes('#sharing/spheres'));
 ok('a followed sphere has now, matches, what goes back and leave', (() => { const h = render.spherePage('sphere/theirs', 'now', shS, shEdit, {});
@@ -1835,5 +1837,26 @@ ok('the reader chips list every reader, with or without a pass, and Read now sit
 ok('a held item shows its whole reason, a fact line is clipped as before', rd2.includes('x'.repeat(250)) && !rd2.includes('y'.repeat(250)));
 const br2 = render.captureTab('browsing', { status: { enabled: true, model: 'm', inbox: 64 }, recent: { last: { pass_at: '2026-10-17T08:00:00Z', unread: 5, tied: 5, sent: 5, filed: 3 }, research: [{ id: 'situation/d', name: 'Denver trip', url: 'https://h.example/p', at: '2026-10-16T00:00:00Z' }] }, state: { bodies: [] } });
 ok('Browsing tells the last pass as one line, and gives each page its plan after a stop', br2.includes('64 pages waiting, 5 new, 5 tied to something, 5 read by the model, 3 facts filed.') && br2.includes('Denver trip</a>. 2026-10-16'));
+
+// ---- round 2: Sharing ----
+const deadSt = { bodies: [{ id: 'sphere/garden-1', kind: 'sphere', name: 'Garden <i>club</i>', attrs: { twin: { value: { ship: '~pri', id: 'sphere/garden' }, obs: '9-z', at: '2026-12-01T00:00:00Z' } } },
+  { id: 'person/priya', kind: 'person', name: 'Priya', ship: '~pri', attrs: { sphere: { value: { ref: 'sphere/garden-1' }, obs: '1-a' } } }, { id: 'thing/pot', kind: 'thing', name: 'Pot', attrs: { sphere: { value: { ref: 'sphere/garden-1' }, obs: '1-b' } } }] };
+const deadSh = { sphere_shares: {}, sphere_offers: {}, offer_answers: {}, situation_shares: {}, shares: {}, offers: {}, accepted: {}, sphere_follows: {} };
+const deadH = render.sphereList(deadSt, deadSh, NOWS);
+ok('a sphere whose host stopped sharing is offered Keep or Delete under Needs you, with what came from it counted', deadH.includes('Priya stopped sharing Garden &lt;i&gt;club&lt;/i&gt;') && deadH.includes('What you already hold stays. Nothing new will come. 2 things came from it.')
+  && deadH.includes('data-sh-gone-keep="sphere/garden-1" data-obs="9-z">Keep it as mine') && deadH.includes('data-sh-gone-del="sphere/garden-1">Delete it') && deadH.includes('class="card acc" id="sh-needs"'));
+const liveSh = { ...deadSh, sphere_follows: { '~pri|sphere/garden': { role: 'peer', host: '~pri', sphere: 'sphere/garden', local: 'sphere/garden-1', mode: 'read', last: '', error: '', pending: [] } } };
+ok('a followed sphere, or one with no answer from the ship, is not called stopped', !render.sphereList(deadSt, liveSh, NOWS).includes('stopped sharing') && !render.sphereList(deadSt, {}, NOWS).includes('stopped sharing') && !render.sphereList(shS, shAll, NOWS).includes('stopped sharing'));
+ok('Keep takes the twin row back and Delete asks first, naming the sphere, its things by kind, and that there is no undo', src.includes("post('/retract', { id: a.obs") && /shAsk\('Delete ' \+ gone \+ ' and what came from it\?', shGoneWords\(gone, kids\)/.test(src)
+  && src.includes("kids.concat([{ id: a.shGoneDel }])") && src.includes('This deletes the sphere ') && src.includes('There is no undo.'));
+ok('Needs you is empty and plain with nothing to do, and accented when it has something', !render.sphereList({ bodies: [] }, deadSh, NOWS).includes('class="card acc"') && render.sphereList({ bodies: [] }, deadSh, NOWS).includes('Nothing waits for you.') && listH.includes('class="card acc" id="sh-needs"'));
+const mg = render.spherePage('sphere/work', 'manage', { bodies: [{ id: 'sphere/work', kind: 'sphere', name: 'Work <b>x</b>', attrs: { summary: { value: 'Taxes and the "office"', obs: '2-b' } } }] }, shAll, { policy: { peer_push: 'all' } });
+ok('Manage shows Name and What it is for as fields with Save, escaped, and the change-push switch as the policy says', mg.includes('<label class="f">Name<input class="i" name="sh-name" maxlength="60" value="Work &lt;b&gt;x&lt;/b&gt;">') && mg.includes('name="sh-summary" maxlength="200" value="Taxes and the &quot;office&quot;"')
+  && mg.includes('data-sh-about="sphere/work">Save') && mg.includes('data-sh-push="1" checked><span>Every change someone makes') && !mg.includes('Rename')
+  && !render.spherePage('sphere/work', 'manage', shS, shAll, { policy: { peer_push: 'asks' } }).includes('data-sh-push="1" checked') && render.spherePage('sphere/work', 'manage', shS, shAll, {}).includes('href="#sharing/pushes"') && !render.spherePage('sphere/work', 'manage', shS, shAll, {}).includes('data-sh-push'));
+ok('Home keeps its name, and Manage asks for the policy once', ph('manage', 'sphere/home').includes('name="sh-name" maxlength="60" value="Home" readonly') && render.needs('sharing', 'manage', 'sphere/work', 'sharing').join() === '/state,/shares,/policy' && render.needs('sharing', 'people', 'sphere/work', 'sharing').join() === '/state,/shares');
+const own2 = render.sharingTab('ships', { state: shS, owners: { mode: 'primary', ships: [{ ship: '~sampel-dozzod-palnet', label: 'Robin (work)', added: '2026-12-01T00:00:00Z', last_seen: '2026-12-24T08:41:00Z' }, { ship: '~littel-wolfur', added: '2026-12-24T00:00:00Z' }], offers: [] } });
+ok('the co-owner tab has Ships that run as you, with the primary row, and What a co-owner ship may do beside it', own2.includes('<h2>Ships that run as you</h2>') && own2.includes('Primary. This one holds everything.') && own2.includes('data-owner-drop="~sampel-dozzod-palnet"') && own2.includes('data-owner-drop="~littel-wolfur" data-waiting="1"') && own2.includes('data-owner-add="1">Add a ship')
+  && own2.includes('<h2>What a co-owner ship may do</h2>') && own2.includes('It cannot add ships, mint keys, export or restore.') && !own2.includes('mockup'));
 
 console.log('ALL OK (' + n + ' checks)');

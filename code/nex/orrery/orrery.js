@@ -504,17 +504,18 @@
       else if (ow.error) out += '<p class="bad">' + esc(ow.error) + '</p>';
       out += '<p class="hint">Adding or revoking other co-owner ships, making or ending keys, and backup and restore happen on <code>' + esc(ow.primary || '') + '</code>. Sharing a sphere and stopping it work here, and are signed with this ship\'s name.</p>' +
         '<div class="bar">' + btn('Disconnect from ' + (ow.primary || 'the main ship'), 'd', 'data-owner-leave="1"') + '</div>';
-      return card('Co-owner ships', out, { id: 'co-owners', icon: 'key' });
+      return card('Ships that run as you', out, { id: 'co-owners', icon: 'key' });
     }
     var offers = Array.isArray(ow.offers) ? ow.offers : [], ships = Array.isArray(ow.ships) ? ow.ships : [];
-    out = '<p class="sec">Pair other ships you control, such as a work or social ship, so they act on this ship\'s orrery with the full say you have. The readers and the executor keep running only here.</p>';
+    out = '<p class="sec">Pair other ships you control, such as a work or social ship, so they act on this ship\'s orrery with the full say you have. The readers and the executor keep running only here.</p>' +
+      '<div class="rows">' + row('g', 'This ship', 'Primary. This one holds everything.', '<span class="pill a">primary</span>') + '</div>';
     if (offers.length && !ships.length) {
       out += '<div class="kick">Offered to this ship</div><div class="rows">' + offers.map(function (o) {
         return row('a', '<code>' + esc(o.host || '') + '</code>' + (o.label ? ' ' + esc(o.label) : ''), 'Offers full co-owner access to its orrery. Accepting makes this ship a co-owner of it.',
           btn('Accept', 's p', 'data-owner-accept="' + esc(o.host || '') + '"') + btn('Decline', 's', 'data-owner-decline="' + esc(o.host || '') + '"'));
       }).join('') + '</div>';
     }
-    if (!ships.length) out += '<p class="sec">No co-owner ships are paired yet.</p>';
+    if (!ships.length) out += '<p class="sec">No other ship is paired yet.</p>';
     else out += '<div class="rows">' + ships.map(function (x) {
       // the ship keeps an old last seen, so only an answer since the invite counts
       var waiting = !(Date.parse(x.last_seen) >= Date.parse(x.added));
@@ -524,8 +525,8 @@
         btn(waiting ? 'Cancel' : 'Revoke', 's d', 'data-owner-drop="' + esc(x.ship || '') + '"' + (waiting ? ' data-waiting="1"' : '')));
     }).join('') + '</div>';
     out += '<div id="owner-add-form" class="form"><div class="f2"><label class="f">Ship<input class="i" name="ship" placeholder="~work-ship"></label>' +
-      '<label class="f">Label<input class="i" name="label" maxlength="64" placeholder="work"></label></div>' + btn('Add co-owner', 'p', 'data-owner-add="1"') + '</div>';
-    return card('Co-owner ships', out, { id: 'co-owners', icon: 'key' });
+      '<label class="f">Label<input class="i" name="label" maxlength="64" placeholder="work"></label></div>' + btn('Add a ship', 'p', 'data-owner-add="1"') + '</div>';
+    return card('Ships that run as you', out, { id: 'co-owners', icon: 'key' });
   }
   function ownerBanner(ow) {
     ow = obj(ow);
@@ -1631,6 +1632,7 @@
     if (tab === 'pushes') return ['/state', '/policy'];
     if (tab === 'private') return ['/state', '/private?rows=1'];
     if (id && tab === 'contents') return ['/state', '/shares', '/private'];
+    if (id && tab === 'manage') return ['/state', '/shares', '/policy'];
     return ['/state', '/shares'];
   };
 
@@ -1747,8 +1749,30 @@
   function shShareErr(m) {
     return m.ok ? '' : '<p class="bad">The ship did not answer about sharing, so who each sphere is shared with is not shown. Reload to try again.</p>';
   }
+  // exactly what Delete takes: the sphere and each thing filed in it, by kind
+  function shGoneWords(name, kids) {
+    var kinds = {};
+    kids.forEach(function (b) { kinds[b.kind] = (kinds[b.kind] || 0) + 1; });
+    var list = Object.keys(kinds).sort().map(function (k) { return kinds[k] + ' ' + k + (kinds[k] === 1 ? '' : 's'); });
+    return '<p>This deletes the sphere ' + esc(name) + (kids.length ? ' and the ' + shPlural(kids.length, 'thing') + ' filed in it (' + esc(list.join(', ')) + '), with their facts' : '') + ' from your ship. There is no undo.</p>' +
+      '<p class="hint">Nothing else is touched. Keep it instead, and it stays as a sphere of your own.</p>';
+  }
+  // a sphere that came from another ship and has no follow now: its host stopped sharing it.
+  // The ship deletes the follow and keeps what was read, so the twin row it laid on accepting is what is left
+  function shDead(m) {
+    if (!m.ok) return [];
+    return ((m.state && m.state.bodies) || []).filter(function (b) { return b.kind === 'sphere' && !m.local[b.id] && rowsAt(b, 'twin').length; }).map(function (b) {
+      var t = rowsAt(b, 'twin')[0], v = obj(t.value);
+      return { b: b, host: v.ship || '', obs: t.obs || '' };
+    });
+  }
   function shNeeds(m) {
     var state = m.state, rows = [];
+    shDead(m).forEach(function (x) {
+      rows.push(shRow('w', esc(x.host ? nameOfShip(x.host, state) : 'The host') + ' stopped sharing ' + esc(x.b.name || x.b.id),
+        'What you already hold stays. Nothing new will come. ' + esc(shPlural(shMembers(state, x.b.id).length, 'thing')) + ' came from it.',
+        shBtn('Keep it as mine', 's', 'data-sh-gone-keep="' + esc(x.b.id) + '" data-obs="' + esc(x.obs) + '"') + shBtn('Delete it', 's d', 'data-sh-gone-del="' + esc(x.b.id) + '"')));
+    });
     m.offers.forEach(function (o) {
       var fol = m.peers.filter(function (f) { return f.host === o.host && f.sphere === o.sphere; })[0];
       var who = esc(nameOfShip(o.host, state)), at = 'data-host="' + esc(o.host) + '" data-sphere="' + esc(o.sphere) + '"';
@@ -2031,14 +2055,18 @@
     return '<div class="g2">' + card('For you, from other ships', mine.length ? shRows(mine.map(line)) : '<p class="sec">None.</p>') +
       card('For others, from you', theirs.length ? shRows(theirs.map(line)) : '<p class="sec">None.</p>') + '</div>' + (rest.length ? card('Open here', shRows(rest.map(line))) : '') + shGive(m, s);
   }
-  function ownManage(m, s) {
-    var id = s.id, ppl = shPeople(m, id);
-    var out = '<div class="g2">' + card('About it', shRows([shRow('sphere', esc(s.name || id), s.attrs && s.attrs.summary && s.attrs.summary.value ? esc(String(s.attrs.summary.value)) : 'No note about what it is for.', id === 'sphere/home' ? '' : shBtn('Rename', 's', 'data-sh-rename="1" data-sphere="' + esc(id) + '"'))])) +
-      card('What reaches your phone', '<p>A task given to you and a drive that is now yours always arrive as a proposal. Whether every other change is pushed is one setting for every ship.</p><p><a href="#sharing/pushes">Change it</a></p>') + '</div>';
+  function ownManage(m, s, extra) {
+    var id = s.id, ppl = shPeople(m, id), sum = rowsAt(s, 'summary')[0], pol = extra && extra.policy, home = id === 'sphere/home';
+    var out = '<div class="g2">' + card('About it', '<div class="form" id="sh-about"><label class="f">Name<input class="i" name="sh-name" maxlength="60" value="' + esc(s.name || id) + '"' + (home ? ' readonly' : '') + '></label>' +
+      '<label class="f">What it is for<input class="i" name="sh-summary" maxlength="200" value="' + esc(sum && typeof sum.value === 'string' ? sum.value : '') + '"></label>' +
+      '<div class="bar">' + shBtn('Save', 'p', 'data-sh-about="' + esc(id) + '"') + '</div></div>') +
+      card('What reaches your phone', shRows([shRow('g', 'A task given to me', 'Always, as a proposal'), shRow('g', 'A drive that is now mine', 'Always')]) +
+        (pol ? '<label class="tog"><input type="checkbox" role="switch" data-sh-push="1"' + (obj(pol).peer_push === 'all' ? ' checked' : '') + '><span>Every change someone makes<small>One notification for each batch. Applies to every ship you share with, not only this sphere.</small></span></label>'
+          : '<p class="hint">Whether every other change is pushed is one setting for every ship. <a href="#sharing/pushes">Change it</a></p>')) + '</div>';
     out += card('End it', shRows([
       shRow('x', 'Stop sharing with everyone', 'They stop reading at once and keep what they already have. What each of you holds stays.',
         ppl.length ? shBtn('Stop all sharing', 's d', 'data-sh-stop-all="' + esc(id) + '"') : shBtn('Stop all sharing', 's d', 'disabled')),
-      id === 'sphere/home' ? '' : shRow('x', 'Delete the sphere', 'Ends every share of it and tells their ships. They keep what they already have. There is no undo.', shBtn('Delete', 's d', 'data-sh-del="' + esc(id) + '"'))].filter(Boolean)));
+      home ? '' : shRow('x', 'Delete the sphere', 'Ends every share of it and tells their ships. They keep what they already have. There is no undo.', shBtn('Delete', 's d', 'data-sh-del="' + esc(id) + '"'))].filter(Boolean)));
     return out;
   }
 
@@ -2259,7 +2287,8 @@
     if (tab === 'single') return singleTab(data.state, data.shares);
     if (tab === 'matches') return matchesTab(data.state, data.shares);
     if (tab === 'location') return '<div class="sh">' + shTop('Location') + locationCard(data.loc) + '</div>';
-    if (tab === 'ships') return '<div class="sh">' + shTop('Co-owner ships') + ownersCard(data.owners, data.state) + '</div>';
+    if (tab === 'ships') return '<div class="sh">' + shTop('Co-owner ships') + '<div class="g2">' + ownersCard(data.owners, data.state) +
+      card('What a co-owner ship may do', '<p class="sec">It sees and changes everything you can here, and its work is signed with its name. It cannot add ships, mint keys, export or restore.</p>') + '</div></div>';
     if (tab === 'keys') return '<div class="sh">' + keys(data.clients || [], data.schema || {}, data.minted || null, data.owners) + '</div>';
     if (tab === 'pushes') return pushesTab(data.policy);
     if (tab === 'private') return privateTab(data.state, data.priv);
@@ -3936,31 +3965,29 @@
   // until when, who shares with you and how far from home, and a form
   function locationCard(loc) {
     loc = loc || {};
-    var out = '<p class="sec">Share where you are with someone for a while. It stops by itself at the time you set, or when you get home. ' +
-      'Your position is never kept as a fact, and the other ship keeps only the latest.</p>';
     var mine = loc.out || [], theirs = loc.in || [], peers = loc.peers || [], asks = loc.asks || [];
     var nameOf = function (ship) { var p = peers.filter(function (x) { return x.ship === ship; })[0]; return p ? p.name : ship; };
-    if (mine.length) out += '<ul>' + mine.map(function (g) {
-      var when = g.always ? 'until stopped' : ((g.until ? 'until ' + fmtTime(g.until) : '') + (g.home ? (g.until ? ' or ' : '') + 'until you are home' : ''));
-      return '<li>Sharing with ' + esc(nameOf(g.ship)) + (when ? ' ' + when : '') +
-        (g.exact ? '' : ', to about a kilometre') + ' <button type="button" class="btn s d" data-loc-stop="' + esc(g.ship) + '">Stop</button></li>';
-    }).join('') + '</ul>';
-    if (theirs.length) out += '<ul>' + theirs.map(function (e) {
-      return '<li>' + esc(e.name || e.ship) + ' is sharing: ' + (e.km_from_home != null ? esc(String(e.km_from_home)) + ' km from home' : 'where they are') + ', ' + fmtTime(e.at) +
-        (e.until ? ', until ' + fmtTime(e.until) : '') + '</li>';
-    }).join('') + '</ul>';
-    if (asks.length) out += '<h3>Asking to share with you</h3><ul>' + asks.map(function (a) {
-      return '<li><code>' + esc(a.ship) + '</code> wants to share their location' + (a.asked ? ' (since ' + fmtTime(a.asked) + ')' : '') +
-        ' <button type="button" class="btn s p" data-loc-accept="' + esc(a.ship) + '">Accept</button>' +
-        '<button type="button" class="btn s" data-loc-decline="' + esc(a.ship) + '">Decline</button></li>';
-    }).join('') + '</ul>';
-    if (!peers.length) return card('Location', out + '<p class="sec">No one here has a ship to share with yet.</p>', { id: 'location-card', icon: 'place' });
-    out += '<div id="loc-form" class="form"><div class="f2"><label class="f">With<select class="i" name="ship">' + peers.map(function (p) { return '<option value="' + esc(p.ship) + '">' + esc(p.name) + '</option>'; }).join('') + '</select></label> ' +
-      '<label class="f">For hours<input class="i" name="hours" value="2"></label></div>' +
-      '<label class="tog"><input type="checkbox" name="home"><span>Or until I am home</span></label>' +
-      '<label class="tog"><input type="checkbox" name="exact"><span>Exact<small>Otherwise about a kilometre.</small></span></label>' +
-      '<button type="button" class="btn p" data-loc-share="1">Share my location</button></div>';
-    return card('Location', out, { id: 'location-card', icon: 'place' });
+    var row = function (dot, title, sub, end) { return '<div class="row"><span class="dot ' + dot + '"></span><span class="m"><b>' + title + '</b>' + (sub ? '<div>' + sub + '</div>' : '') + '</span>' + (end ? '<span class="e">' + end + '</span>' : '') + '</div>'; };
+    var form = '<p class="sec">Share where you are with someone for a while. It stops by itself at the time you set, or when you get home. Your position is never kept as a fact, and the other ship keeps only the latest.</p>';
+    form += !peers.length ? '<p class="sec">No one here has a ship to share with yet.</p>'
+      : '<div id="loc-form" class="form"><label class="f">With<select class="i" name="ship">' + peers.map(function (p) { return '<option value="' + esc(p.ship) + '">' + esc(p.name) + '</option>'; }).join('') + '</select></label>' +
+        '<div class="f2"><label class="f">For<select class="i" name="hours">' + [[1, '1 hour'], [2, '2 hours'], [4, '4 hours'], [8, '8 hours'], [24, 'A day'], [72, '3 days']].map(function (h) { return '<option value="' + h[0] + '"' + (h[0] === 2 ? ' selected' : '') + '>' + h[1] + '</option>'; }).join('') + '</select></label>' +
+        '<label class="f">How close<select class="i" name="precision"><option value="area">About a kilometre</option><option value="exact">Exact</option></select></label></div>' +
+        '<label class="tog"><input type="checkbox" role="switch" name="home" checked><span>Stop when I am home</span></label>' +
+        '<button type="button" class="btn p" data-loc-share="1">Start sharing</button></div>';
+    var seeMe = mine.length ? '<div class="rows">' + mine.map(function (g) {
+      var when = g.always ? 'Until stopped' : ((g.until ? 'Until ' + fmtTime(g.until) : '') + (g.home ? (g.until ? ' or ' : 'Until ') + 'you are home' : ''));
+      return row('g', esc(nameOf(g.ship)), esc(when + (g.exact ? '' : (when ? '. ' : '') + 'About a kilometre.')), '<button type="button" class="btn s d" data-loc-stop="' + esc(g.ship) + '">Stop</button>');
+    }).join('') + '</div>' : '<p class="sec">No one can see where you are.</p>';
+    var iSee = theirs.length ? '<div class="rows">' + theirs.map(function (e) {
+      return row('g', esc(e.name || nameOf(e.ship)), esc((e.km_from_home != null ? e.km_from_home + ' km from home' : 'Where they are') + ' at ' + fmtTime(e.at) + (e.until ? '. Until ' + fmtTime(e.until) + '.' : '.')));
+    }).join('') + '</div>' : '<p class="sec">No one is sharing where they are with you.</p>';
+    var out = '<div id="location-card" class="g2">' + card('Share where you are', form, { icon: 'place' }) + '<div class="stack">' + card('Who can see you', seeMe) + card('Who you can see', iSee);
+    if (asks.length) out += card('Asking to share with you', '<div class="rows">' + asks.map(function (a) {
+      return row('w', '<code>' + esc(a.ship) + '</code>', 'Wants to share where they are' + (a.asked ? ', since ' + fmtTime(a.asked) : '') + '.',
+        '<button type="button" class="btn s p" data-loc-accept="' + esc(a.ship) + '">Accept</button><button type="button" class="btn s" data-loc-decline="' + esc(a.ship) + '">Decline</button>');
+    }).join('') + '</div>');
+    return out + '</div></div>';
   }
   // ==  sharing (version 95): one page for every share, and a card on each
   // body. The people a share can go to are the people here with a ship.
@@ -4484,8 +4511,7 @@
     } else if (b.dataset.locShare) {
       var lv = function (name) { return field('#loc-form', name); };
       var lf = { ship: (view.querySelector('#loc-form select[name="ship"]') || {}).value, hours: numOrNull(lv('hours')),
-        home: !!view.querySelector('#loc-form input[name="home"]:checked'), precision: view.querySelector('#loc-form input[name="exact"]:checked') ? 'exact' : 'area' };
-      if (lf.home && !lv('hours')) delete lf.hours;
+        home: !!view.querySelector('#loc-form input[name="home"]:checked'), precision: lv('precision') === 'exact' ? 'exact' : 'area' };
       say('sharing your location');
       post('/location/share', lf).then(function () { dirty = false; say('location shared'); fillLocation(); }).catch(oops);
     } else if (b.dataset.locAccept) {
@@ -5381,6 +5407,10 @@
   view.addEventListener('change', function (e) {
     var k = e.target && e.target.dataset && e.target.dataset.inboxSel;
     if (k) { inboxSel[k] = e.target.value; inboxShow(); }
+    if (e.target && e.target.dataset && e.target.dataset.shPush) {
+      var all = e.target.checked;
+      api('/policy').then(function (pol) { pol.peer_push = all ? 'all' : 'asks'; return post('/policy', pol, 'PUT'); }).then(function () { say(all ? 'every change is pushed' : 'only what asks something of you is pushed'); }).catch(function (er) { e.target.checked = !all; oops(er); });
+    }
   });
   view.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && e.target && e.target.id === 'bar-text') { e.preventDefault(); barGo(); }
@@ -5477,6 +5507,7 @@
     var f = shLast.shares && shLast.shares.sphere_follows && Object.keys(shLast.shares.sphere_follows).map(function (k) { return shLast.shares.sphere_follows[k]; }).filter(function (x) { return x.role === 'peer' && x.local === id; })[0];
     if (f && shFirstRead(f)) { shWaitFrom[id] = shWaitFrom[id] || Date.now(); shX.seconds = (Date.now() - shWaitFrom[id]) / 1000; } else { delete shWaitFrom[id]; shX.seconds = 0; }
     if (tab === 'contents') shX.priv = d[2] || shX.priv;
+    if (tab === 'manage') shX.policy = d[2] || shX.policy;
     return shX;
   }
   // after a sphere's page is drawn: ask for what its tab shows from the ship, only now, and again only when the state moves
@@ -5693,13 +5724,26 @@
         var rows = shField(dlg, 'summary') ? [{ subject: id, attr: 'summary', value: shField(dlg, 'summary'), at: shNow(), by: 'owner', source: { kind: 'user', id: 'page' }, conf: 100 }] : [];
         shRun('Making ' + name, post('/observe', { bodies: [{ id: id, name: name }], observations: rows })).then(function () { shDone('Made ' + name + '.'); }).catch(oops);
       });
-    } else if (a.shRename) {
-      var cur = ((lastState && lastState.bodies) || []).filter(function (x) { return x.id === a.sphere; })[0] || {};
-      shAsk('Rename ' + (cur.name || a.sphere), '<div class="form"><label class="f">Name<input class="i" name="name" maxlength="60" value="' + esc(cur.name || '') + '"></label><p class="hint">People you share it with may see the new name.</p></div>', 'Rename', false, function (dlg) {
-        var name = shField(dlg, 'name');
-        if (!name) { say('Give it a name first.', true); return false; }
-        shRun('Renaming', post('/observe', { bodies: [{ id: a.sphere, name: name, aliases: cur.aliases || [] }], observations: [] })).then(function () { shDone('Renamed.'); }).catch(oops);
+    } else if (a.shGoneKeep) {
+      var kn = shNameOfHere(a.shGoneKeep);
+      shRun('Keeping ' + kn, post('/retract', { id: a.obs, note: 'the host stopped sharing it; kept as my own', by: 'owner' })).then(function () { shDone('Kept ' + kn + ' as your own sphere.'); }).catch(oops);
+    } else if (a.shGoneDel) {
+      var gone = shNameOfHere(a.shGoneDel), kids = shMembers(lastState, a.shGoneDel);
+      shAsk('Delete ' + gone + ' and what came from it?', shGoneWords(gone, kids), 'Delete', true, function () {
+        var chain = Promise.resolve();
+        kids.concat([{ id: a.shGoneDel }]).forEach(function (x) { chain = chain.then(function () { return api('/body/' + seg(x.id), { method: 'DELETE' }); }); });
+        shRun('Deleting ' + gone, chain).then(function () { shDrop(); shDone('Deleted ' + gone + ' and ' + shPlural(kids.length, 'thing') + '.'); }).catch(function (e) { shDone(''); oops(e); });
       });
+    } else if (a.shAbout) {
+      var ab = ((lastState && lastState.bodies) || []).filter(function (x) { return x.id === a.shAbout; })[0] || { id: a.shAbout, name: 'Home', attrs: {} };
+      var aboutBox = b.closest('#sh-about'), nm = shField(aboutBox, 'sh-name'), sm = shField(aboutBox, 'sh-summary'), prior = rowsAt(ab, 'summary')[0];
+      if (!nm) { say('Give it a name first.', true); return; }
+      var ops = Promise.resolve();
+      if (nm !== (ab.name || '')) ops = ops.then(function () { return post('/observe', { bodies: [{ id: ab.id, name: nm, aliases: ab.aliases || [] }], observations: [] }); });
+      if (sm !== (prior && typeof prior.value === 'string' ? prior.value : '')) {
+        ops = ops.then(function () { return sm ? post('/observe', { bodies: [], observations: [{ subject: ab.id, attr: 'summary', value: sm, at: shNow(), by: 'owner', source: { kind: 'user', id: 'page' }, conf: 100 }] }) : post('/retract', { id: prior.obs, note: 'cleared', by: 'owner' }); });
+      }
+      shRun('Saving ' + nm, ops).then(function () { dirty = false; shDone('Saved.'); }).catch(oops);
     } else if (a.shDel) {
       var dn = shNameOfHere(a.shDel);
       shAsk('Delete ' + dn + '?', '<p>This removes the sphere from your ship and ends every share of it. Each ship it was shared with is told, and keeps what it already holds. There is no undo.</p>', 'Delete', true, function () {
