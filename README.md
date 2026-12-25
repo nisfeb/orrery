@@ -162,7 +162,7 @@ Every action carries its history: who proposed it, who approved it (you, or `pol
 
 #### The generator
 
-The ship proposes on its own. With the generator on (the Generator card under Settings), every change to the state wakes a pass: the ship builds the prompt from what it holds, asks the model you named through `/sys/iris/`, keeps what the schema allows and files it as proposals signed `generator`. A pass is skipped while the prompt would be the one sent last, so a quiet day costs nothing; `POST /generate` runs one regardless.
+The ship proposes on its own. With the generator on (under Settings, Assistant), every change to the state wakes a pass: the ship builds the prompt from what it holds, asks the model you named through `/sys/iris/`, keeps what the schema allows and files it as proposals signed `generator`. A pass is skipped while the prompt would be the one sent last, so a quiet day costs nothing; `POST /generate` runs one regardless.
 
 Dismissing on the page asks for a reason and will not go without one ("just the event", "I always do this"). The reason rides into the next prompt with the decision, where the model generalises from it; that is how the generator learns your taste without a rulebook.
 
@@ -176,7 +176,7 @@ A reader that judges a message needs help within the hour (the client guide's ru
 
 The ship reads Telegram itself (version 29). Make a bot with BotFather, put its token, a secret of your own and this ship's public URL on the Telegram card under Settings, list the chat ids to read and map each Telegram user id to a person on the ship, and press register: the ship tells Telegram to push every message to `POST /apps/orrery/telegram`, one connection at a time, since updates are handled in id order.
 
-Each one runs the pipeline the Python bot ran on a box. First the gate and the analyst, both called through the generator's OpenRouter key, so the Generator card's key must be set for the reader to read: the gate is `typesafe/jev-1.13`, reached through the generator's own url; the analyst is the reader's own small model, `model` in its settings.
+Each one runs the pipeline the Python bot ran on a box. First the gate and the analyst, both called through the generator's OpenRouter key, so the key under Settings, Assistant must be set for the reader to read: the gate is `typesafe/jev-1.13`, reached through the generator's own url; the analyst is the reader's own small model, `model` in its settings.
 
 Then validation and grounding as `orrery-utils/common/analyze.py` and `telegram/bot.py` hold them, the status check, and, at or above `escalate`, a question that asks the generator for an urgent pass over the situations just written (the client guide's rule 16, which the ship's own reader now follows too).
 
@@ -246,7 +246,7 @@ The desks are found through `/sys/link/`, a peek road the ship had already, and 
 - a peek of it (its store, kept for the mirror),
 - a poke of auspex's writer.
 
-A desk that is not installed, or a road refused, leaves those actions approved for another executor and is named on the Executor card under Settings, which shows what the last pass did, the failures with their notes, and wakes the executor.
+A desk that is not installed, or a road refused, leaves those actions approved for another executor and is named under Settings, Jobs, which shows what the last pass did, the failures with their notes, and wakes the executor.
 
 A companion client's own task mirror and its senders must be off once this runs: two mirrors over one todo list place and tick twice, and two senders send twice.
 
@@ -292,7 +292,7 @@ The ship also reconciles on its own. Twice a day, and on `POST /reconcile`, it r
 
 Every change is an ordinary observation, retraction or deletion signed `reconcile` (`retire` for the closes), filed through the writer.
 
-The settings live under `reconcile` in `policy.json`: `min_occurrences` (3), `stale_days` (30, the quiet that closes a situation in rule 5) and `prune_days` (0, off). The Settings page shows what the last run did and runs one now. Version 25 moved retire on-ship, version 26 the rest, version 35 added the scheduled and the delivery rules.
+The settings live under `reconcile` in `policy.json`: `min_occurrences` (3), `stale_days` (30, the quiet that closes a situation in rule 5) and `prune_days` (0, off). Settings, Jobs shows what the last run did and runs one now. Version 25 moved retire on-ship, version 26 the rest, version 35 added the scheduled and the delivery rules.
 
 ### The calendar's events
 
@@ -302,7 +302,7 @@ An event the executor placed that doubles another event of the same title within
 
 ### Text a client hands in
 
-Since version 59 a client can hand the ship text to read: `POST /read` with the text, a title, the source (a web page's url) and who is speaking, and the read fiber runs it through the reader's pipeline exactly as a message, so a page you send from the browser extension becomes facts with the page as their source and proposals to approve. The owner is the speaker unless the client says otherwise, since the owner chose to hand the text in. Text a key hands in is read as that key: its facts are signed by the key's `by`, and only what the key could have filed itself is kept, the rest dropped with a note in the record. The channel's `max_daily_messages` holds what is over the day's count until tomorrow. The Read card under Settings holds the channel's settings and its last read; a text the model could not read waits and is tried again in five minutes.
+Since version 59 a client can hand the ship text to read: `POST /read` with the text, a title, the source (a web page's url) and who is speaking, and the read fiber runs it through the reader's pipeline exactly as a message, so a page you send from the browser extension becomes facts with the page as their source and proposals to approve. The owner is the speaker unless the client says otherwise, since the owner chose to hand the text in. Text a key hands in is read as that key: its facts are signed by the key's `by`, and only what the key could have filed itself is kept, the rest dropped with a note in the record. The channel's `max_daily_messages` holds what is over the day's count until tomorrow. The "Text you hand in" card under Settings, Readers holds the channel's settings and its last read; a text the model could not read waits and is tried again in five minutes.
 
 ### What the owner browses
 
@@ -344,7 +344,7 @@ Since version 76 the week counts shared time: a situation the owner or a reader 
 
 ### Spheres
 
-Since version 84 a body can say which parts of the owner's life it belongs to: a `sphere` fact (multi-valued) on a person, place, thing, org, situation or activity, a ref to a `sphere/<name>` body (home, work, a business, the road), named in the owner's words. Nothing filed is home's, and a ship with no spheres behaves as before. A sphere a row names that the ship lacks is made, named from its slug. The models assign spheres from the schema's note as they file; what a model files under a sphere waits for the owner as a fact proposal until the owner has confirmed three in that sphere (`sphere-trust.json` counts them), and after that a model's word stands there. The owner's own filings are kept at once, and since version 90 so is a filing carried from another ship, its owner's word in a sphere shared with them. The Spheres page lists each sphere, what is filed under it and who filed it, how much is under none, and what waits. Since version 131 each sphere leads with its open situations, soonest first: a situation is the sphere's it is filed under, else the spheres of the bodies it names (its people, its place), else home's. The people, places and the rest fold under a line of counts. A body's connections on the Bodies page list its situations first too. This is phase 1 of the spheres design; which spheres are live, and what that changes, come in later phases.
+Since version 84 a body can say which parts of the owner's life it belongs to: a `sphere` fact (multi-valued) on a person, place, thing, org, situation or activity, a ref to a `sphere/<name>` body (home, work, a business, the road), named in the owner's words. Nothing filed is home's, and a ship with no spheres behaves as before. A sphere a row names that the ship lacks is made, named from its slug. The models assign spheres from the schema's note as they file; what a model files under a sphere waits for the owner as a fact proposal until the owner has confirmed three in that sphere (`sphere-trust.json` counts them), and after that a model's word stands there. The owner's own filings are kept at once, and since version 90 so is a filing carried from another ship, its owner's word in a sphere shared with them. The Sharing page lists each sphere, what is filed under it and who filed it, how much is under none, and what waits. Since version 131 each sphere leads with its open situations, soonest first: a situation is the sphere's it is filed under, else the spheres of the bodies it names (its people, its place), else home's. The people, places and the rest fold under a line of counts. A body's connections on the Bodies page list its situations first too. This is phase 1 of the spheres design; which spheres are live, and what that changes, come in later phases.
 
 ### Away
 
@@ -406,26 +406,31 @@ An approved `message` whose `via` is `chat` is sent by the ship as a Tlon DM to 
 
 Every observation names its `source`, a kind and an opaque id such as the message it was read from, and its `by`, who asserted it. The text is never stored. Confidence (`conf`, 0 to 100) says how sure the asserter was.
 
-The writer keeps a trail of its last 500 outcomes: the op, whether it applied, why not, when, and who asked. It is read through the ball browser at `GET /grubbery/ball/apps/shell.shell/desks/orrery.desk/desk/data/orrery.orrery_app/tr/log?raw=1`, with the last outcome alone at `tr/last`.
+The writer keeps a trail of its last 500 outcomes: the op, whether it applied, why not, when, and who asked. Settings, Advanced shows it, and so does `GET /log`. The raw file is in the ball browser at `GET /grubbery/ball/apps/shell.shell/desks/orrery.desk/desk/data/orrery.orrery_app/tr/log?raw=1`, with the last outcome alone at `tr/last`.
 
 ### The page
 
-`/apps/orrery` on your ship, owner only. It opens on Explore (version 132), which reads only what the ship already serves and changes nothing:
+`/apps/orrery` on your ship, owner only. Since version 161 it has seven areas, in a sidebar on a computer and a bar along the bottom on a phone. It refreshes itself whenever the ship's state changes, and it follows your light or dark setting.
 
-- **Needs a look:** what the ship's own records say deserves a glance, each a line that opens to its items. Examples: a reader whose day went all one way (every message from a stranger), an action kind you dismiss more than you carry out in the last thirty days (by who filed it, with your reasons), situations that waited on something (`needs`, `waiting-on`) and ended in the last month with no outcome, or are still open past their end, values under 80 confidence, the tidy card's duplicates and unconnected bodies, the generator's last error, and what the executor could not carry out. It is shown on the page only and never pushed.
-- **What the ship knows:** a table a kind at a time, open situations first, soonest first. The columns are the attributes most bodies of that kind carry, and each value names its source, who said it, how sure and when, on hover. Filters for the phase, sphere, a value's source or writer, a value under 95 or 80 confidence, a value from the last day, week or month, and having or lacking an attribute; any column sorts.
-- **Facts, where they came from:** every body's facts with their history (version 133), asked for on a press and never on a refresh: by source, source id, writer, attribute, kind of body, status (live, superseded, expired, retracted, future) and when the ship recorded them, newest first, a hundred a page. Above them, the counts by source and status, and by writer. A fact you struck counts apart from one the ship retired in its own housekeeping (reconcile retiring an occurrence that has passed, version 134), so the share struck by you is each source's error rate. A row's source lists everything that one source gave.
-- **The parts:** each part's last record (the generator, reconcile, the executor, the calendar events reader and every reader) in its numbers and notes, and each reader's verdicts for the last week, by outcome, the last two days item by item. Needs a look also lists what the writer refused in the last day. The actions and these records (`GET /explore`, one request for them all) are read again at most every five minutes, since each request costs the ship seconds.
+- **Today** is where it opens: what needs you, the day with its leave-by times, the open situations, what is overdue or renewing, the last brief, and how the ship's jobs are doing.
+- **Inbox** holds every action: what waits for an answer, what is late, snoozed, quiet or given to someone, and the history. Each has its payload, a box to change it in words, and approve, dismiss with a reason, done and failed.
+- **World** is what the ship knows. *Situations* and *Everything* are tables with filters for phase, sphere, source, writer, confidence and age, and *Everything* can show an earlier day. *Watches* lists flights, pages and prices it keeps an eye on. *Map* draws the places and the situations that have a point. *Graph* draws every body and the lines between them in three dimensions. *Facts* lists each fact with its history, by source and writer. *Needs a look* says what the ship's own records think deserves a glance. *Tidy* offers likely duplicates and unconnected bodies.
+- **Capture** takes text you paste, and shows what was read, what the browser extension sent and the lattice pages it follows.
+- **Journal** keeps each day's brief, each Sunday's review, your health and desk days, and the digest agents read.
+- **Sharing** holds the spheres, single shares, matches, location, co-owner ships, keys, what reaches your phone, and the facts you keep to yourself. See [docs/sharing.md](docs/sharing.md).
+- **Settings** is in groups: Assistant, Rules, Readers, Your day, Getting around, Jobs, Backup and Advanced. Jobs lists everything that runs on its own, with its last run and a button to run it now. Advanced has the schema and the policy as editable JSON, and the log of what was written.
 
-Beside it: the bodies as a connection graph in three dimensions (every body a node, every ref attribute and involvement a line; drag to turn, wheel to zoom, click a body or a line and the pane beside it says what the ship knows, find by name, past situations on request), one body with its attribute table, its situations, its open actions and its timeline with a retract button, the actions inbox with each action's payload and approve, dismiss, done and failed, keys with each key's scope, when it was made and last used, a revoke per key and a form that mints one and shows its token once, and settings with a Generator card (the model, the key written once and never shown, a run-now button and the last pass), a Reconcile card, an Executor card (what the last pass did, the failures with their notes, the desks it could not find, what the calendar's events gave, and a wake button) and a Telegram card above the schema and the policy as editable JSON. It refreshes itself whenever the ship's state changes.
+Every body has its own page: its attributes, timeline, situations, actions, prep, pages, notes and sharing. A search box on every screen finds a body or an action, asks a question, or tells the ship something.
+
+Needs a look and Facts cost the ship seconds, so they are asked for when you open them and never on a refresh. A fact you struck counts apart from one the ship retired in its own housekeeping (version 134), so the share struck by you is each source's error rate. The old addresses (`#explore`, `#bodies`, `#spheres`, `#dump`, `#keys`) still open the right screen.
 
 ### The vocabulary
 
 A release that adds to that vocabulary reaches a ship that already has a schema by itself (version 64): at its first start on the version the ship adds the new action kinds, shapes, attributes and notes to its stored schema, replaces nothing the owner has, keeps the document as it was in `schema-before.json`, and marks how far it has come under `schema_version`. `GET` and `PUT /schema` hold the vocabulary the models are advised to use: the kinds, the attributes each kind commonly has, notes saying what an attribute means where the name alone misleads, the action kinds with the payload shape each takes (`payloads`: a message's `via` is one of the channels listed there, `to` a body id; a calendar event's `starts`), and the one thing the ship enforces, which attributes are multi-valued. Unknown kinds and attributes are accepted; adding a new kind of fact never changes a type.
 
-A person's family ties are refs, written on both people: `spouse`, `children`, `parents` and `siblings` (the last three multi-valued). `relationship` stays the text of how someone relates to the owner ("son"), and the bodies view draws it as a line too.
+A person's family ties are refs, written on both people: `spouse`, `children`, `parents` and `siblings` (the last three multi-valued). `relationship` stays the text of how someone relates to the owner ("son"), and the graph draws it as a line too.
 
-The bodies view is a relationship diagram with a box for each kind of body, in its colour, to show or hide it: a hidden situation or activity folds into a count on the line between those who shared it ("son · 25 events"), a hidden kind of any other sort is left off with its lines. Every kind shows but activities until the owner says otherwise (version 68; from 58 to 67 situations were hidden too), and "past situations" adds the closed ones. Under it a tidy section lists likely duplicates (two bodies of one kind that share a ship, or a name; a situation's name only on the same day), each with a merge into the surer of the two, and the bodies nothing links to, each with a delete.
+The graph under World is a relationship diagram with a box for each kind of body, in its colour, to show or hide it: a hidden situation or activity folds into a count on the line between those who shared it ("son · 25 events"), a hidden kind of any other sort is left off with its lines. Every kind shows but activities until the owner says otherwise (version 68; from 58 to 67 situations were hidden too), and "past situations" adds the closed ones. The Tidy tab lists likely duplicates (two bodies of one kind that share a ship, or a name; a situation's name only on the same day), each with a merge into the surer of the two, and the bodies nothing links to, each with a delete.
 
 Two keys in the schema are the owner's own words to the models. `style` is a string: how text written in the owner's voice should read (a message, a refined title), for example "No em dashes. Simple, direct sentences." Without it the models write short and plain. `preferences` is a list of strings: standing things the owner does or does not want proposed, for example "Never a todo for attending an event" or "Amounts from my kids' sports club are refunds to me, never bills". The generator, the readers, the refiner and the brief all read the preferences; all but the brief read the style. Each reason the owner gives when dismissing an action is kept too, past the sixty decisions the generator and the brief see, but a preference written here is the surer way to say it once.
 
@@ -442,13 +447,12 @@ post observe '{"bodies": [{"id": "person/sarah", "ship": "~sampel-palnet"}]}'
 post share '{"id": "person/sarah", "ship": "~sampel-palnet", "mode": "edit"}'
 ```
 
-Since version 95 all of this is on the page. The **Sharing** page shows:
-- **waiting offers** to accept or decline, and matches to pair;
-- **spheres** you share (share one, stop) and spheres shared with you (last read, errors, read now, leave);
-- **bodies** shared alone, both ways;
-- **situations** shared alone, with how each person was reached;
-- **location** sharing, which moved here from Settings;
-- **what reaches your phone**.
+Since version 95 all of this is on the page, and since version 161 each sphere has a page of its own. **Sharing** opens on the spheres, with what needs you on top: offers to look at, matches to answer, a feed that failed.
+
+- **Your own sphere** has tabs for the people in it and what each may do, what is in it and why, what stays here, their changes, tasks given to them, and stopping or deleting it.
+- **A sphere shared with you** shows what it holds, the matches it waits on, what goes back to its host, and how to leave.
+- **Sharing a sphere** takes three steps: who and how, a count of exactly what they will see, and the send, which can be taken back.
+- **The other tabs** hold single shares, every match in one list, location sharing, co-owner ships, keys, pushes and private facts.
 
 Each body page has a **Sharing** card: share the body (a sphere shares whole), share a situation with a person, and in a shared sphere keep any of your rows to yourself. The **Inbox** says who a task is for, or which ship it came from, and a proposed task or note can be assigned to someone.
 
@@ -458,7 +462,7 @@ Since version 93 a sphere shared both ways is quiet unless it asks something of 
 
 Since version 92 a task can name who does it (`"assignee": {"ref": "person/sarah"}` in its payload). When Sarah runs orrery and shares the sphere, approving it here sends it to her Inbox as a proposal from your ship; it stays open here, not carried out, until she marks it done (or you dismiss it, which dismisses hers). Neither ship proposes what the other already has open on a shared body.
 
-Since version 91 the ship that accepts a sphere first matches what the other ship holds to its own: the other owner's body for you is your `person/me`, an event both read from one calendar is one, and a person or place by the same name waits on the Spheres page for you to say whether it is the same. Nothing comes in until you have.
+Since version 91 the ship that accepts a sphere first matches what the other ship holds to its own: the other owner's body for you is your `person/me`, an event both read from one calendar is one, and a person or place by the same name waits under Sharing, Matches for you to say whether it is the same. Nothing comes in until you have.
 
 Since version 90 a whole sphere can be shared: `post sphere-share '{"sphere": "sphere/home", "ship": "~sampel-palnet", "mode": "edit"}'`, accepted on her ship with `post sphere-accept '{"host": "~your-ship", "sphere": "sphere/home"}'`. Every body in it, and every row on them, then replicates both ways, each row keeping its author; sensitive attributes, rows you keep private (`post private '{"id": "<row id>", "private": true}'`) and other spheres stay home. docs/sharing.md has how the feed works.
 
@@ -562,7 +566,7 @@ When the desk lands, a consent prompt on `/apps/grubbery/permits` asks you to ap
 
 A part of orrery that crashes, or that loses a road it needs because a permit is refused or unticked, never takes the ship down with it (version 60). Each long-running part (the writer, the readers, the brief, the executor, the generator, reconcile, sync) waits and then goes on by itself: a minute after the first crash, then 2, 4 and up to 60 minutes if it crashes again, the count starting over after two quiet hours. Only the first two crashes print their whole trace. While a part waits, anything sent to it is refused at once, so a write to a crashed writer fails where you can see it instead of vanishing. With the clock or the timer refused it waits for a poke instead, and approving the permits (which reloads the app) brings it back. `rise.json` in the instance holds each part's crashes in a row and when it next tries. A request that crashes ends at once.
 
-First settings, all under Settings on the page: rename `person/me` and give it a `timezone` (until it has one, orrery takes the calendar's zone, and with neither it reads every time as UTC and the Generator card says so); on the Generator card set the model and the key and turn it on if you want the ship to propose; on the Telegram card set the bot token, a secret and the ship's public URL, list the chats and map the people, and press register if you want the ship to read Telegram. A later release that adds a road raises the consent prompt again; anything else lands on its own whenever the publisher republishes `code/version.json`. `docs/releasing.md` is the maintainer's side of that.
+First settings, all under Settings on the page: rename `person/me` and give it a `timezone` (until it has one, orrery takes the calendar's zone, and with neither it reads every time as UTC and Settings says so); under Assistant set the model and the key and turn it on if you want the ship to propose; under Readers, on the Telegram card, set the bot token, a secret and the ship's public URL, list the chats and map the people, and press register if you want the ship to read Telegram. A later release that adds a road raises the consent prompt again; anything else lands on its own whenever the publisher republishes `code/version.json`. `docs/releasing.md` is the maintainer's side of that.
 
 ## Under the hood
 
@@ -652,6 +656,9 @@ Under `/apps/orrery/api`, JSON in and out, times as ISO 8601 UTC. The owner cook
 | `GET /brief/last` | the last daily brief: `day`, `at`, `sent`, `tags` (tag to action id), `text`, `said`, `notes`; owner only |
 | `GET /briefs`, `GET /briefs/<day>` | each day's brief, kept by day (version 116): the days held, newest first, or one day's record in the shape of `GET /brief/last`; 404 for a day with none; owner only |
 | `GET /reviews`, `GET /reviews/<day>` | each Sunday's review, kept the same way (version 116); owner only |
+| `GET /map` | the map kept in `map.json`, as GeoJSON, for the page's own map (version 161); owner only |
+| `GET /follows` | the lattice pages the ship follows, each with its path, title, situation and last read (version 161); owner only |
+| `GET /log` | the writer's last 500 outcomes, the audit trail of `tr/log` (version 161); owner only |
 | `GET /world` | the digest an agent reads as a session starts (version 116): `day`, `time`, `zone`, `away`, `today` (what starts later today), `late` (high-priority actions past due), `situations` (open, with `needs` and `waiting_on`), `proposed` (how many wait for a yes) and `text`, the same in a few lines for a prompt. A key sees only the kinds its scope holds and nothing the policy marks sensitive. The ship keeps the owner's in `world.json`, rewritten when anything but the clock moves, for lattice to read |
 | `POST /brief/wake` | send a brief now, whatever the hour; owner only |
 | `GET /calendar/last` | what the calendar events reader last did: `events` read, bodies `made`, `rows` written, situations `cancelled`, `ops` the writer took; `at` is when it last looked, `acted_at` when those counts happened; `due` the next occurrence to start, when it looks again so a series' `next` moves on as that occurrence starts (version 80); owner only |
