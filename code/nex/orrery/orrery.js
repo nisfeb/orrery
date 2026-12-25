@@ -426,9 +426,9 @@
     return fmtValue(v);
   }
   var MOVE_LABEL = { approved: 'Approve', dismissed: 'Dismiss', done: 'Mark done', failed: 'It failed' };
-  function moveButtons(a) {
-    return (MOVES[a.status] || []).map(function (s) {
-      return '<button type="button" class="btn s' + (s === 'approved' ? ' p' : s === 'dismissed' || s === 'failed' ? ' d' : '') + '" data-move="' + esc(a.id) + ':' + s + '">' + MOVE_LABEL[s] + '</button>';
+  function moveButtons(a, forward) {
+    return (MOVES[a.status] || []).filter(function (s) { return !forward || s === 'approved' || s === 'done'; }).map(function (s) {
+      return '<button type="button" class="btn s' + (s === 'approved' || (forward && s === 'done') ? ' p' : s === 'dismissed' || s === 'failed' ? ' d' : '') + '" data-move="' + esc(a.id) + ':' + s + '">' + MOVE_LABEL[s] + '</button>';
     }).join('');
   }
   // an open action marked high whose due has passed and that is not
@@ -451,7 +451,7 @@
     if (!late.length) return '';
     return card('Late', '<div class="rows">' + late.map(function (a) {
       return '<div class="row"><span class="dot r"></span><span class="m"><b>' + namedText(a.title, byId) + '</b><div><span class="bad">Due ' + fmtTime(a.due) + ', ' + span(lateBy(a, now)) + ' ago.</span> ' +
-        'High priority, so it nags every 15 minutes.</div></span><span class="e">' + moveButtons(a) +
+        'High priority, so it nags every 15 minutes.</div></span><span class="e">' + moveButtons(a, true) +
         '<button type="button" class="btn s" data-snooze="' + esc(a.id) + '">Snooze 1 h</button>' +
         '<button type="button" class="btn s" data-due-open="' + esc(a.id) + '" data-due-now="' + esc(a.due || '') + '">Move due</button></span></div>';
     }).join('') + '</div>', { cls: 'late amb', icon: 'clock' });
@@ -1261,7 +1261,7 @@
   // the one search field: it narrows the table as you type, and Enter
   // (or the button) asks the ship's own search too, for facts and actions
   function searchCard(ans, q) {
-    return '<div id="explore-search"><div class="cmd">' + icon('search') + '<input data-explore="find" data-search="q" value="' + esc(q || '') + '" placeholder="Name, alias, email, phone or any fact" aria-label="Search" autocomplete="off">' +
+    return '<div id="explore-search"><div class="cmd">' + icon('search') + '<input type="text" data-explore="find" data-search="q" value="' + esc(q || '') + '" placeholder="Name, alias, email, phone or any fact" aria-label="Search" autocomplete="off">' +
       '<button type="button" class="btn s" data-search-go="1">Search facts too</button></div><div id="search-results">' + searchResults(ans) + '</div></div>';
   }
   // the prep card: who is in it, what is owed and what is waited on, each
@@ -1370,7 +1370,14 @@
   function needsYes(a, now) { return a.status === 'proposed' && inFilter(a, 'waiting', now); }
   function yesCount(state) { return ((state && state.actions) || []).filter(function (a) { return needsYes(a); }).length; }
   // the weather record's note. The ship's own line for having no place to ask about is told in plain words.
-  function weatherSays(note) { return /^no point\b/.test(note || '') ? 'No weather yet. It needs a home with a point on the map, or your phone\'s place.' : String(note || ''); }
+  function weatherSays(note) { return /^no point\b/.test(note || '') ? 'No weather yet. It needs a home with a point on the map, or your phone\'s place.' : capital(note).replace(/([^.!?])$/, '$1.'); }
+  // the weather in a few words: now, and when rain is likely today
+  function skyNow(periods, now) {
+    var ps = (Array.isArray(periods) ? periods : []).filter(function (p) { return p && Date.parse(p.start) < now + 12 * 3600000; });
+    if (!ps.length || ps[0].temp == null) return '';
+    var wet = ps.filter(function (p) { return p.rain >= 50; })[0];
+    return ps[0].temp + '\u00b0' + (!wet ? '' : Date.parse(wet.start) <= now ? ', rain now' : ', rain after ' + clock(wet.start));
+  }
   // yesDoes(action, byId): the plain sentence for what approving it will do
   function yesDoes(a, byId) {
     var p = a.payload || {};
@@ -1477,6 +1484,12 @@
   }
   // inboxList(actions, state, filter, now, opts): the actions under one filter, newest first.
   // opts.all: every action held, for what comes after what; opts.pick: the picked id
+  // the second line of a row: what a dated action is about, else why it was proposed, else when
+  function rowWhy(a, byId, dated) {
+    var about = (a.about || []).map(function (id) { return byId[id] && byId[id].name; }).filter(Boolean).slice(0, 2).join(', ');
+    var why = a.payload && typeof a.payload.why === 'string' ? a.payload.why : '';
+    return dated ? (about ? ' ' + esc(about) + '.' : '') : why ? namedText(clip(why, 90), byId) : about ? 'About ' + esc(about) + '.' : 'Proposed ' + fmtTime(a.proposed);
+  }
   function inboxList(actions, state, filter, now, opts) {
     now = now || Date.now(); opts = opts || {};
     var byId = index(state), mine = (actions || []).filter(function (a) { return inFilter(a, filter, now); });
@@ -1491,7 +1504,7 @@
       var on = a.id === pick, late = lateBy(a, now);
       return '<button type="button" class="row' + (on ? ' on' : '') + '" data-inbox-pick="' + esc(a.id) + '" aria-pressed="' + on + '" data-of-kind="' + esc(a.kind) + '" data-of-by="' + esc(a.by || '') + '" data-of-about="' + esc((a.about || []).join(' ')) + '">' +
         '<span class="dot ' + (late ? 'r' : a.status === 'proposed' ? 'a' : a.status === 'waiting' ? 'w' : 'g') + '"></span><span class="m"><b>' + namedText(a.title, byId) + '</b><div>' +
-        (late ? 'Late by ' + span(late) : a.due ? 'Due ' + fmtTime(a.due) : 'Proposed ' + fmtTime(a.proposed)) + '</div></span><span class="e"><span class="pill' + (lateBy(a, now) ? ' r' : '') + '">' + esc(a.kind) + '</span></span></button>';
+        (late ? 'Late by ' + span(late) + '.' : a.due ? 'Due ' + fmtTime(a.due) + '.' : '') + rowWhy(a, byId, late || a.due) + '</div></span><span class="e"><span class="pill' + (lateBy(a, now) ? ' r' : '') + '">' + esc(a.kind) + '</span></span></button>';
     }).join('') + '</div></section><ul class="acts">' + mine.map(function (a) { return actionItem(a, state, byId, now, null, a.id !== pick, { after: after }); }).join('') +
       (filter === 'waiting' || filter === 'approved' ? '<li class="carry">' + carryingCard(opts.exec) + '</li>' : '') + '</ul></div>' +
       '<div class="empty" data-none-left hidden><b>Nothing matches these choices.</b></div>';
@@ -1556,7 +1569,7 @@
     var cur = BAR_MODES.filter(function (m) { return m[0] === mode; })[0] || BAR_MODES[0];
     return '<div class="cmd"><div class="seg" role="group" aria-label="What to do">' + BAR_MODES.map(function (m) {
       return '<button type="button" data-bar-mode="' + m[0] + '" data-ph="' + esc(m[2]) + '" aria-pressed="' + (m[0] === cur[0]) + '">' + m[1] + '</button>';
-    }).join('') + '</div><input id="bar-text" data-bar-text="1" aria-label="Command" placeholder="' + esc(cur[2]) + '" autocomplete="off">' +
+    }).join('') + '</div><input type="text" id="bar-text" data-bar-text="1" aria-label="Command" placeholder="' + esc(cur[2]) + '" autocomplete="off">' +
       '<kbd>Ctrl K</kbd><button type="button" class="btn p" data-bar-go="1"' + (busy ? ' disabled' : '') + '>Go</button></div>' +
       '<p class="hint">Find searches. Tell files facts. Do proposes an action, which waits in the Inbox for your yes.</p>' +
       '<div id="bar-out" aria-live="polite">' + barOut(cur[0], busy, result) + '</div>';
@@ -1580,11 +1593,14 @@
     return typeof v === 'string' ? v : '';
   }
   // an open situation as a row: what it needs, who it waits on, when it starts
-  function todaySituation(b, byId) {
-    var ph = phase(b), wait = textOfAttr(b, 'waiting-on', byId), needs = textOfAttr(b, 'needs', byId), at = timeOf(b, 'started') || timeOf(b, 'starts');
+  function capital(t) { t = String(t || ''); return t.charAt(0).toUpperCase() + t.slice(1); }
+  // it waits on nobody but the owner
+  function waitsOnMe(b, me) { var w = rowsAt(b, 'waiting-on'); return w.length > 0 && w.every(function (r) { return refIn(r) === (me || 'person/me'); }); }
+  function todaySituation(b, byId, me) {
+    var ph = phase(b), yours = waitsOnMe(b, me), wait = yours ? '' : textOfAttr(b, 'waiting-on', byId), needs = textOfAttr(b, 'needs', byId), at = timeOf(b, 'started') || timeOf(b, 'starts');
     var sub = (wait ? 'Waiting on ' + wait + '. ' : '') + (needs ? 'Needs ' + needs + '. ' : '') + (at ? (ph === 'upcoming' ? 'Starts ' : 'Started ') + fmtTime(at) + '.' : '');
     return '<a class="row" href="#body/' + esc(b.id) + '"><span class="dot ' + (wait ? 'w' : 'a') + '"></span><span class="m"><b>' + esc(b.name || b.id) + '</b><div>' + (sub ? esc(sub) : 'Nothing missing.') + '</div></span>' +
-      '<span class="e"><span class="pill' + (wait ? ' w' : ' a') + '">' + esc(wait ? 'Waiting' : ph) + '</span></span></a>';
+      '<span class="e"><span class="pill' + (wait || yours ? ' w' : ph === 'upcoming' ? '' : ' a') + '">' + esc(yours ? 'Your move' : wait ? 'Waiting' : capital(ph)) + '</span></span></a>';
   }
   function sameDay(t, now) {
     if (isBare(t)) return t === localDay(now);
@@ -1623,6 +1639,12 @@
     }));
     return rows.length ? card('Near you', '<div class="rows">' + rows.join('') + '</div>', { icon: 'place' }) : '';
   }
+  // the first lines of a brief, never cut inside a word
+  function briefStart(t) {
+    t = String(t).trim(); if (t.length <= 600) return t;
+    var c = t.slice(0, 600), at = Math.max(c.lastIndexOf('\n'), c.lastIndexOf('. ') + 1);
+    return c.slice(0, at > 200 ? at : c.lastIndexOf(' ') > 0 ? c.lastIndexOf(' ') : 600).trim() + '\u2026';
+  }
   // today(state, actions, settings, now, bar): the first screen. A part with
   // nothing in it is left out, unless every part is empty
   function today(state, actions, settings, now, bar) {
@@ -1635,10 +1657,10 @@
     var sits = ((state && state.situations) || []).map(function (id) { return byId[id]; }).filter(Boolean);
     var lookN = needsLookCount(state, actions, settings, nowIso);
     var tile = function (n, label, href) { return '<a class="tile" href="' + href + '"><span class="n">' + n + '</span><span class="lbl">' + label + '</span></a>'; };
-    var weather = settings.weather_last || {}, gen = settings.generator_last || {};
+    var weather = settings.weather_last || {}, gen = settings.generator_last || {}, sky = skyNow((settings.weather_doc || {}).periods, now);
     var out = '<div class="bar"><div><div class="kick">' + DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ', ' + clock(now) + '</div><h1 class="hello">' +
-      (hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') + (me ? ', ' + esc(me) : '') + '</h1></div><span class="grow"></span><div class="chips">' +
-      (weather.note && weatherSays(weather.note) === weather.note ? '<span class="pill">' + icon('cloud') + esc(weather.note) + '</span>' : '') +
+      (hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') + (me ? ', ' + esc(me.split(' ')[0]) : '') + '</h1></div><span class="grow"></span><div class="chips">' +
+      (sky ? '<span class="pill">' + icon('cloud') + esc(sky) + '</span>' : '') +
       (gen.at && !isNaN(Date.parse(gen.at)) ? '<span class="pill">' + icon('spark') + 'Thought ' + esc(ago(now - Date.parse(gen.at))) + ' ago</span>' : '') + '</div></div>' +
       askBar(bar.mode || 'find', bar.busy, bar.result) +
       '<div class="g4">' + tile(waitingYes.length, 'Waiting for your yes', '#inbox') + tile(lateN, 'Late', '#inbox/late') + tile(sits.length, 'Open situations', '#world') + tile(lookN, 'Need a look', '#world/look') + '</div>';
@@ -1646,7 +1668,7 @@
     left += lateCard(actions, byId, now);
     if (sits.length) {
       sits.sort(function (a, b) { var sa = timeOf(a, 'started') || timeOf(a, 'starts') || '9', sb = timeOf(b, 'started') || timeOf(b, 'starts') || '9'; return sa < sb ? -1 : sa > sb ? 1 : 0; });
-      left += card('Situations', '<div class="rows">' + sits.slice(0, 6).map(function (b) { return todaySituation(b, byId); }).join('') + '</div>' +
+      left += card('Situations', '<div class="rows">' + sits.slice(0, 6).map(function (b) { return todaySituation(b, byId, state.me); }).join('') + '</div>' +
         (sits.length > 6 ? '<p class="hint">and ' + (sits.length - 6) + ' more in World</p>' : ''), { icon: 'situation', right: '<a class="btn s q" href="#world">All situations</a>' });
     }
     if (waitingYes.length) {
@@ -1656,7 +1678,7 @@
     }
     var brief = settings.brief_last || {};
     if (brief.text) {
-      left += card(brief.day === d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) && hour < 12 ? 'This morning\'s brief' : 'The latest brief', '<p>' + esc(String(brief.text).slice(0, 600)) + '</p><hr><div class="bar"><a class="btn s" href="#journal">Read it all</a>' +
+      left += card(brief.day === d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) && hour < 12 ? 'This morning\'s brief' : 'The latest brief', '<p class="brief-text">' + esc(briefStart(brief.text)) + '</p><hr><div class="bar"><a class="btn s" href="#journal">Read it all</a>' +
         '<button type="button" class="btn s" data-make-brief="1">Make a new one</button><span class="hint">For ' + esc(brief.day || '') + (brief.at ? ', made ' + clock(brief.at) : '') + '</span></div>', { icon: 'journal' });
     }
     var nx = settings.travel_last && settings.travel_last.next;
@@ -1671,8 +1693,8 @@
     }).sort(function (a, b) { var x = timeOf(a, 'starts') || timeOf(a, 'started'), y = timeOf(b, 'starts') || timeOf(b, 'started'); return x < y ? -1 : x > y ? 1 : 0; });
     if (stops.length) {
       right += card('Today', '<div class="rows">' + stops.slice(0, 8).map(function (b) {
-        var at = timeOf(b, 'starts') || timeOf(b, 'started');
-        return '<a class="row" href="#body/' + esc(b.id) + '"><span class="dot ' + (past(at, nowIso) ? 'g' : 'a') + '"></span><span class="m"><b>' + esc(dayClock(b) + ' ' + (b.name || b.id)) + '</b></span></a>';
+        var at = timeOf(b, 'starts') || timeOf(b, 'started'), sub = [textOfAttr(b, 'location', byId), textOfAttr(b, 'summary', byId)].filter(Boolean).join('. ');
+        return '<a class="row" href="#body/' + esc(b.id) + '"><span class="dot ' + (past(at, nowIso) ? 'g' : 'a') + '"></span><span class="m"><b>' + esc(dayClock(b) + ' ' + (b.name || b.id)) + '</b>' + (sub ? '<div>' + esc(clip(sub, 90)) + '</div>' : '') + '</span></a>';
       }).join('') + '</div>', { icon: 'clock' });
     }
     var wdoc = settings.weather_doc || {};
@@ -1873,12 +1895,15 @@
   }
   // a sphere that came from another ship and has no follow now: its host stopped sharing it.
   // The ship deletes the follow and keeps what was read, so the twin row it laid on accepting is what is left
+  // Your own shared sphere has twin rows too, of the peers' copies, so what tells them apart is the id:
+  // accepting always makes the host's name, cut short if long, and four hex digits
   function shDead(m) {
     if (!m.ok) return [];
-    return ((m.state && m.state.bodies) || []).filter(function (b) { return b.kind === 'sphere' && !m.local[b.id] && rowsAt(b, 'twin').length; }).map(function (b) {
-      var t = rowsAt(b, 'twin')[0], v = obj(t.value);
-      return { b: b, host: v.ship || '', obs: t.obs || '' };
-    });
+    return ((m.state && m.state.bodies) || []).filter(function (b) { return b.kind === 'sphere' && !m.local[b.id]; }).map(function (b) {
+      var stem = (/^(sphere\/.+)-[0-9a-f]{4}$/.exec(b.id) || [])[1];
+      var t = stem && rowsAt(b, 'twin').filter(function (x) { var id = String(obj(x.value).id || ''); return id.indexOf(stem) === 0 && id.indexOf(b.id) !== 0; })[0];
+      return t && { b: b, host: obj(t.value).ship || '', obs: t.obs || '' };
+    }).filter(Boolean);
   }
   function shNeeds(m) {
     var state = m.state, rows = [];
@@ -2509,16 +2534,16 @@
     (st.bodies || []).forEach(function (b) {
       if (b.kind !== 'situation' || !inSphere(b, sphere, byId)) return;
       var ph = phase(b, iso);
-      if (PAST[ph]) { var end = timeOf(b, 'ended') || timeOf(b, 'ends') || ''; if (!end || end >= month) over.push([b, end]); return; }
-      if (rowsAt(b, 'waiting-on').length) theirs.push(b); else if (ph === 'upcoming') coming.push(b); else mine.push(b);
+      if (PAST[ph]) { var end = timeOf(b, 'ended') || timeOf(b, 'ends') || (rowsAt(b, 'status')[0] || {}).at || ''; if (!end || end >= month) over.push([b, end]); return; }
+      if (rowsAt(b, 'waiting-on').length && !waitsOnMe(b, st.me)) theirs.push(b); else if (ph === 'upcoming') coming.push(b); else mine.push(b);
     });
     var startOf = function (b) { return timeOf(b, 'started') || timeOf(b, 'starts'); };
     var byTime = function (a, b) { var x = startOf(a), y = startOf(b); if (x !== y) return !x ? 1 : !y ? -1 : x < y ? -1 : 1; return String(a.name || a.id).localeCompare(String(b.name || b.id)); };
     var texts = function (b, attr) { return rowsAt(b, attr).map(function (r) { return plain(r.value, byId); }).filter(Boolean).join(', '); };
     function line(b, tone) {
-      var needs = texts(b, 'needs'), wait = texts(b, 'waiting-on'), start = startOf(b), ph = phase(b, iso);
+      var needs = texts(b, 'needs'), wait = waitsOnMe(b, st.me) ? '' : texts(b, 'waiting-on'), start = startOf(b), ph = phase(b, iso);
       var sub = [needs ? 'Needs ' + esc(clip(needs, 80)) : '', wait ? 'Waiting on ' + esc(clip(wait, 60)) : '', start ? fmtTime(start) : ''].filter(Boolean).join('. ');
-      return wcRow(tone, esc(b.name || b.id), sub, wcPill(ph), '#body/' + b.id);
+      return wcRow(tone, esc(b.name || b.id), sub, wcPill(capital(ph)), '#body/' + b.id);
     }
     function col(title, tone, list) { return card(title, wcRows(list.sort(byTime).slice(0, 12).map(function (b) { return line(b, tone); }), 'None.') + (list.length > 12 ? '<p class="muted">and ' + (list.length - 12) + ' more</p>' : '')); }
     if (!mine.length && !theirs.length && !coming.length && !over.length) return card('Situations', '<div class="empty">' + icon('situation') + '<p>Nothing is open. A situation appears here when something names a plan with a start, a need or a wait.</p></div>');
@@ -2797,7 +2822,7 @@
     if (!all) return '<div class="wc">' + ({ facts: thingFacts(v, st), timeline: thingTimeline(v, st), prep: prep, pages: thingPages(v), notes: thingNotes(v), sharing: sharing }[tab]) + '</div>';
     var ph = v.kind === 'situation' ? phase(v) : '';
     var head = '<div class="bar"><a class="btn q" href="#world" aria-label="Back to World">' + icon('back') + '</a><div><div class="kick">' + esc(v.kind) + (v.ship ? ', ' + esc(v.ship) : '') + ' <span class="mono">' + id + '</span></div><h1>' + esc(v.name || v.id) + '</h1></div>' +
-      (ph ? wcPill(ph, ph === 'under way' ? 'a' : '') : '') + '<span class="grow"></span>' + thingHead(v) + '</div>';
+      (ph ? wcPill(capital(ph), ph === 'under way' ? 'a' : '') : '') + '<span class="grow"></span>' + thingHead(v) + '</div>';
     return '<div class="wc">' + head + '<div class="cols"><div class="col">' + (v.kind === 'situation' ? thingStanding(v, st) : '') + prep + thingActions(v, st) + thingFacts(v, st) + thingTimeline(v, st) + '</div>' +
       '<div class="col">' + thingWho(v, st) + thingPages(v) + sharing + thingNotes(v) + thingMore(v, st) + '</div></div></div>';
   }
@@ -5599,7 +5624,7 @@
       (q ? '' : '<p class="hint">Type a name, a screen, or a few words.</p>');
   }
   function openFind() {
-    openDialog('Find or do anything', '<div class="cmd">' + icon('search') + '<input id="find-in" aria-label="Find" autocomplete="off" placeholder="A person, a place, a plan or a screen"></div><div id="find-out" aria-live="polite">' + findList('') + '</div>', [{ label: 'New action', attr: 'data-find-new' }, { label: 'Close', attr: 'data-close' }]);
+    openDialog('Find or do anything', '<div class="cmd">' + icon('search') + '<input type="text" id="find-in" aria-label="Find" autocomplete="off" placeholder="A person, a place, a plan or a screen"></div><div id="find-out" aria-live="polite">' + findList('') + '</div>', [{ label: 'New action', attr: 'data-find-new' }, { label: 'Close', attr: 'data-close' }]);
     document.getElementById('find-in').focus();
   }
   function findAll() {
@@ -5811,7 +5836,7 @@
     if (Object.keys(payload).length) body.payload = payload;
     post('/act', body).then(function (d) {
       if (d && !d.existing && d.status === 'proposed') return post('/actions/' + seg(d.id), { status: 'approved', by: 'page' });
-    }).then(function () { closeDialog(); say('added'); later(); }).catch(function (e) { err.textContent = e.message; });
+    }).then(function () { closeDialog(); say('Added. It is under Approved in the Inbox'); later(); }).catch(function (e) { err.textContent = e.message; });
   }
   dlgEl.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('button');

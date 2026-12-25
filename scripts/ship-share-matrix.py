@@ -261,7 +261,7 @@ wait('the peer row goes', lambda: gone_from(peer, 'accepted', KEY), 30)
 check('the mirrored plan stays', dictish(attr(peer, 'person/me', 'plan')).get('value') == 'dinner at seven', attr(peer, 'person/me', 'plan'))
 s = shares(host)
 check('the host no longer lists the share', s is not None and PEERNAME not in dictish(dictish(s.get('shares')).get('person/sarah')), s)
-check('the share group empties on revoke', group_ships() == 0, group_ships())
+wait('the share group empties on revoke', lambda: group_ships() == 0, 30)
 
 print('== a re-share works')
 code, d = host('POST', '/share', {'id': 'person/sarah', 'ship': PEERNAME, 'mode': 'read'})

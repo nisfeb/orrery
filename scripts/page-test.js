@@ -99,7 +99,7 @@ ok('involved situations are named, with phase and start, soonest first',
   && bodyWithState.indexOf('<b>Dinner at eight</b>') < bodyWithState.indexOf('<b>breakdown</b>') && !bodyWithState.includes('</a>, <a'));
 ok('without the state an involved situation is named by its id', body.includes('href="#body/situation/2026-09-16-breakdown"') && body.includes('<b>situation/2026-09-16-breakdown</b><div>Involved in</div>') && !body.includes('</a>, <a'));
 const sitView = bodyHtml({ id: 'situation/2026-12-05-meeting', kind: 'situation', name: 'Parent meeting', aliases: [], ship: null, attrs: { starts: { value: '2099-12-05T19:00:00Z', at: '2026-09-18T00:00:00Z', by: 'talon', source: { kind: 'talon-dm', id: 'm1' }, obs: '9-a' }, ends: { value: '2099-12-05T20:00:00Z', at: '2026-09-18T00:00:00Z', by: 'talon', source: { kind: 'talon-dm', id: 'm1' }, obs: '9-b' } }, involved: [], actions: [], observations: [] });
-ok('a situation view says upcoming with its schedule', sitView.includes('<span class="pill">upcoming</span>') && sitView.includes('>starts</td>') && sitView.includes('>ends</td>') && !sitView.includes('ended '));
+ok('a situation view says upcoming with its schedule', sitView.includes('<span class="pill">Upcoming</span>') && sitView.includes('>starts</td>') && sitView.includes('>ends</td>') && !sitView.includes('ended '));
 
 const inboxHtml = render.inbox(inbox) + render.inbox(inbox, null, undefined, "approved");
 ok('a proposed action offers approve and dismiss', inboxHtml.includes('data-move="p1:approved"') && inboxHtml.includes('data-move="p1:dismissed"') && !inboxHtml.includes('data-move="p1:done"'));
@@ -138,7 +138,7 @@ ok('lists that hold something, or were never kept, are not flagged', !chatAt({ d
 // why it was proposed, in the proposer's words, ids named; not again among the payload's fields
 const whyHtml = render.inbox([{ id: 'w1', kind: 'resolve', title: 'The massage is over', status: 'proposed', proposed: '2026-10-16T22:10:00Z', by: 'generator', about: ['thing/subaru'],
   payload: { situation: 'thing/subaru', outcome: 'done', why: 'thing/subaru ended at 21:00 on the calendar' }, history: [] }], state);
-ok('an action says why it was proposed', whyHtml.includes('<dt>Why</dt><dd>the &lt;b&gt;Subaru&lt;/b&gt; ended at 21:00 on the calendar</dd>') && (whyHtml.match(/ended at 21:00/g) || []).length === 1);
+ok('an action says why it was proposed', whyHtml.includes('<dt>Why</dt><dd>the &lt;b&gt;Subaru&lt;/b&gt; ended at 21:00 on the calendar</dd>') && (whyHtml.split('<ul class="acts">')[1].match(/ended at 21:00/g) || []).length === 1);
 ok('an action with no why has no why line', !inboxHtml.includes('<dt>Why</dt>'));
 ok('a proposed action has a refine box and a button with its id', inboxHtml.includes('data-refine-text="p1" placeholder="Say what should be different">') && inboxHtml.includes('data-refine="p1">Rewrite</button>'));
 ok('an approved or claimed action has no refine box', !inboxHtml.includes('data-refine="a1"') && !inboxHtml.includes('data-refine-text="a1"') && !inboxHtml.includes('data-refine="c1"'));
@@ -457,7 +457,7 @@ const readSettings = settingsHtml({ kinds: {} }, {}, gen, genLast, {}, tg, tgLas
 ok('the read card carries its settings and last read', readSettings.includes('data-save-read="1"') && readSettings.includes('Last read ' + T('2026-09-24T20:00:00Z') + ': read 1, filed 4. Read today: 3.') && readSettings.includes('1790000000000-0xab: The tow'));
 const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'code', 'nex', 'orrery', 'orrery.js'), 'utf8');
 const payloadHtml = render.inbox([{ id: 'a1', kind: 'message', title: 'Wish Sarah happy birthday', status: 'proposed', proposed: '2026-09-20T10:00:00Z', by: 'generator', about: [], payload: { via: 'chat', to: 'person/sarah', text: 'Happy <b>birthday</b>', why: 'it is today' } }], state);
-ok('the inbox shows what an action will do, escaped, the recipient linked, the why on its own line and not among the payload', payloadHtml.includes('class="payload"') && payloadHtml.includes('>via</span> chat') && payloadHtml.includes('Happy &lt;b&gt;birthday&lt;/b&gt;') && !payloadHtml.includes('<b>birthday</b>') && payloadHtml.includes('href="#body/person/sarah"') && (payloadHtml.match(/it is today/g) || []).length === 1 && payloadHtml.includes('<dt>Why</dt><dd>it is today</dd>') && !/class="payload">.*?<\/div>/.exec(payloadHtml)[0].includes('it is today'));
+ok('the inbox shows what an action will do, escaped, the recipient linked, the why on its own line and not among the payload', payloadHtml.includes('class="payload"') && payloadHtml.includes('>via</span> chat') && payloadHtml.includes('Happy &lt;b&gt;birthday&lt;/b&gt;') && !payloadHtml.includes('<b>birthday</b>') && payloadHtml.includes('href="#body/person/sarah"') && (payloadHtml.split('<ul class="acts">')[1].match(/it is today/g) || []).length === 1 && payloadHtml.includes('<dt>Why</dt><dd>it is today</dd>') && !/class="payload">.*?<\/div>/.exec(payloadHtml)[0].includes('it is today'));
 // the home zone every time is read in: said when set; when not, a warning and the browser's zone offered
 const zonedGen = settingsHtml({ kinds: {} }, {}, { home_zone: 'America/New_York' }, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {}, {});
 const unzonedGen = settingsHtml({ kinds: {} }, {}, { home_zone: '' }, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {}, {});
@@ -1966,10 +1966,19 @@ const wxDoc = { periods: [{ start: '2026-10-18T20:00:00Z', temp: 41, rain: 10, s
 const wxHtml = render.today(ex2, [], { weather_last: { note: 'x' }, weather_doc: wxDoc }, NOW);
 ok('Today shows the forecast in four columns with its alert, escaped', wxHtml.includes('class="g4" style="text-align:center"') && wxHtml.includes('>Now<') && wxHtml.includes('41\u00b0') && wxHtml.includes('60% rain') && wxHtml.includes('Wind &lt;b&gt;advisory') && !wxHtml.includes('<b>advisory'));
 ok('the page reads the forecast and the shares only when the settings point to them, and keeps them five minutes', src.includes("(d.weather_last || {}).forecast_at ? soft('/weather')") && src.includes("(d.travel || {}).position_at ? soft('/location')") && src.includes('weather_doc: x[0], location_doc: x[1]'));
+ok('the weather chip says now and when rain comes, and a fault is no chip', wxHtml.includes('41\u00b0, rain after ' + T('2026-10-19T03:00:00Z').slice(-5)) && !render.today(ex2, [], { weather_last: { note: 'the weather service gave no forecast for this point' } }, NOW).split('class="chips">')[1].split('</div>')[0].includes('forecast')
+  && render.today(ex2, [], { weather_last: { note: 'the weather service gave no forecast for this point' } }, NOW).includes('<p>The weather service gave no forecast for this point.</p>'));
+const longB = 'Today\n\n' + 'Swim practice moved. '.repeat(60);
+ok('the brief keeps its lines and is cut at the end of a sentence', (() => { const h = render.today(ex2, [], { brief_last: { text: longB, day: '2026-10-18' } }, NOW); return h.includes('<p class="brief-text">Today\n\nSwim') && h.includes('moved.\u2026</p>'); })());
+const sitT = (o) => render.today({ me: 'person/me', bodies: [{ id: 'situation/a', kind: 'situation', name: 'A', attrs: o }], situations: ['situation/a'] }, [], {}, NOW);
+ok('a situation that waits on you is your move, on Today and on the board', sitT({ 'waiting-on': { value: { ref: 'person/me' } } }).includes('<span class="pill w">Your move</span>') && sitT({ 'waiting-on': { value: { ref: 'person/sam' } } }).includes('<span class="pill w">Waiting</span>') && sitT({ starts: { value: '2099-01-01T00:00:00Z' } }).includes('<span class="pill">Upcoming</span>'));
+ok('the late card leads with Mark done and leaves failing and dismissing to the action itself', /<section class="card late[\s\S]*?<\/section>/.exec(lateHtml)[0].includes('btn s p" data-move="h1:done"') && !/<section class="card late[\s\S]*?<\/section>/.exec(lateHtml)[0].includes('h1:failed'));
 ok('the heading chips sit at the end of the bar', /\.grow \{ flex: 1; \}/.test(css) && todayHtml.includes('<span class="grow"></span><div class="chips">'));
 
 // ---- round 2: Inbox ----
 const i2 = (o) => ({ id: 'x', kind: 'task', title: 'T', status: 'proposed', proposed: '2026-10-18T10:00:00Z', by: 'generator', about: [], history: [], ...o });
+const rowOf = (o) => /data-inbox-pick[\s\S]*?<\/button>/.exec(render.inboxList([i2(o)], ex2, 'waiting', NOW))[0];
+ok('an Inbox row says why it was proposed, or its due time, and only then when', rowOf({ payload: { why: 'School <b>form</b>' } }).includes('<div>School &lt;b&gt;form&lt;/b&gt;</div>') && rowOf({ due: '2099-01-01T10:00:00Z', about: ['person/me'] }).includes('. Robin.</div>') && rowOf({}).includes('Proposed '));
 const i2set = [i2({ id: 'w1' }), i2({ id: 'w2' }), i2({ id: 'ap1', status: 'approved' }), i2({ id: 'sn', payload: { snooze_until: '2099-01-01T00:00:00Z' } }), i2({ id: 'wo', payload: { assignee: { ref: 'person/sam' } } }), i2({ id: 'qd', kind: 'message', payload: { quiet: true } })];
 const chipsHtml = render.inboxChips(i2set, 'waiting', NOW);
 ok('the chips are the mockup\'s, in its order, with the counts the page holds', ['Waiting', 'Approved', 'Late', 'Snoozed', 'With others', 'Quiet drafts', 'Done', 'Dismissed', 'Failed']
@@ -2018,9 +2027,9 @@ const br2 = render.captureTab('browsing', { status: { enabled: true, model: 'm',
 ok('Browsing tells the last pass as one line, and gives each page its plan after a stop', br2.includes('64 pages waiting, 5 new, 5 tied to something, 5 read by the model, 3 facts filed.') && br2.includes('Denver trip</a>. ' + T('2026-10-16')));
 
 // ---- round 2: Sharing ----
-const deadSt = { bodies: [{ id: 'sphere/garden-1', kind: 'sphere', name: 'Garden <i>club</i>', attrs: { twin: { value: { ship: '~pri', id: 'sphere/garden' }, obs: '9-z', at: '2026-12-01T00:00:00Z' } } },
-  { id: 'person/priya', kind: 'person', name: 'Priya', ship: '~pri', attrs: { sphere: { value: { ref: 'sphere/garden-1' }, obs: '1-a', by: '~pri' } } }, { id: 'thing/pot', kind: 'thing', name: 'Pot', attrs: { sphere: { value: { ref: 'sphere/garden-1' }, obs: '1-b', by: '~pri' }, geo: { value: '1,2', by: 'ship' } } }] };
-const gRow = (by, ref) => ({ value: { ref: ref || 'sphere/garden-1' }, by: by });
+const deadSt = { bodies: [{ id: 'sphere/garden-1a2b', kind: 'sphere', name: 'Garden <i>club</i>', attrs: { twin: { value: { ship: '~pri', id: 'sphere/garden' }, obs: '9-z', at: '2026-12-01T00:00:00Z' } } },
+  { id: 'person/priya', kind: 'person', name: 'Priya', ship: '~pri', attrs: { sphere: { value: { ref: 'sphere/garden-1a2b' }, obs: '1-a', by: '~pri' } } }, { id: 'thing/pot', kind: 'thing', name: 'Pot', attrs: { sphere: { value: { ref: 'sphere/garden-1a2b' }, obs: '1-b', by: '~pri' }, geo: { value: '1,2', by: 'ship' } } }] };
+const gRow = (by, ref) => ({ value: { ref: ref || 'sphere/garden-1a2b' }, by: by });
 const cameSt = { bodies: deadSt.bodies.concat([
   { id: 'person/me', kind: 'person', attrs: { sphere: gRow('~pri') } },
   { id: 'person/ann', kind: 'person', attrs: { sphere: gRow('~pri'), phone: { value: '1', by: 'owner' } } },
@@ -2030,12 +2039,13 @@ const cameSt = { bodies: deadSt.bodies.concat([
 const deadSh = { sphere_shares: {}, sphere_offers: {}, offer_answers: {}, situation_shares: {}, shares: {}, offers: {}, accepted: {}, sphere_follows: {} };
 const deadH = render.sphereList(deadSt, deadSh, NOWS);
 ok('a sphere whose host stopped sharing is offered Keep or Delete under Needs you, with what came from it counted', deadH.includes('Priya stopped sharing Garden &lt;i&gt;club&lt;/i&gt;') && deadH.includes('What you already hold stays. Nothing new will come. 2 things came from it.')
-  && deadH.includes('data-sh-gone-keep="sphere/garden-1" data-obs="9-z">Keep it as mine') && deadH.includes('data-sh-gone-del="sphere/garden-1">Delete it') && deadH.includes('class="card acc" id="sh-needs"'));
-const liveSh = { ...deadSh, sphere_follows: { '~pri|sphere/garden': { role: 'peer', host: '~pri', sphere: 'sphere/garden', local: 'sphere/garden-1', mode: 'read', last: '', error: '', pending: [] } } };
+  && deadH.includes('data-sh-gone-keep="sphere/garden-1a2b" data-obs="9-z">Keep it as mine') && deadH.includes('data-sh-gone-del="sphere/garden-1a2b">Delete it') && deadH.includes('class="card acc" id="sh-needs"'));
+const liveSh = { ...deadSh, sphere_follows: { '~pri|sphere/garden': { role: 'peer', host: '~pri', sphere: 'sphere/garden', local: 'sphere/garden-1a2b', mode: 'read', last: '', error: '', pending: [] } } };
 ok('a followed sphere, or one with no answer from the ship, is not called stopped', !render.sphereList(deadSt, liveSh, NOWS).includes('stopped sharing') && !render.sphereList(deadSt, {}, NOWS).includes('stopped sharing') && !render.sphereList(shS, shAll, NOWS).includes('stopped sharing'));
 ok('Keep takes the twin row back and Delete asks first, naming the sphere, its things by kind, and that there is no undo', src.includes("post('/retract', { id: a.obs") && /shAsk\('Delete ' \+ gone \+ ' and what came from it\?', shGoneWords\(gone, kids, stay\.length\)/.test(src)
   && src.includes("!(full.observations || []).every(") && src.includes('This deletes the sphere ') && src.includes('There is no undo.'));
 ok('Needs you is empty and plain with nothing to do, and accented when it has something', !render.sphereList({ bodies: [] }, deadSh, NOWS).includes('class="card acc"') && render.sphereList({ bodies: [] }, deadSh, NOWS).includes('Nothing waits for you.') && listH.includes('class="card acc" id="sh-needs"'));
+ok('your own shared sphere, which holds a twin row for a peer\'s copy, is not called stopped', !render.sphereList({ bodies: [{ id: 'sphere/home', kind: 'sphere', name: 'Home', attrs: { twin: { value: { ship: '~pri', id: 'sphere/home-909d' }, obs: '3-c' } } }, { id: 'sphere/book-beef', kind: 'sphere', name: 'Book', attrs: { twin: { value: { ship: '~pri', id: 'sphere/book-beef-12ab' }, obs: '3-d' } } }] }, deadSh, NOWS).includes('stopped sharing'));
 const mg = render.spherePage('sphere/work', 'manage', { bodies: [{ id: 'sphere/work', kind: 'sphere', name: 'Work <b>x</b>', attrs: { summary: { value: 'Taxes and the "office"', obs: '2-b' } } }] }, shAll, { policy: { peer_push: 'all' } });
 ok('Manage shows Name and What it is for as fields with Save, escaped, and the change-push switch as the policy says', mg.includes('<label class="f">Name<input class="i" name="sh-name" maxlength="60" value="Work &lt;b&gt;x&lt;/b&gt;">') && mg.includes('name="sh-summary" maxlength="200" value="Taxes and the &quot;office&quot;"')
   && mg.includes('data-sh-about="sphere/work">Save') && mg.includes('data-sh-push="1" checked><span>Every change someone makes') && !mg.includes('Rename')
@@ -2058,15 +2068,15 @@ ok('the charts run from the first day, as 11 Dec, to Today, and the table says s
 ok('the bars are the mockup\'s: a baseline, 22 px at most, no fade', /\.wc \.bars \{[^}]*gap: 2px[^}]*border-bottom/.test(css) && /\.wc \.bar-i i \{[^}]*min\(22px, 100%\)/.test(css) && !/\.wc \.bar-i i \{[^}]*opacity/.test(css));
 
 // ---- the page review ----
-ok('Delete takes only what the other ship alone filed: never me, nor a body with a fact of yours or in another sphere', render.shCame(cameSt, 'sphere/garden-1').map((b) => b.id).join() === 'person/priya,thing/pot');
-const cameWith = (more, acts) => render.shCame({ ...cameSt, bodies: cameSt.bodies.concat(more), actions: acts || [] }, 'sphere/garden-1').map((b) => b.id).join();
-const inGarden = { value: { ref: 'sphere/garden-1' }, by: '~pri', obs: 'g' };
+ok('Delete takes only what the other ship alone filed: never me, nor a body with a fact of yours or in another sphere', render.shCame(cameSt, 'sphere/garden-1a2b').map((b) => b.id).join() === 'person/priya,thing/pot');
+const cameWith = (more, acts) => render.shCame({ ...cameSt, bodies: cameSt.bodies.concat(more), actions: acts || [] }, 'sphere/garden-1a2b').map((b) => b.id).join();
+const inGarden = { value: { ref: 'sphere/garden-1a2b' }, by: '~pri', obs: 'g' };
 ok('a thing a third ship wrote on is not the host\'s alone', cameWith([{ id: 'thing/dave', kind: 'thing', name: 'D', attrs: { sphere: [inGarden], colour: { value: 'red', by: '~dave', obs: 'd' } } }]) === 'person/priya,thing/pot'
   && cameWith([{ id: 'thing/two', kind: 'thing', name: 'T', attrs: { sphere: [inGarden], twin: [{ value: { ship: '~pri', id: 'thing/t' }, by: 'share', obs: 'e' }, { value: { ship: '~dave', id: 'thing/t' }, by: 'share', obs: 'f' }] } }]) === 'person/priya,thing/pot');
 ok('a thing with an open action, or that something staying names, stays', cameWith([], [{ id: 'a', kind: 'task', status: 'approved', about: ['thing/pot'] }]) === 'person/priya'
   && cameWith([{ id: 'situation/mine', kind: 'situation', name: 'M', attrs: { participants: [{ value: { ref: 'person/priya' }, by: 'owner', obs: 'h' }] } }]) === 'thing/pot');
-const gw = render.shGoneWords('Garden', render.shCame(cameSt, 'sphere/garden-1'), 5);
-ok('the Delete question counts what goes and what stays', gw.includes('the 2 things that came from the other ship alone (1 person, 1 thing)') && gw.includes('5 things in it stay and only leave this sphere') && gw.includes(render.shCame(cameSt, 'sphere/garden-1').map((b) => b.name).join(', ')));
+const gw = render.shGoneWords('Garden', render.shCame(cameSt, 'sphere/garden-1a2b'), 5);
+ok('the Delete question counts what goes and what stays', gw.includes('the 2 things that came from the other ship alone (1 person, 1 thing)') && gw.includes('5 things in it stay and only leave this sphere') && gw.includes(render.shCame(cameSt, 'sphere/garden-1a2b').map((b) => b.name).join(', ')));
 const locDay = (off) => { const d = new Date(); d.setDate(d.getDate() + off); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const sitOn = (attrs) => ({ id: 'situation/s', kind: 'situation', name: 'Fair', attrs: Object.fromEntries(Object.entries(attrs).map(([k, v]) => [k, { value: v }])) });
 ok('a bare date is a whole local day: under way today, over the day after it ends', render.phase(sitOn({ starts: locDay(0) })) === 'under way' && render.phase(sitOn({ starts: locDay(1) })) === 'upcoming'

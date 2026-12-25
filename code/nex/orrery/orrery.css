@@ -445,7 +445,7 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
 @media (max-width: 600px) { .wc .canvas text { font-size: 26px; } .wc .mk-place { r: 11px; } .wc .mk-sit { transform: scale(1.5); transform-box: fill-box; transform-origin: center; } }
 /* ==== area: capture and journal ==== */
 .wc td[data-label=by], .wc td[data-label=since] { overflow-wrap: normal; }
-.wc .brief-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+.brief-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 .wc .row[data-journal-day], .wc .row[data-journal-week] { cursor: pointer; }
 .wc pre { margin: 0; background: var(--surface-muted); border: 1px solid var(--border); border-radius: 12px; padding: 12px; font: 12.5px/1.55 var(--mono); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .wc .bars { display: flex; align-items: flex-end; gap: 2px; height: 92px; border-bottom: 1px solid var(--border-strong); }
