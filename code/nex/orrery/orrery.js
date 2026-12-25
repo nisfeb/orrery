@@ -2239,7 +2239,7 @@
     return api('/owners').then(function (ow) { renderOwnerChrome(ow); return ow; }).catch(function () { return ownerInfo; });
   }
   function resetAfterModeChange() {
-    lastState = null; lastRev = null; seen = {}; extrasHeld = null; extrasAt = 0; extrasP = null; dirty = false; tabCache.clear();
+    lastState = null; lastRev = null; seen = Object.create(null); extrasHeld = null; extrasAt = 0; extrasP = null; dirty = false; tabCache.clear();
   }
 
   function say(msg, bad) { statusEl.textContent = msg; statusEl.className = 'status' + (bad ? ' bad' : ''); }
