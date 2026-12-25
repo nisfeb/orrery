@@ -4984,6 +4984,12 @@
     ?:  &(rostered =(~ due))  (pure:(fiber:fiber:nexus ,~) ~)
     ;<  ~  bind:(fiber:fiber:nexus ,~)  (ensure-dirs 0 / `(list @ta)`~[%feeds slug.u.pk])
     (over:io (rf 0 /feeds/[slug.u.pk] %'roster.json') [[/ %json] roster])
+  ::  the head too, before there is anything to say: a reader that finds
+  ::  none tells its owner this ship is down or shares the sphere no more
+  ;<  headed=?  bind:m  (peek-exists:io (rf 0 /feeds/[slug.u.pk] %'head.json'))
+  ;<  ~  bind:m
+    ?:  headed  (pure:(fiber:fiber:nexus ,~) ~)
+    (over:io (rf 0 /feeds/[slug.u.pk] %'head.json') [[/ %json] (pairs:enjs:format ~[['seq' (numb:enjs:format seq)]])])
   ::  the actions about the sphere's bodies, whose status moved (version 92)
   ::  an action crossed from another ship still goes back about every
   ::  member, so its end reaches the ship that sent it

@@ -106,6 +106,14 @@ check('nor does the other sphere', arrived and not has_body(peer, OTHER), OTHER)
 tw = [dictish(r.get('value')) for r in rows(peer, A, 'twin')]
 check('a body made on the peer knows its twin', {'ship': HOSTNAME, 'id': A} in tw, tw)
 
+# the peer may edit and has written nothing yet: its feed is empty, which is no fault to show the host's owner
+def back():
+    host('POST', '/sync')
+    r = [f for f in dictish(dictish(host('GET', '/shares')[1]).get('sphere_follows')).values() if dictish(f).get('local') == SPH]
+    return r[0] if r and dictish(r[0]).get('matched') and dictish(r[0]).get('error') == '' and dictish(r[0]).get('last') else None
+got = wait("the host reads the peer's empty feed", back, 60)
+check('a peer that has written nothing is not called down', bool(got), dictish(host('GET', '/shares')[1]).get('sphere_follows'))
+
 # the host's edits reach the peer on the wake, with no sync asked for
 observe(host, A, 'location', 'the harbour')
 got = wait('an edit crosses on the wake', lambda: values(peer, A, 'location', HOSTNAME) or None, 120) or []
