@@ -1202,10 +1202,50 @@ ok('the cards the Journal may still call keep their signatures', ['function brie
 const f1 = [{ key: '#generator/model', now: 'b', was: 'a' }, { key: '#generator/url', now: 'u', was: 'u' }, { key: '#telegram/enabled', now: true, was: false }];
 ok('a draft is only what differs from what was drawn', JSON.stringify(render.draftsOf(f1)) === JSON.stringify({ '#generator/model': 'b', '#telegram/enabled': true }));
 ok('a draft comes back where the field is drawn again and holds something else', JSON.stringify(render.draftsApply({ '#generator/model': 'b', '#chat/model': 'q', '#mail/model': 'same' }, [{ key: '#generator/model', was: 'a' }, { key: '#mail/model', was: 'same' }])) === JSON.stringify([{ key: '#generator/model', value: 'b' }]));
-ok('a form that was just saved is not restored, the others are', JSON.stringify(render.draftsApply({ '#generator/api_key': 'sk-x', '#telegram/model': 'm' }, [{ key: '#generator/api_key', was: '' }, { key: '#telegram/model', was: 'old' }], '#generator/')) === JSON.stringify([{ key: '#telegram/model', value: 'm' }]));
+ok('a form that was just saved is not restored, the others are', JSON.stringify(render.draftsDrop({ '#generator/api_key': 'sk-x', '#telegram/model': 'm' }, { '#generator/api_key': 'sk-x' })) === JSON.stringify({ '#telegram/model': 'm' }));
+ok('what was typed after the save is kept', JSON.stringify(render.draftsDrop({ '#rhythm/brief_at': '08:00', '#rhythm/per_window': '3' }, { '#rhythm/brief_at': '07:00', '#rhythm/per_window': '3' })) === JSON.stringify({ '#rhythm/brief_at': '08:00' })
+  && JSON.stringify(render.draftsDrop(undefined, null)) === '{}');
 ok('a list picked and not saved is a draft too', JSON.stringify(render.draftsOf([{ key: '#chat/picked-dms', now: '~a,~b', was: '~a' }])) === JSON.stringify({ '#chat/picked-dms': '~a,~b' }));
 ok('the page keeps drafts for each group, takes them as the person types, and puts them back', src.includes('draftsApply(') && src.includes("addEventListener('input', noteDrafts") && src.includes('data-settings-tab'));
 ok('a save sends only the fields that are on the screen', src.includes("var el = view.querySelector('#rhythm [name=\"' + k + '\"]')") && !src.includes("rf[k] = rv(k)"));
 ok('the pause may be for a time', src.includes("{ hours: ") && src.includes('pause_hours'));
+
+// the review's findings
+ok('a job says when it ran, not when the next drive starts', (() => { const at = '2026-10-04T19:55:00Z', starts = '2026-10-09T21:00:00Z';
+  const h = render.settingsTab('jobs', { travel_last: { at, next: { name: 'Dinner', starts, leave_by: starts } } }, null), row = h.slice(h.indexOf('Time to leave')).split('</tr>')[0];
+  const last = row.split('data-label="Last ran"')[1].split('</td>')[0]; return last.includes('2026-10-04') && !last.includes('2026-10-09'); })());
+ok('a document that could not be read is not offered to be saved over', (() => { const h = render.settingsTab('advanced', {}, null);
+  return !h.includes('undefined') && !h.includes('data-save="schema"') && !h.includes('data-save="policy"') && (h.match(/could not be read/g) || []).length === 2; })());
+ok('the log is asked for when Advanced opens, and drawn from what is held otherwise', src.includes('fillLog(wasTab !== tab)') && src.includes('if (logHeld) drawLog();'));
+ok('Settings has its own rail, on a wide screen only', src.includes("classList.toggle('railed', r.area === 'settings')") && /@media \(min-width: 801px\) \{\s*\.col\.railed/.test(css));
+
+// the rules group
+const kindsOn = (h) => [...h.matchAll(/data-auto-kind="([^"]+)"([^>]*)/g)].filter((m) => m[2].includes('checked')).map((m) => m[1]);
+ok('each kind can be approved without asking, but not a merge or a delete', (() => { const h = render.settingsTab('rules', { policy: { auto: ['task', 'merge', 'odd<b>'], push: 'none', retention_days: 90, sensitive: ['health', 'income'] } }, null);
+  return kindsOn(h).join() === 'task,odd&lt;b&gt;' && ['note', 'message', 'calendar', 'home'].every((k) => h.includes('data-auto-kind="' + k + '"')) && !h.includes('data-auto-kind="merge"') && !h.includes('data-auto-kind="delete"')
+    && h.includes('<option value="none" selected>') && h.includes('name="retention_days" value="90"') && h.includes('value="health, income"'); })());
+ok('saving the rules changes only what the forms show', (() => { const pol = { auto: ['task', 'merge', 'fact'], rules: [{ id: 'r1' }], push: 'all', peer_push: 'asks', retention_days: 30 };
+  const a = render.policyWith(pol, { shown: ['task', 'note', 'fact'], on: ['note', 'fact'] }), b = render.policyWith(pol, { push: 'none', retention_days: '400', sensitive: ' Health, ,income' });
+  return JSON.stringify(a) === JSON.stringify({ auto: ['merge', 'note', 'fact'], rules: [{ id: 'r1' }], push: 'all', peer_push: 'asks', retention_days: 30 })
+    && JSON.stringify(b.auto) === JSON.stringify(pol.auto) && b.push === 'none' && b.retention_days === 400 && JSON.stringify(b.sensitive) === '["health","income"]' && b.rules.length === 1 && pol.push === 'all'; })());
+ok('a policy that could not be read shows no rules forms', (() => { const h = render.settingsTab('rules', {}, null); return !h.includes('data-save-auto') && !h.includes('data-save-push') && /could not be read/.test(h); })());
+ok('a rule is told in words, and one that asks is not shown as an approval', (() => { const h = render.setRules({ rules: [{ id: 'r2', effect: 'propose', kind: 'message', about: 'person/gran', channel: 'x<i>' }] });
+  return h.includes('Messages about person/gran') && h.includes('x&lt;i&gt;') && h.includes('Asks you') && !h.includes('Approves') && h.includes('data-new-rule="1"'); })());
+const ruleBodies = [{ id: 'person/gran', name: 'Gran' }, { id: 'sphere/home', name: 'Home', kind: 'sphere' }, { id: 'person/sam', name: 'Sam' }, { id: 'person/sam-2', name: 'Sam' }, { id: 'situation/trip', name: 'Trip' }];
+const rf = (o) => render.ruleFrom(Object.assign({ effect: 'approve', kind: '', about: '', until: '', closes: false }, o), ruleBodies);
+ok('a new rule names its kind, its subject or its sphere, and when it stops', JSON.stringify(rf({ kind: 'calendar', about: 'gran' })) === JSON.stringify({ rule: { effect: 'approve', kind: 'calendar', about: 'person/gran' } })
+  && JSON.stringify(rf({ effect: 'propose', about: 'sphere/home' })) === JSON.stringify({ rule: { effect: 'propose', sphere: 'sphere/home' } })
+  && JSON.stringify(rf({ about: 'Trip', closes: true })) === JSON.stringify({ rule: { effect: 'approve', about: 'situation/trip', until: 'when-closed', situation: 'situation/trip' } })
+  && /^2099-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(rf({ kind: 'task', until: '2099-03-02' }).rule.until));
+ok('a rule that would match everything, nobody, or two people is not sent', !!rf({}).error && !!rf({ about: 'Nobody' }).error && /two/i.test(rf({ about: 'Sam' }).error) && !!rf({ about: 'gran', closes: true }).error);
+ok('a template can be made and edited', render.setTemplates({}).includes('data-edit-template=""') && !render.setTemplates({}).includes('PUT /api') && render.setTemplates(setTmpls).includes('data-edit-template="trip"'));
+const tdoc = { name: 'Trip', sphere: 'sphere/home', attrs: { needs: 'x' }, steps: [{ title: 'Book', kind: 'task', payload: { a: 1 } }, { title: 'Sitter', depends_on_step: 0 }, { title: 'Pack', depends_on_step: 1 }] };
+ok('an edited template keeps what the form does not show', JSON.stringify(render.templateFrom(tdoc, ' Trip 2 ', render.templateRows(tdoc))) === JSON.stringify(Object.assign({}, tdoc, { name: 'Trip 2' })));
+ok('taking a step out moves what waited on the others and frees what waited on it', (() => { const rows = render.templateRows(tdoc);
+  const a = render.templateFrom(tdoc, 'T', render.stepOut(rows, 0)), b = render.templateFrom(tdoc, 'T', rows.map((r, i) => i === 1 ? Object.assign({}, r, { title: '  ' }) : r));
+  return JSON.stringify(a.steps) === JSON.stringify([{ title: 'Sitter' }, { title: 'Pack', depends_on_step: 0 }]) && b.steps.length === 2 && b.steps[1].title === 'Pack' && !('depends_on_step' in b.steps[1]) && tdoc.steps[1].depends_on_step === 0; })());
+ok('a step may only wait for one before it, and its words are escaped', (() => { const h = render.templateForm('A<b>', render.templateRows({ steps: [{ title: '<i>' }, { title: 'two', depends_on_step: 0 }] }));
+  const sel = h.split('name="step_after"'); return !h.includes('<i>') && !h.includes('A<b>') && !sel[1].split('</select>')[0].includes('value="0"') && sel[2].includes('<option value="0" selected>'); })());
+ok('a new template gets a free id the ship takes', render.templateId('Weekend Trip!', {}) === 'weekend-trip' && render.templateId('Weekend trip', { 'weekend-trip': {}, 'weekend-trip-2': {} }) === 'weekend-trip-3' && /^[a-z0-9-]+$/.test(render.templateId('\u65c5', {})));
 
 console.log('ALL OK (' + n + ' checks)');

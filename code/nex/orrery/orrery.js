@@ -2021,27 +2021,129 @@
   }
 
   // ---- rules
+  // the kinds a policy may approve on arrival; merge and delete never are
+  var AUTO_KINDS = { task: 'Tasks', note: 'Notes', message: 'Messages', calendar: 'Calendar events', home: 'Home controls' };
+  var KIND_WORDS = Object.assign({ fact: 'New facts', correct: 'Corrections', preference: 'Preferences', resolve: 'Closing a situation', close: 'Closing an action', merge: 'Merges', 'delete': 'Deletes' }, AUTO_KINDS);
+  function kindWord(k) { return Object.prototype.hasOwnProperty.call(KIND_WORDS, k) ? KIND_WORDS[k] : String(k); }
+  function setAuto(policy) {
+    if (!policy || typeof policy !== 'object') return card('Approved without asking', '<p class="bad">The policy could not be read, so it cannot be changed here now.</p>', { icon: 'check' });
+    var on = Array.isArray(policy.auto) ? policy.auto.filter(function (k) { return typeof k === 'string'; }) : [];
+    var kinds = Object.keys(AUTO_KINDS).concat(on.filter(function (k, i) { return !AUTO_KINDS[k] && k !== 'merge' && k !== 'delete' && on.indexOf(k) === i; }));
+    return card('Approved without asking', '<div id="approve-form" class="form"><p class="hint">These kinds go ahead as soon as they are proposed.</p><div>' + kinds.map(function (k) {
+      return '<label class="tog"><input type="checkbox" role="switch" name="auto_' + esc(k) + '" data-auto-kind="' + esc(k) + '"' + (on.indexOf(k) >= 0 ? ' checked' : '') + '><span>' + esc(kindWord(k)) + '</span></label>';
+    }).join('') + '</div><p class="hint">Merges, deletes and anything another ship asks for always wait for you.</p><div class="bar">' + setBtn('Save', 'data-save-auto="1"', 's p') + '</div></div>', { icon: 'check' });
+  }
+  function setPush(policy) {
+    if (!policy || typeof policy !== 'object') return '';
+    var now = ['all', 'none'].indexOf(policy.push) >= 0 ? policy.push : 'proposed';
+    return card('What reaches your phone', '<div id="push-form" class="form"><div class="f2">' + setField('Push me about', '<select class="i" name="push">' +
+      [['proposed', 'What needs an answer'], ['all', 'Everything new'], ['none', 'Nothing']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === now ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>') +
+      setField('Keep old facts for', setIn('retention_days', policy.retention_days == null ? 365 : policy.retention_days, { num: 1 }), 'Days') + '</div>' +
+      setField('Sensitive facts', setIn('sensitive', (Array.isArray(policy.sensitive) ? policy.sensitive : []).join(', ')), 'With commas. A key sees these only when you allow it.') +
+      '<div class="bar">' + setBtn('Save', 'data-save-push="1"', 's p') + '</div></div>', { icon: 'inbox' });
+  }
+  // policyWith(policy, change): the whole policy with only what a form shows
+  // changed. change is { shown, on } for the kinds, or { push, retention_days, sensitive }
+  function policyWith(policy, change) {
+    var out = Object.assign({}, policy);
+    if (change.shown) out.auto = (Array.isArray(out.auto) ? out.auto : []).filter(function (k) { return change.shown.indexOf(k) < 0; }).concat(change.on);
+    if (change.push) {
+      out.push = change.push;
+      out.retention_days = parseInt(change.retention_days, 10);
+      out.sensitive = String(change.sensitive || '').split(',').map(function (t) { return t.trim().toLowerCase(); }).filter(Boolean);
+    }
+    return out;
+  }
   function setRules(policy) {
     var rules = (policy && Array.isArray(policy.rules)) ? policy.rules : [];
-    var body = '<p class="hint">These approve or hold a proposed action by themselves. Merge and delete always wait for you.</p>';
-    if (!rules.length) return card('Standing rules', body + '<div class="empty"><p>No standing rules yet. Press Always allow on a proposal in the Inbox to make one.</p></div>', { id: 'rules-card', icon: 'rule' });
+    var body = '<p class="hint">These approve or hold a proposed action by themselves. Merge and delete always wait for you.</p>', opts = { id: 'rules-card', icon: 'rule', right: setBtn('New rule', 'data-new-rule="1"', 's') };
+    if (!rules.length) return card('Standing rules', body + '<div class="empty"><p>No standing rules yet. Make one here, or press Always allow on a proposal in the Inbox.</p></div>', opts);
     return card('Standing rules', body + '<div class="rows">' + rules.map(function (r) {
-      var conds = ['kind', 'sphere', 'about', 'to', 'channel', 'by'].filter(function (k) { return r[k]; }).map(function (k) { return k + '=' + r[k]; }).join(', ');
-      var end = r.until === 'when-closed' ? 'Until ' + (r.situation || 'it') + ' closes' : (r.until ? 'Until ' + fmtTime(r.until) : '');
-      return setRow('', '<code>' + esc(conds) + '</code>', end, setPill(esc(r.effect || 'approve'), r.effect === 'hold' ? 'w' : 'g') + setBtn('Remove', 'data-drop-rule="' + esc(r.id || '') + '"', 's q'));
-    }).join('') + '</div>', { id: 'rules-card', icon: 'rule' });
+      var what = (r.kind ? kindWord(r.kind) : 'Anything') + [['about', 'about'], ['sphere', 'in'], ['to', 'to'], ['channel', 'on'], ['by', 'proposed by']].map(function (w) { return r[w[0]] ? ' ' + w[1] + ' ' + r[w[0]] : ''; }).join('');
+      var end = r.until === 'when-closed' ? 'Until ' + esc(r.situation || 'it') + ' closes' : (r.until ? 'Until ' + fmtTime(r.until) : '');
+      return setRow('', esc(what), end, (r.effect === 'propose' ? setPill('Asks you', 'w') : setPill('Approves', 'g')) + setBtn('Remove', 'data-drop-rule="' + esc(r.id || '') + '"', 's q'));
+    }).join('') + '</div>', opts);
+  }
+  // bodyNamed(text, bodies): the one body a typed id or name means
+  function bodyNamed(text, bodies) {
+    var q = String(text || '').trim().toLowerCase(), all = bodies || [];
+    var byId = all.filter(function (b) { return b.id === q; });
+    var hits = byId.length ? byId : all.filter(function (b) { return String(b.name || '').trim().toLowerCase() === q; });
+    if (hits.length > 1) return { error: 'Two things are called that. Pick one from the list, by its id.' };
+    return hits.length ? { body: hits[0] } : { error: 'Nothing is called that. Pick one from the list.' };
+  }
+  // ruleFrom(form, bodies): { rule } to send, or { error } in words
+  function ruleFrom(f, bodies) {
+    var rule = { effect: f.effect === 'propose' ? 'propose' : 'approve' }, about = String(f.about || '').trim(), id = '';
+    if (!f.kind && !about) return { error: 'Pick a kind, or say who or what it is about.' };
+    if (f.kind) rule.kind = f.kind;
+    if (about) {
+      var hit = bodyNamed(about, bodies);
+      if (hit.error) return hit;
+      id = hit.body.id;
+      rule[id.indexOf('sphere/') === 0 ? 'sphere' : 'about'] = id;
+    }
+    if (f.closes) {
+      if (id.indexOf('situation/') !== 0) return { error: 'Only a rule about a situation can stop when it closes.' };
+      rule.until = 'when-closed'; rule.situation = id;
+    } else if (f.until) {
+      var end = new Date(f.until + 'T23:59:59');
+      if (isNaN(end)) return { error: 'That day could not be read.' };
+      rule.until = end.toISOString().replace(/\.\d+Z$/, 'Z');
+    }
+    return { rule: rule };
+  }
+  function ruleForm(bodies) {
+    return '<div class="form">' + setField('What is proposed', '<select class="i" name="rule_kind"><option value="">Anything</option>' + Object.keys(AUTO_KINDS).map(function (k) { return '<option value="' + k + '">' + AUTO_KINDS[k] + '</option>'; }).join('') + '</select>') +
+      setField('About', '<input class="i" name="rule_about" list="rule-bodies" autocomplete="off">', 'A person, a situation or a sphere. Leave blank for any.') +
+      '<datalist id="rule-bodies">' + (bodies || []).map(function (b) { return '<option value="' + esc(b.id) + '">' + esc(b.name || b.id) + '</option>'; }).join('') + '</datalist>' +
+      setField('Then', '<select class="i" name="rule_effect"><option value="approve">Approve it</option><option value="propose">Ask me</option></select>', 'A message that names a channel is approved only by Always allow in the Inbox.') +
+      setField('Until', setIn('rule_until', '', { type: 'date' }), 'Leave blank to keep the rule.') + setTog('rule_closes', false, 'Stop when that situation closes') + '<p class="bad" data-form-error="1" role="alert"></p></div>';
   }
   function setTemplates(tmpls) {
     if (!tmpls) return card('Templates', '<p class="hint">Reading the templates&hellip;</p>', { id: 'templates-card', icon: 'box' });
     tmpls = typeof tmpls === 'object' ? tmpls : {};
-    var ids = Object.keys(tmpls).sort();
+    var ids = Object.keys(tmpls).sort(), opts = { id: 'templates-card', icon: 'box', right: setBtn('New template', 'data-edit-template=""', 's') };
     var body = '<p class="hint">A template starts a situation with its steps already chained.</p>';
-    if (!ids.length) return card('Templates', body + '<div class="empty"><p>No templates yet. Add one with PUT /api/templates/&lt;id&gt;.</p></div>', { id: 'templates-card', icon: 'box' });
+    if (!ids.length) return card('Templates', body + '<div class="empty"><p>No templates yet. Make one for something you do again and again, such as a trip.</p></div>', opts);
     return card('Templates', body + '<div class="rows">' + ids.map(function (id) {
       var t = tmpls[id] || {}, n = Array.isArray(t.steps) ? t.steps.length : 0;
       return setRow('', esc(t.name || id), n + ' step' + (n === 1 ? '' : 's'),
-        setBtn('Start one', 'data-apply-template="' + esc(id) + '"', 's p') + setBtn('Delete', 'data-drop-template="' + esc(id) + '"', 's d'));
-    }).join('') + '</div>', { id: 'templates-card', icon: 'box' });
+        setBtn('Start one', 'data-apply-template="' + esc(id) + '"', 's p') + setBtn('Edit', 'data-edit-template="' + esc(id) + '"', 's') + setBtn('Delete', 'data-drop-template="' + esc(id) + '"', 's d'));
+    }).join('') + '</div>', opts);
+  }
+  // A template on the form is a name and rows of { step, title, after }:
+  // step is the step as the ship holds it, after the number of the earlier
+  // step it waits for, or ''. What the form does not show is kept.
+  function templateRows(doc) {
+    return (Array.isArray(obj(doc).steps) ? doc.steps : []).map(function (st) { return { step: st, title: st.title || '', after: st.depends_on_step == null ? '' : String(st.depends_on_step) }; });
+  }
+  function stepOut(rows, i) {
+    return rows.filter(function (r, k) { return k !== i; }).map(function (r) {
+      var a = r.after === '' ? -1 : Number(r.after);
+      return Object.assign({}, r, { after: a < 0 || a === i ? '' : String(a > i ? a - 1 : a) });
+    });
+  }
+  function templateFrom(doc, name, rows) {
+    for (var i = rows.length - 1; i >= 0; i--) if (!rows[i].title.trim()) rows = stepOut(rows, i);
+    return Object.assign({}, doc, { name: name.trim(), steps: rows.map(function (r) {
+      var st = Object.assign({}, r.step, { title: r.title.trim() });
+      if (r.after === '') delete st.depends_on_step; else st.depends_on_step = Number(r.after);
+      return st;
+    }) });
+  }
+  function templateId(name, held) {
+    var base = String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'template', id = base, n = 2;
+    while (Object.prototype.hasOwnProperty.call(held || {}, id)) id = base + '-' + n++;
+    return id;
+  }
+  function templateForm(name, rows) {
+    return '<div class="form" id="template-form">' + setField('Name', setIn('template_name', name, { ph: 'Weekend trip' })) + '<div class="kick">Steps</div>' + rows.map(function (r, i) {
+      var opts = '<option value="">Right away</option>';
+      for (var k = 0; k < i; k++) opts += '<option value="' + k + '"' + (r.after === String(k) ? ' selected' : '') + '>After ' + (k + 1) + '</option>';
+      return '<div class="tmpl-step"><span class="mono">' + (i + 1) + '</span><input class="i" name="step_title" value="' + esc(r.title) + '" aria-label="Step ' + (i + 1) + '" autocomplete="off">' +
+        '<select class="i" name="step_after" aria-label="When step ' + (i + 1) + ' starts">' + opts + '</select>' + setBtn('Remove', 'data-step-out="' + i + '" aria-label="Remove step ' + (i + 1) + '"', 's q') + '</div>';
+    }).join('') + '<div class="bar">' + setBtn('Add a step', 'data-step-add="1"', 's') + '</div><p class="hint">In a step, {{name}} becomes the name you give when you start one.</p><p class="bad" data-form-error="1" role="alert"></p></div>';
   }
   function setStruck(cs) {
     if (!cs || !cs.length) return '';
@@ -2207,7 +2309,7 @@
     function pass(l, f) { return l.error ? setPill('Failed', 'r') + ' ' + esc(l.error) : f(l); }
     function down(l) { return l.down && (l.down.at || l.down.update_id) ? setPill('Down', 'r') + ' ' : ''; }
     var g = d.generator_last || {}, rc = d.reconcile_last || {}, ex = d.exec_last || {}, tl = d.telegram_last || {}, cl = d.chat_last || {}, ml = d.mail_last || {}, rl = d.read_last || {}, bl = d.browsing_last || {};
-    var tr = (d.travel_last || {}).next || {}, br = d.brief_last || {}, rv = d.review_last || {}, wl = d.weather_last || {}, pl = d.parks_last || {}, sl = d.search_last || {}, cal = d.calendar_last || {};
+    var tv = d.travel_last || {}, tr = tv.next || {}, br = d.brief_last || {}, rv = d.review_last || {}, wl = d.weather_last || {}, pl = d.parks_last || {}, sl = d.search_last || {}, cal = d.calendar_last || {};
     var exMore = (ex.failed || []).map(function (f) { return '<div class="bad">Failed: ' + esc(f.title || f.id || '') + ' <span class="muted">' + esc(f.note || '') + '</span></div>'; }).join('') +
       (ex.missing || []).map(function (m) { return '<div class="bad">The ' + esc(m) + ' desk is not installed. What it would carry out stays approved for another executor.</div>'; }).join('') + setNotes(ex);
     var lines = [
@@ -2220,7 +2322,7 @@
       ['Mail', ml.at, down(ml) + (ml.changed || 0) + ' messages, read ' + (ml.read || 0) + ', filed ' + (ml.filed || 0), 'data-mail-wake="1"', setNotes(ml)],
       ['Text you hand in', rl.at, down(rl) + 'Read ' + (rl.read || 0) + ', filed ' + (rl.filed || 0), 'data-read-wake="1"', setNotes(rl)],
       ['Browsing', bl.pass_at, (bl.unread || 0) + ' new pages, ' + (bl.sent || 0) + ' read by the model, ' + (bl.filed || 0) + ' filed', 'data-browsing-wake="1"', setNotes(bl)],
-      ['Time to leave', tr.starts, tr.name ? 'Next: ' + esc(tr.name) + ', leave by ' + fmtTime(tr.leave_by) : 'Nothing to leave for', 'data-travel-wake="1"'],
+      ['Time to leave', tv.at, tr.name ? 'Next: ' + esc(tr.name) + ', leave by ' + fmtTime(tr.leave_by) : 'Nothing to leave for', 'data-travel-wake="1"'],
       ['Daily brief', br.at, br.at ? 'For ' + esc(br.day || '') + ', ' + Object.keys(br.tags || {}).length + ' actions tagged' : '', 'data-brief-wake="1"', setNotes(br)],
       ['Week review', rv.at, rv.at ? 'Written' : '', 'data-review-wake="1"'],
       ['Weather', wl.forecast_at, wl.forecast_at ? (wl.alerts || 0) + ' alerts' : esc(wl.note || ''), ''],
@@ -2262,6 +2364,7 @@
     }).join('') + '</tbody></table></div>' + (hits.length > 100 ? '<p class="hint">' + (hits.length - 100) + ' more. Type a word to narrow.</p>' : '');
   }
   function setJson(title, id, doc, hint) {
+    if (!doc || typeof doc !== 'object') return card(title, '<p class="hint">' + hint + '</p><p class="bad">The ' + id + ' could not be read, so it cannot be changed here now. Open this page again to try once more.</p>', { icon: 'code' });
     return card(title, '<p class="hint">' + hint + '</p><textarea class="i json" id="' + id + '" rows="14" aria-label="' + id + '.json">' + esc(JSON.stringify(doc, null, 2)) + '</textarea>' +
       '<div class="bar">' + setBtn('Save ' + id, 'data-save="' + id + '"', 'p') + '<span class="hint">Nothing changes until you save.</span></div>', { icon: 'code' });
   }
@@ -2271,7 +2374,7 @@
     doc = obj(doc);
     var out;
     if (tab === 'rules') {
-      out = '<div id="rules-slot">' + setRules(doc.policy) + '</div><div id="templates-slot">' + setTemplates(null) + '</div>' + setStruck(doc.corrections);
+      out = setAuto(doc.policy) + '<div id="rules-slot">' + setRules(doc.policy) + '</div><div id="templates-slot">' + setTemplates(null) + '</div>' + setStruck(doc.corrections) + setPush(doc.policy);
     } else if (tab === 'readers') {
       var l = obj(doc.chat_lists);
       out = setTelegram(doc.telegram, doc.telegram_last) + setChat(doc.chat, doc.chat_last, l.dms, l.channels) + setMail(doc.mail, doc.mail_last) + setBrowsing(doc.browsing, doc.browsing_last, doc.browsing_interests) + setRead(doc.read, doc.read_last);
@@ -2302,18 +2405,25 @@
     (fields || []).forEach(function (f) { if (JSON.stringify(f.now) !== JSON.stringify(f.was)) out[f.key] = f.now; });
     return out;
   }
-  // draftsApply(drafts, fields, skip): what to put back on a page just drawn.
-  // fields: [{ key, was }]. A key that is no longer drawn, or already holds
-  // the draft, or starts with skip (the form just saved), is left alone.
-  function draftsApply(drafts, fields, skip) {
+  // draftsApply(drafts, fields): what to put back on a page just drawn.
+  // fields: [{ key, was }]. A key that is no longer drawn, or already
+  // holds the draft, is left alone.
+  function draftsApply(drafts, fields) {
     var out = [];
     (fields || []).forEach(function (f) {
-      if (!Object.prototype.hasOwnProperty.call(drafts || {}, f.key) || (skip && f.key.indexOf(skip) === 0)) return;
+      if (!Object.prototype.hasOwnProperty.call(drafts || {}, f.key)) return;
       if (JSON.stringify(drafts[f.key]) !== JSON.stringify(f.was)) out.push({ key: f.key, value: drafts[f.key] });
     });
     return out;
   }
-  Object.assign(render, { settingsTab: settingsTab, logTable: logTable, setRules: setRules, setTemplates: setTemplates, setReins: setReins, draftsOf: draftsOf, draftsApply: draftsApply });
+  // draftsDrop(drafts, saved): the drafts without those a save sent as they
+  // stand. What was typed after the save differs from it, and is kept.
+  function draftsDrop(drafts, saved) {
+    var out = {};
+    Object.keys(drafts || {}).forEach(function (k) { if (!saved || !(k in saved) || JSON.stringify(saved[k]) !== JSON.stringify(drafts[k])) out[k] = drafts[k]; });
+    return out;
+  }
+  Object.assign(render, { settingsTab: settingsTab, logTable: logTable, setRules: setRules, setTemplates: setTemplates, setReins: setReins, draftsOf: draftsOf, draftsApply: draftsApply, draftsDrop: draftsDrop, policyWith: policyWith, ruleFrom: ruleFrom, templateRows: templateRows, stepOut: stepOut, templateFrom: templateFrom, templateId: templateId, templateForm: templateForm });
 
   if (typeof module !== 'undefined' && module.exports) { module.exports = render; }
   if (typeof document === 'undefined') { return; }
@@ -4187,7 +4297,7 @@
       if ((a.dataset.area || a.dataset.bar) === r.area) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
     var list = tabList(r.area, lastState);
-    if (tabsEl) { tabsEl.innerHTML = tabs(r.area, list, r.tab); tabsEl.hidden = !list.length; }
+    if (tabsEl) { tabsEl.innerHTML = tabs(r.area, list, r.tab); tabsEl.hidden = !list.length; tabsEl.parentNode.classList.toggle('railed', r.area === 'settings'); }
     var a = AREAS.filter(function (x) { return x.id === r.area; })[0];
     document.title = (a ? a.label + ' \u00b7 ' : '') + 'orrery';
     if (moreEl) { moreEl.hidden = true; }
@@ -4285,19 +4395,20 @@
   // ---- area: settings ----
   DRAW.settings = function (v, d, show) {
     var tab = tabList('settings').some(function (t) { return t[0] === v.r.tab; }) ? v.r.tab : 'assistant';
+    var root = settingsRoot(), wasTab = root ? root.dataset.settingsTab : '';
     var drew = show(settingsTab(tab, d, ownerInfo));
     if (drew) {
-      var fresh = savedForm && Date.now() - savedForm.at < 300000 && !statusEl.classList.contains('bad') ? savedForm.skip : '';
+      if (savedForm && Date.now() - savedForm.at < 300000 && !statusEl.classList.contains('bad')) settingsDrafts[savedForm.tab] = draftsDrop(settingsDrafts[savedForm.tab], savedForm.saved);
       savedForm = null;
-      fillCalendars(); fillTemplates(); fillReins(); fillLog();
-      applyDrafts(fresh);
+      fillCalendars(); fillTemplates(); fillReins(); fillLog(wasTab !== tab);
+      applyDrafts();
     }
     return drew;
   };
   // What was typed and not saved is kept for each group as it is typed, so
-  // opening another group, or a refresh, puts it back. A form that was just
-  // saved is not put back: the ship holds it now.
-  var settingsDrafts = {}, savedForm = null, logHeld = null;
+  // opening another group, or a refresh, puts it back. What a save sent is
+  // not put back: the ship holds it now.
+  var settingsDrafts = {}, savedForm = null, logHeld = null, logWord = '';
   function settingsRoot() { return view.querySelector('[data-settings-tab]'); }
   function settingsFields() {
     var root = settingsRoot(), out = [];
@@ -4330,12 +4441,12 @@
     Object.keys(old).forEach(function (k) { if (!here[k] && !(k in next)) next[k] = old[k]; });
     settingsDrafts[tab] = next;
   }
-  function applyDrafts(skip) {
+  function applyDrafts() {
     var root = settingsRoot();
     if (!root) return;
     var tab = root.dataset.settingsTab, drafts = settingsDrafts[tab] || {}, fields = settingsFields(), byKey = {};
     fields.forEach(function (f) { byKey[f.key] = f; });
-    var todo = draftsApply(drafts, fields.map(function (f) { return { key: f.key, was: f.was }; }), skip);
+    var todo = draftsApply(drafts, fields.map(function (f) { return { key: f.key, was: f.was }; }));
     todo.forEach(function (t) {
       var f = byKey[t.key];
       if (f.kind) {
@@ -4345,7 +4456,6 @@
       } else if (f.el.type === 'checkbox' || f.el.type === 'radio') f.el.checked = !!t.value;
       else f.el.value = t.value;
     });
-    if (skip) Object.keys(drafts).forEach(function (k) { if (k.indexOf(skip) === 0) delete drafts[k]; });
     if (todo.length) { dirty = true; edits += 1; }
     noteDrafts();
   }
@@ -4354,26 +4464,98 @@
   view.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('button');
     if (b && settingsRoot() && Object.keys(b.dataset).some(function (k) { return k.indexOf('save') === 0; })) {
-      var host = b.closest('#generator, #telegram, #chat, #mail, #read, #browsing, #travel, #rhythm, #outdoors, #search, #reins-card, #prefs');
-      savedForm = { at: Date.now(), skip: b.dataset.save ? '#' + b.dataset.save : host ? (host.id === 'prefs' ? '#pref-' : host.id === 'reins-card' ? '#reins-card/' : '#' + host.id + '/') : '' };
+      var host = b.closest('#generator, #telegram, #chat, #mail, #read, #browsing, #travel, #rhythm, #outdoors, #search, #reins-card, #prefs, #approve-form, #push-form');
+      var skip = b.dataset.save ? '#' + b.dataset.save : host ? (host.id === 'prefs' ? '#pref-' : host.id === 'reins-card' ? '#reins-card/' : '#' + host.id + '/') : '', saved = {};
+      noteDrafts();
+      var tab = settingsRoot().dataset.settingsTab, held = settingsDrafts[tab];
+      if (skip) Object.keys(held).forEach(function (k) { if (k.indexOf(skip) === 0) saved[k] = held[k]; });
+      savedForm = { at: Date.now(), tab: tab, saved: saved };
     }
     setTimeout(noteDrafts, 0);
   });
-  // the write log is read when Advanced opens, and filtered where it is
-  function fillLog() {
+  // the write log is asked for when Advanced opens, drawn from what is held
+  // on a refresh, and narrowed where it is
+  function drawLog() { var slot = document.getElementById('log-rows'); if (slot) slot.innerHTML = logTable(logHeld, logWord); }
+  function fillLog(opened) {
     if (!document.getElementById('log-rows')) return;
-    api('/log').then(function (list) {
-      logHeld = list;
-      var now = document.getElementById('log-rows'), q = view.querySelector('[data-search="log"]');
-      if (now) now.innerHTML = logTable(list, q ? q.value : '');
-    }).catch(function (e) {
+    if (opened) logWord = '';
+    var q = view.querySelector('[data-search="log"]');
+    if (q) q.value = logWord;
+    if (logHeld) drawLog();
+    if (logHeld && !opened) return;
+    api('/log').then(function (list) { logHeld = list; drawLog(); }).catch(function (e) {
       var now = document.getElementById('log-rows');
       if (now) now.innerHTML = '<p class="bad">The log could not be read: ' + esc(String(e.message || e)) + '. The rest of Settings still works.</p>';
     });
   }
   view.addEventListener('input', function (e) {
-    var el = e.target, slot = document.getElementById('log-rows');
-    if (el && el.dataset && el.dataset.search === 'log' && slot && logHeld) slot.innerHTML = logTable(logHeld, el.value);
+    var el = e.target;
+    if (el && el.dataset && el.dataset.search === 'log') { logWord = el.value; if (logHeld) drawLog(); }
+  });
+  // the rules group: the policy is read again before a save, so only what the form shows changes
+  function savePolicy(b, change) {
+    working(b, 'saving');
+    api('/policy').then(function (pol) {
+      if (!pol || typeof pol !== 'object') throw new Error('the policy could not be read');
+      return post('/policy', policyWith(pol, change), 'PUT');
+    }).then(function () { unsettled(b); dirty = false; say('rules saved'); refresh(true); }).catch(function (e) { unsettled(b); oops(e); });
+  }
+  var ruleBodies = [], editing = null;
+  function formError(text) { var el = dlgEl.querySelector('[data-form-error]'); if (el) el.textContent = text; }
+  function drawTemplate(focus) {
+    openDialog(editing.id ? 'Edit a template' : 'New template', templateForm(editing.name, editing.rows), [{ label: 'Cancel' }, { label: 'Save it', attr: 'data-template-save' }]);
+    var all = dlgEl.querySelectorAll(focus);
+    if (all.length) all[all.length - 1].focus();
+  }
+  function readTemplate() {
+    editing.name = dlgEl.querySelector('[name="template_name"]').value;
+    var titles = dlgEl.querySelectorAll('[name="step_title"]'), afters = dlgEl.querySelectorAll('[name="step_after"]');
+    editing.rows = editing.rows.map(function (r, i) { return Object.assign({}, r, { title: titles[i].value, after: afters[i].value }); });
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('button');
+    if (!b || b.disabled) return;
+    if (b.dataset.saveAuto) {
+      var boxes = Array.prototype.slice.call(view.querySelectorAll('[data-auto-kind]')), kind = function (x) { return x.dataset.autoKind; };
+      savePolicy(b, { shown: boxes.map(kind), on: boxes.filter(function (x) { return x.checked; }).map(kind) });
+    } else if (b.dataset.savePush) {
+      var val = function (n) { return view.querySelector('#push-form [name="' + n + '"]').value.trim(); };
+      if (!/^[1-9]\d*$/.test(val('retention_days'))) { say('keep old facts for: give a number of days, 1 or more', true); return; }
+      savePolicy(b, { push: val('push'), retention_days: val('retention_days'), sensitive: val('sensitive') });
+    } else if (b.dataset.newRule) {
+      (lastState ? Promise.resolve(lastState) : api('/state')).then(function (s) {
+        ruleBodies = s.bodies || [];
+        openDialog('New rule', ruleForm(ruleBodies), [{ label: 'Cancel' }, { label: 'Keep the rule', attr: 'data-rule-save' }]);
+      }).catch(oops);
+    } else if (b.dataset.ruleSave) {
+      var f = function (n) { return dlgEl.querySelector('[name="rule_' + n + '"]'); };
+      var made = ruleFrom({ effect: f('effect').value, kind: f('kind').value, about: f('about').value, until: f('until').value, closes: f('closes').checked }, ruleBodies);
+      if (made.error) { formError(made.error); return; }
+      b.disabled = true;
+      post('/rules', made.rule).then(function () { closeDialog(); say('rule kept'); fillRules(); }).catch(function (err) { b.disabled = false; formError(String(err.message || err)); });
+    } else if (b.dataset.editTemplate !== undefined) {
+      var id = b.dataset.editTemplate;
+      api('/templates').then(function (all) {
+        var doc = id ? obj(obj(all)[id]) : {};
+        editing = { id: id, held: obj(all), doc: doc, name: doc.name || '', rows: id ? templateRows(doc) : [{ step: {}, title: '', after: '' }] };
+        drawTemplate('[name="template_name"]');
+      }).catch(oops);
+    } else if (b.dataset.stepAdd) {
+      readTemplate();
+      editing.rows.push({ step: {}, title: '', after: editing.rows.length ? String(editing.rows.length - 1) : '' });
+      drawTemplate('[name="step_title"]');
+    } else if (b.dataset.stepOut !== undefined) {
+      readTemplate();
+      editing.rows = stepOut(editing.rows, Number(b.dataset.stepOut));
+      drawTemplate('[data-step-add]');
+    } else if (b.dataset.templateSave) {
+      readTemplate();
+      if (!editing.name.trim()) { formError('Give it a name.'); return; }
+      var tmpl = templateFrom(editing.doc, editing.name, editing.rows);
+      if (!tmpl.steps.length) { formError('Give it at least one step.'); return; }
+      b.disabled = true;
+      post('/templates/' + seg(editing.id || templateId(editing.name, editing.held)), tmpl, 'PUT').then(function () { closeDialog(); say('template saved'); fillTemplates(); }).catch(function (err) { b.disabled = false; formError(String(err.message || err)); });
+    }
   });
   // clicks: settings
 
