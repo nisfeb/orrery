@@ -20,6 +20,12 @@
 - Two flaky key checks had one cause: the ship answers `/act` up to two seconds before the row is in `GET /actions`, on both kernels. The test now waits for the row.
 - The prompt drift step fails the same way on `main`: the shared prompt checkout is from 22 September.
 - Wave 3 scripts in `~/fleet/oui`: `ui-keys.mjs` (keyboard alone), `speed.mjs` (old page against new over the same ship), `shots.mjs` (every screen).
+- The deleted id fault (key-matrix note above) is the kernel's, fixed in grubbery b8a803d1 and c3a9a693. Pair 2's kernel has both, and `remake2.sh` proves it there. The gate kernel on pairs 1 and 3 does not, so the full API gate fails on them (37 checks from one lost body) and only counts on pair 2.
+- Task 14 fixes after the first sweep: the tab bar marks Spheres on a sphere's pages, phone headings stay whole, and the map fits a phone with names that do not cover each other. Page test 584. The build is d6808e3, on all six ships.
+- Two test races fixed: sphere-matrix read the preview before a row was held, and co-owner-matrix shared a body before the ship had filed it. Both pass alone on pair 2.
+- Passed on pair 2: sphere, co-owner, key, twins, situation, location, pairing, sharing. MCP fails the known 36. Passed on pair 1: page-smoke and quiet-gate.
+- Speed, old page to new, in ms: first screen 1948 to 2797, Inbox 1008 to 803, Graph 1125 to 1101, Everything 1894 to 950, Single shares 10218 to 1320. Spheres is slower, 466 to 1276, because it now reads who each sphere is shared with. The plan wanted no area slower, so the owner should hear this.
+- Running: `pair2.sh`, log `~/fleet/oui/logs/pair2-chain.log`. The full API gate twice, then the ship share gate both ways. Not run: the check with the main ship not answering, which needs the owner's yes to stop a ship.
 
 ## State
 
