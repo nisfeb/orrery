@@ -54,7 +54,7 @@ def mcp(base, jar, tool_name, tool_args):
             'arguments': {
                 'tool_name': tool_name,
                 'tool_args': tool_args,
-                'path': '/apps/shell/desks/orrery.desk/desk',
+                'path': gate.app(base, jar) + '/tools',
             },
         },
     }
