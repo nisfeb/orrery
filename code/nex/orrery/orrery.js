@@ -6346,8 +6346,8 @@
       post('/templates/' + seg(tmplEdit.id || templateId(tmplEdit.name, tmplEdit.held)), tmpl, 'PUT').then(function () { closeDialog(); say('template saved'); fillTemplates(); }).catch(function (err) { b.disabled = false; formError(String(err.message || err)); });
     }
   });
-  loadOwners().then(function () { refresh(true); });
-  api('/dumps').then(updateDumpBadge).catch(function () {});
+  // the ship answers one request at a time: the menu's count waits behind the screen
+  loadOwners().then(function () { refresh(true); api('/dumps').then(updateDumpBadge).catch(function () {}); });
   stream();
   setInterval(function () { if (!document.hidden) refresh(); }, 60000);
 })();
