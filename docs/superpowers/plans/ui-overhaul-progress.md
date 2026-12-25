@@ -30,6 +30,9 @@
 - Browser runs repeated on pair 1 after e8d73a4, all passing: keyboard, World, Today, Settings, sharing, page-smoke, and a write from a second client shown on an open page in 2.4 s (`ui-second.mjs`).
 - Key and co-owner cannot pass on pair 3 any more: a stopped API run used up `thing/subaru` there, and a share left over blocks the pairing. Pair 2 is the ship that counts.
 - Running: `pair2k.sh`, log `~/fleet/oui/logs/pair2k.log`, build 2ce7d97. The full API gate two or three times until two in a row pass, the ship share gate both ways, then every other matrix. Not run: the check with the main ship not answering, which needs the owner's yes to stop a ship.
+- Browser runs on the final build 2ce7d97, all passing: World, Today, sharing, keyboard and Settings on pair 1, page-smoke and the second client on pair 3. Settings failed twice because an API run had left the policy with no `sensitive` list and the save writes an empty one. The ship reads both as none, so the script now accepts that.
+- API run 1 on 2ce7d97 had two test races, not ship faults: a count was read before the pass had written its record. Both checks now wait (656da4f, e3ec991). Run 1 does not count, so runs 2 and 3 must both pass.
+- Location cannot pass on pair 3 or pair 1: it deletes and remakes the people carrying the other ship, and the gate kernel cannot remake a deleted id. It counts on pair 2.
 
 ## State
 
