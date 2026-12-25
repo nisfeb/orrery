@@ -6334,17 +6334,17 @@
       return post('/policy', policyWith(pol, change), 'PUT');
     }).then(function () { unsettled(b); dirty = false; say('rules saved'); refresh(true); }).catch(function (e) { unsettled(b); oops(e); });
   }
-  var ruleBodies = [], editing = null;
+  var ruleBodies = [], tmplEdit = null;
   function formError(text) { var el = dlgEl.querySelector('[data-form-error]'); if (el) el.textContent = text; }
   function drawTemplate(focus) {
-    openDialog(editing.id ? 'Edit a template' : 'New template', templateForm(editing.name, editing.rows), [{ label: 'Cancel' }, { label: 'Save it', attr: 'data-template-save' }]);
+    openDialog(tmplEdit.id ? 'Edit a template' : 'New template', templateForm(tmplEdit.name, tmplEdit.rows), [{ label: 'Cancel' }, { label: 'Save it', attr: 'data-template-save' }]);
     var all = dlgEl.querySelectorAll(focus);
     if (all.length) all[all.length - 1].focus();
   }
   function readTemplate() {
-    editing.name = dlgEl.querySelector('[name="template_name"]').value;
+    tmplEdit.name = dlgEl.querySelector('[name="template_name"]').value;
     var titles = dlgEl.querySelectorAll('[name="step_title"]'), afters = dlgEl.querySelectorAll('[name="step_after"]');
-    editing.rows = editing.rows.map(function (r, i) { return Object.assign({}, r, { title: titles[i].value, after: afters[i].value }); });
+    tmplEdit.rows = tmplEdit.rows.map(function (r, i) { return Object.assign({}, r, { title: titles[i].value, after: afters[i].value }); });
   }
   document.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('button');
@@ -6371,24 +6371,24 @@
       var id = b.dataset.editTemplate;
       api('/templates').then(function (all) {
         var doc = id ? obj(obj(all)[id]) : {};
-        editing = { id: id, held: obj(all), doc: doc, name: doc.name || '', rows: id ? templateRows(doc) : [{ step: {}, title: '', after: '' }] };
+        tmplEdit = { id: id, held: obj(all), doc: doc, name: doc.name || '', rows: id ? templateRows(doc) : [{ step: {}, title: '', after: '' }] };
         drawTemplate('[name="template_name"]');
       }).catch(oops);
     } else if (b.dataset.stepAdd) {
       readTemplate();
-      editing.rows.push({ step: {}, title: '', after: editing.rows.length ? String(editing.rows.length - 1) : '' });
+      tmplEdit.rows.push({ step: {}, title: '', after: tmplEdit.rows.length ? String(tmplEdit.rows.length - 1) : '' });
       drawTemplate('[name="step_title"]');
     } else if (b.dataset.stepOut !== undefined) {
       readTemplate();
-      editing.rows = stepOut(editing.rows, Number(b.dataset.stepOut));
+      tmplEdit.rows = stepOut(tmplEdit.rows, Number(b.dataset.stepOut));
       drawTemplate('[data-step-add]');
     } else if (b.dataset.templateSave) {
       readTemplate();
-      if (!editing.name.trim()) { formError('Give it a name.'); return; }
-      var tmpl = templateFrom(editing.doc, editing.name, editing.rows);
+      if (!tmplEdit.name.trim()) { formError('Give it a name.'); return; }
+      var tmpl = templateFrom(tmplEdit.doc, tmplEdit.name, tmplEdit.rows);
       if (!tmpl.steps.length) { formError('Give it at least one step.'); return; }
       b.disabled = true;
-      post('/templates/' + seg(editing.id || templateId(editing.name, editing.held)), tmpl, 'PUT').then(function () { closeDialog(); say('template saved'); fillTemplates(); }).catch(function (err) { b.disabled = false; formError(String(err.message || err)); });
+      post('/templates/' + seg(tmplEdit.id || templateId(tmplEdit.name, tmplEdit.held)), tmpl, 'PUT').then(function () { closeDialog(); say('template saved'); fillTemplates(); }).catch(function (err) { b.disabled = false; formError(String(err.message || err)); });
     }
   });
   // clicks: settings

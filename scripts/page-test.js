@@ -1548,8 +1548,8 @@ ok('ship text is escaped in every group', setTabs.every((t) => { const h = rende
 ok('the cards the Journal may still call keep their signatures', ['function briefCard(last) {', 'function weekCard(w) {', 'function readCard(c, last) {', 'function browsingCard(c, last, interests) {'].every((t) => src.includes(t)));
 
 // text typed in one group survives opening another, and a refresh
-const f1 = [{ key: '#generator/model', now: 'b', was: 'a' }, { key: '#generator/url', now: 'u', was: 'u' }, { key: '#telegram/enabled', now: true, was: false }];
-ok('a draft is only what differs from what was drawn', JSON.stringify(render.draftsOf(f1)) === JSON.stringify({ '#generator/model': 'b', '#telegram/enabled': true }));
+const drew1 = [{ key: '#generator/model', now: 'b', was: 'a' }, { key: '#generator/url', now: 'u', was: 'u' }, { key: '#telegram/enabled', now: true, was: false }];
+ok('a draft is only what differs from what was drawn', JSON.stringify(render.draftsOf(drew1)) === JSON.stringify({ '#generator/model': 'b', '#telegram/enabled': true }));
 ok('a draft comes back where the field is drawn again and holds something else', JSON.stringify(render.draftsApply({ '#generator/model': 'b', '#chat/model': 'q', '#mail/model': 'same' }, [{ key: '#generator/model', was: 'a' }, { key: '#mail/model', was: 'same' }])) === JSON.stringify([{ key: '#generator/model', value: 'b' }]));
 ok('a form that was just saved is not restored, the others are', JSON.stringify(render.draftsDrop({ '#generator/api_key': 'sk-x', '#telegram/model': 'm' }, { '#generator/api_key': 'sk-x' })) === JSON.stringify({ '#telegram/model': 'm' }));
 ok('what was typed after the save is kept', JSON.stringify(render.draftsDrop({ '#rhythm/brief_at': '08:00', '#rhythm/per_window': '3' }, { '#rhythm/brief_at': '07:00', '#rhythm/per_window': '3' })) === JSON.stringify({ '#rhythm/brief_at': '08:00' })
@@ -1596,5 +1596,16 @@ ok('taking a step out moves what waited on the others and frees what waited on i
 ok('a step may only wait for one before it, and its words are escaped', (() => { const h = render.templateForm('A<b>', render.templateRows({ steps: [{ title: '<i>' }, { title: 'two', depends_on_step: 0 }] }));
   const sel = h.split('name="step_after"'); return !h.includes('<i>') && !h.includes('A<b>') && !sel[1].split('</select>')[0].includes('value="0"') && sel[2].includes('<option value="0" selected>'); })());
 ok('a new template gets a free id the ship takes', render.templateId('Weekend Trip!', {}) === 'weekend-trip' && render.templateId('Weekend trip', { 'weekend-trip': {}, 'weekend-trip-2': {} }) === 'weekend-trip-3' && /^[a-z0-9-]+$/.test(render.templateId('\u65c5', {})));
+
+// a second function or var of one name silently replaces the first
+const named = {};
+src.split('\n').forEach((line) => {
+  const one = /^  (?:function|var) ([\w$]+)/.exec(line);
+  if (!one) return;
+  const all = [one[1]].concat(line.startsWith('  var ') ? [...line.matchAll(/, ([A-Za-z_$][\w$]*) = /g)].map((x) => x[1]) : []);
+  all.forEach((x) => { named[x] = (Object.hasOwn(named, x) ? named[x] : 0) + 1; });
+});
+const twice = Object.keys(named).filter((x) => named[x] > 1);
+ok('no name is declared twice in the page' + (twice.length ? ': ' + twice.join(', ') : ''), twice.length === 0);
 
 console.log('ALL OK (' + n + ' checks)');
