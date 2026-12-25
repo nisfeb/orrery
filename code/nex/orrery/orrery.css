@@ -281,6 +281,18 @@ textarea.i.i { min-height: 84px; resize: vertical; }
 .wc select.i[data-merge-into] { width: auto; max-width: 100%; }
 @media (max-width: 600px) { .wc .canvas svg { min-width: 560px; } .wc .canvas { overflow-x: auto; } }
 /* ==== area: capture and journal ==== */
+.wc .brief-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+.wc .row[data-journal-day], .wc .row[data-journal-week] { cursor: pointer; }
+.wc pre { margin: 0; background: var(--surface-muted); border: 1px solid var(--border); border-radius: 12px; padding: 12px; font: 12.5px/1.55 var(--mono); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.wc .bars { display: flex; align-items: flex-end; gap: 4px; height: 90px; }
+.wc .bar-i { flex: 1; height: 100%; display: flex; align-items: flex-end; border-radius: 4px; }
+.wc .bar-i i { display: block; width: 100%; background: var(--accent); border-radius: 4px 4px 0 0; opacity: .8; }
+.wc .bar-i:hover i { opacity: 1; }
+.wc textarea.i#dump-text { min-height: 12rem; font: 13px/1.4 var(--mono); }
+.wc #dump-lists > .card + .card { margin-top: 1rem; }
+.wc #dump-lists label.field { display: flex; flex-wrap: wrap; gap: 4px 8px; max-width: 100%; }
+.wc #dump-lists :is(select, input) { min-width: 0; max-width: 100%; }
+.wc #dump-lists .dump-item { border-top: 1px solid var(--border); }
 /* ==== area: settings ==== */
 
 /* ==== the screens from before the overhaul, until each area redoes its own ==== */
