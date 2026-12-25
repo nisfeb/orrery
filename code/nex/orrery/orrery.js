@@ -2670,6 +2670,11 @@
   var READERS_LINK = '<a href="#settings/readers">Settings</a>', DAY_LINK = '<a href="#settings/day">Settings</a>';
   function cjHead(title, right) { return '<div class="bar"><h1>' + esc(title) + '</h1><span class="grow"></span>' + (right || '') + '</div>'; }
   function cjDay(s) { return String(s || '').slice(0, 10); }
+  // a day as the headings read it: Thursday 24 December, or 24 Dec short, or Today
+  function dayDate(s) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; }
+  function dayWords(s, noWeekday) { var d = dayDate(s); return d ? (noWeekday ? '' : DAYS[d.getDay()] + ' ') + d.getDate() + ' ' + MONTHS[d.getMonth()] : String(s || ''); }
+  function dayShort(s) { var d = dayDate(s); return d ? d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3) : String(s || ''); }
+  function isToday(s) { var d = dayDate(s), n = new Date(); return !!d && d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate(); }
 
   function captureDumpForm(st) {
     var sits = ((st && st.bodies) || []).filter(function (b) { return b.kind === 'situation' || b.kind === 'activity'; })
@@ -2804,12 +2809,12 @@
     var b = d.picked || d.brief_last, latest = !d.picked, days = ((d.briefs && d.briefs.days) || []).filter(function (x) { return !b || x !== b.day; }).slice(0, 14);
     var main = !b || !b.day
       ? card('Brief', '<div class="empty">' + icon('journal') + '<p>No brief yet. Turn it on under Your day in ' + DAY_LINK + ', or make one now.</p>' + wcBtn('Make one now', 'data-brief-wake="1"', 'p') + '</div>', { icon: 'journal' })
-      : card('Brief for ' + b.day, '<div class="brief-text">' + esc(b.text || '') + '</div>' + (latest && b.map ? '<p><img class="brief-map" alt="Today\'s stops on a map" src="' + API + '/brief/map?at=' + encodeURIComponent(b.at || '') + '"></p>' : '') +
+      : card('Brief for ' + dayWords(b.day), '<div class="brief-text">' + esc(b.text || '') + '</div>' + (latest && b.map ? '<p><img class="brief-map" alt="Today\'s stops on a map" src="' + API + '/brief/map?at=' + encodeURIComponent(b.at || '') + '"></p>' : '') +
         briefLines(b).map(function (n) { return '<p class="muted">' + esc(n) + '</p>'; }).join('') + '<p class="hint">Made ' + fmtTime(b.at) + (b.tags ? '. ' + Object.keys(b.tags).length + ' actions tagged' : '') + '.</p>',
         { icon: 'journal', right: latest ? wcBtn('Make again', 'data-brief-wake="1"', 's') : wcBtn('Back to the latest', 'data-journal-day=""', 's') });
     var sent = (d.nudge && d.nudge.sent) || [];
     return '<div class="cols"><div class="col">' + main + '</div><div class="col">' +
-      card('Earlier days', wcRows(days.map(function (x) { return '<button type="button" class="row" data-journal-day="' + esc(x) + '"><span class="dot"></span><span class="m"><b>' + esc(x) + '</b></span></button>'; }), 'No earlier briefs are kept.'), { icon: 'clock' }) +
+      card('Earlier days', wcRows(days.map(function (x) { return '<button type="button" class="row" data-journal-day="' + esc(x) + '"><span class="dot"></span><span class="m"><b>' + esc(dayWords(x)) + '</b></span></button>'; }), 'No earlier briefs are kept.'), { icon: 'clock' }) +
       '<div id="evening-slot">' + card('Evening review', '<p class="muted">Looking\u2026</p>', { icon: 'moon' }) + '</div>' +
       card('Pushed to your phone' + (sent.length && d.nudge.day ? ' on ' + d.nudge.day : ''), wcRows(sent.map(function (n) { return wcRow('g', esc(n.title || ''), n.at ? fmtTime(n.at) : '', ''); }), 'Nothing pushed yet.'), { icon: 'spark' }) +
       '<div id="weather-slot"></div></div></div>';
@@ -2818,9 +2823,9 @@
     var r = d.picked || d.review_last, latest = !d.picked, weeks = ((d.reviews && d.reviews.days) || []).filter(function (x) { return !r || x !== r.day; }).slice(0, 12);
     var main = !r || !r.day
       ? card('Week', '<div class="empty">' + icon('journal') + '<p>No review yet. It is written on Sunday when you turn it on under Your day in ' + DAY_LINK + '.</p>' + wcBtn('Make the review now', 'data-review-wake="1"', 'p') + '</div>', { icon: 'journal' })
-      : card('Week to ' + r.day, '<div class="brief-text">' + esc(r.text || '') + '</div>' + (r.line ? '<p class="sec" style="margin-top:8px">' + esc(r.line) + '</p>' : '') + '<p class="hint">Made ' + fmtTime(r.at) + '.</p>',
+      : card('Week to ' + dayWords(r.day), '<div class="brief-text">' + esc(r.text || '') + '</div>' + (r.line ? '<p class="sec" style="margin-top:8px">' + esc(r.line) + '</p>' : '') + '<p class="hint">Made ' + fmtTime(r.at) + '.</p>',
         { icon: 'journal', right: latest ? wcBtn('Make now', 'data-review-wake="1"', 's') : wcBtn('Back to the latest', 'data-journal-week=""', 's') });
-    return '<div class="cols">' + main + card('Earlier weeks', wcRows(weeks.map(function (x) { return '<button type="button" class="row" data-journal-week="' + esc(x) + '"><span class="dot"></span><span class="m"><b>To ' + esc(x) + '</b></span></button>'; }), 'No earlier reviews are kept.'), { icon: 'clock' }) + '</div>';
+    return '<div class="cols">' + main + card('Earlier weeks', wcRows(weeks.map(function (x) { return '<button type="button" class="row" data-journal-week="' + esc(x) + '"><span class="dot"></span><span class="m"><b>To ' + esc(dayWords(x, true)) + '</b></span></button>'; }), 'No earlier reviews are kept.'), { icon: 'clock' }) + '</div>';
   }
   function dayList(store) {
     var m = store && typeof store === 'object' && !Array.isArray(store) ? store : {};
@@ -2834,8 +2839,8 @@
     var max = Math.max.apply(null, vals.filter(function (v) { return typeof v === 'number'; }).concat([0]));
     return '<div class="bars">' + vals.map(function (v, i) {
       var has = typeof v === 'number' && max > 0;
-      return '<span class="bar-i" role="img" aria-label="' + esc(days[i] + ': ' + (typeof v === 'number' ? fmt(v) : 'nothing')) + '" title="' + esc(days[i] + ': ' + (typeof v === 'number' ? fmt(v) : 'nothing')) + '"><i style="height:' + (has ? Math.max(3, Math.round(100 * v / max)) : 0) + '%"></i></span>';
-    }).join('') + '</div><div class="bar xs mut" style="justify-content:space-between;margin-top:4px"><span>' + esc(days[0] || '') + '</span><span>' + esc(days[days.length - 1] || '') + '</span></div>';
+      return '<span class="bar-i" role="img" aria-label="' + esc(dayShort(days[i]) + ': ' + (typeof v === 'number' ? fmt(v) : 'nothing')) + '" title="' + esc(dayShort(days[i]) + ': ' + (typeof v === 'number' ? fmt(v) : 'nothing')) + '"><i style="height:' + (has ? Math.max(3, Math.round(100 * v / max)) : 0) + '%"></i></span>';
+    }).join('') + '</div><div class="bar xs mut" style="justify-content:space-between;margin-top:4px"><span>' + esc(days[0] ? dayShort(days[0]) : '') + '</span><span>' + esc(days.length ? (isToday(days[days.length - 1]) ? 'Today' : dayShort(days[days.length - 1])) : '') + '</span></div>';
   }
   function journalBody(d) {
     var hs = dayList(d.health_days || d.health), ws = dayList(d.work_days || d.work);
@@ -2852,10 +2857,10 @@
     var recent = keys.slice(-7).reverse();
     return '<div class="g2">' + chart('Steps', steps, function (a) { return Math.round(a).toLocaleString('en-US'); }, function (v) { return v.toLocaleString('en-US') + ' steps'; }) +
       chart('Sleep', sleep, function (a) { return hm(a * 60); }, function (v) { return hm(v * 60); }) + chart('At the desk', desk, function (a) { return hm(a); }, function (v) { return hm(v); }) +
-      card('Workouts', wcRows(workouts.slice(-6).reverse().map(function (x) { var m = Math.round(spanHours([x.w]) * 60); return wcRow('g', esc(x.w.type || 'Workout') + (m ? ', ' + m + ' min' : ''), esc(x.day), ''); }), 'None kept.')) + '</div>' +
+      card('Workouts', wcRows(workouts.slice(-6).reverse().map(function (x) { var m = Math.round(spanHours([x.w]) * 60); var wd = dayDate(x.day); return wcRow('g', esc(x.w.type || 'Workout') + (m ? ', ' + m + ' min' : ''), esc((wd ? DAYS[wd.getDay()] : x.day) + (x.w.start && clock(x.w.start) ? ' ' + clock(x.w.start) : '')), ''); }), 'None kept.')) + '</div>' +
       card('As a table', '<div class="scroll">' + thead(['Day', 'Steps', 'Sleep', 'Desk']) + recent.map(function (k) {
         var s = steps[keys.indexOf(k)], sl = sleep[keys.indexOf(k)], dk = desk[keys.indexOf(k)];
-        return '<tr>' + cell('Day', esc(k)) + cell('Steps', s === null ? '' : esc(s.toLocaleString('en-US'))) + cell('Sleep', sl === null ? '' : esc(hm(sl * 60))) + cell('Desk', dk === null ? '' : esc(hm(dk))) + '</tr>';
+        return '<tr>' + cell('Day', esc(dayShort(k) + (isToday(k) ? ', so far' : ''))) + cell('Steps', s === null ? '' : esc(s.toLocaleString('en-US'))) + cell('Sleep', sl === null ? '' : esc(hm(sl * 60))) + cell('Desk', dk === null ? '' : esc(hm(dk))) + '</tr>';
       }).join('') + '</tbody></table></div>') + '<p class="hint">Yours only. These days are never facts and never reach a share. Sixty days are kept.</p>';
   }
   function journalAgents(d) {
@@ -2865,7 +2870,7 @@
   function journalTab(tab, data, now) {
     data = data || {};
     tab = tab && JTAB[tab] ? tab : 'day';
-    var date = tab === 'day' ? '<div style="width:165px"><input class="i" type="date" data-journal-date="1" aria-label="Show a day" value="' + esc(cjDay(data.picked && data.picked.day)) + '"></div>' : '';
+    var date = tab === 'day' ? '<div style="width:165px"><input class="i" type="date" data-journal-date="1" aria-label="Show a day" value="' + esc(cjDay((data.picked || data.brief_last || {}).day)) + '"></div>' : '';
     return '<div class="wc">' + cjHead('Journal', date) + (tab === 'day' ? journalDay(data) : tab === 'week' ? journalWeek(data) : tab === 'body' ? journalBody(data) : journalAgents(data)) + '</div>';
   }
   Object.assign(render, { captureTab: captureTab, journalTab: journalTab, peekWords: peekWords, eveningCard: eveningCard, weatherCard: weatherCard });

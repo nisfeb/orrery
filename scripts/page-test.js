@@ -1859,4 +1859,16 @@ const own2 = render.sharingTab('ships', { state: shS, owners: { mode: 'primary',
 ok('the co-owner tab has Ships that run as you, with the primary row, and What a co-owner ship may do beside it', own2.includes('<h2>Ships that run as you</h2>') && own2.includes('Primary. This one holds everything.') && own2.includes('data-owner-drop="~sampel-dozzod-palnet"') && own2.includes('data-owner-drop="~littel-wolfur" data-waiting="1"') && own2.includes('data-owner-add="1">Add a ship')
   && own2.includes('<h2>What a co-owner ship may do</h2>') && own2.includes('It cannot add ships, mint keys, export or restore.') && !own2.includes('mockup'));
 
+// ---- round 2: Journal ----
+const jbr = { day: '2026-12-24', at: '2026-12-24T07:00:00Z', text: 'Today.' };
+const jday = render.journalTab('day', { brief_last: jbr, briefs: { days: ['2026-12-24', '2026-12-23'] } }, NOW);
+ok('the brief and the earlier days are headed by the day in words, and the date field shows the day on screen', jday.includes('<h2>Brief for Thursday 24 December</h2>') && jday.includes('data-journal-day="2026-12-23"><span class="dot"></span><span class="m"><b>Wednesday 23 December</b>') && jday.includes('value="2026-12-24"'));
+const jwk = render.journalTab('week', { review_last: { day: '2026-12-20', at: '2026-12-20T22:00:00Z', text: 'x' }, reviews: { days: ['2026-12-20', '2026-12-13'] } }, NOW);
+ok('the week and the earlier weeks are headed in words', jwk.includes('<h2>Week to Sunday 20 December</h2>') && jwk.includes('<b>To 13 December</b>'));
+const jhs = {}, jws = {}; const todayIso = new Date().toISOString().slice(0, 10);
+['2026-12-11', todayIso].forEach((d) => { jhs[d] = { day: d, steps: 8000, sleep: [{ start: d + 'T00:00:00Z', end: d + 'T06:00:00Z' }], workouts: [{ start: d + 'T06:40:00Z', end: d + 'T07:12:00Z', type: 'Run' }] }; jws[d] = { day: d, active_minutes: 60 }; });
+const jbd = render.journalTab('body', { health_days: jhs, work_days: jws }, NOW);
+ok('the charts run from the first day, as 11 Dec, to Today, and the table says so far for today', jbd.includes('<span>11 Dec</span><span>Today</span>') && jbd.includes('aria-label="11 Dec: 8,000 steps"') && jbd.includes('so far</td>') && /Run, 32 min<\/b><div>[A-Z][a-z]+day 06:40/.test(jbd));
+ok('the bars are the mockup\'s: a baseline, 22 px at most, no fade', /\.wc \.bars \{[^}]*gap: 2px[^}]*border-bottom/.test(css) && /\.wc \.bar-i i \{[^}]*min\(22px, 100%\)/.test(css) && !/\.wc \.bar-i i \{[^}]*opacity/.test(css));
+
 console.log('ALL OK (' + n + ' checks)');
