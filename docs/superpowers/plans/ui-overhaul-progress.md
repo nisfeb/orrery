@@ -48,6 +48,7 @@
 - A co-owner who shares a sphere but has written nothing had no `head.json` in its feed, so the other owner was told the ship is down or shares no more. Also on `main`. Fixed in 219156e, with a check in sphere-matrix that fails on the old build and passes on the new one.
 - Ship-share with the ships swapped failed on pair 2 because of a kernel fault, not an orrery one. Grubbery's state 16 to 17 upgrade (`+state-16-to-17` in `lib/migrations.hoon`) reshapes every stored piece and keeps the old key. The ship that asks for a piece works out the key again in `+merge-transfer-data`, finds it wrong (`%data-hash-mismatch`) and drops it, so the read never ends. Anything written before that upgrade cannot be read by another ship until it is written again. On pair 2, the only pair moved to that kernel, 3451 of 5835 pieces on ~wep and 7816 of 16869 on ~dep have a wrong key. The other four ships have none. After the four old records under `person/me` were replaced, the read that always timed out took 6 s, and the swapped run passes 97 of 97.
 - On the final build 219156e: sphere passes on pairs 2 and 3, ship-share passes 97 both ways, co-owner and pairing pass on pair 2, and pairing, twins, situation and sharing on pair 3. On pair 1 the quiet gate, the sharing browser run and page-smoke pass. API run 1 failed 2 checks from one test race: the calendar situation was read between its rows. The test now waits for the last row, so runs 2 and 3 must both pass.
+- API run 2 failed 1 check from the same test race one step further on (fc111e6). Runs 3 and 4 pass one after the other on pair 2 with build 219156e, 692 of 692 in 1505 s and in 1440 s. The gate is finished, except mcp-matrix, which needs PR 17, and the check with the main ship stopped, which needs the owner's yes.
 
 ## State
 
@@ -55,4 +56,4 @@
 - [x] Wave 1
 - [x] Wave 2
 - [x] Task 13
-- [ ] Task 14: screen sweep, keyboard, speed, full gate, then ask the owner
+- [ ] Task 14: screen sweep, keyboard, speed and full gate are done. Left: the owner looks at it and decides on the release
