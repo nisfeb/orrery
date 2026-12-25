@@ -468,7 +468,7 @@
   // following Armillary (version 96): which settings run on the AI this
   // ship's Armillary vendor gives it, and a way back for each the owner
   // picked by hand. Nothing shows on a ship without Armillary.
-  var ARM_NAMES = { generator: 'Generator', mail: 'Mail reader', chat: 'Chat reader', telegram: 'Telegram reader', read: 'Read channel', search: 'Place lookups', browsing: 'Browsing reader' };
+  var ARM_NAMES = { generator: 'Proposals', mail: 'Mail reader', chat: 'Chat reader', telegram: 'Telegram reader', read: 'Text you hand in', browsing: 'Browsing reader', search: 'Place lookups' };
   // the DMs and channels the ship holds, offered beside the Tlon reader's lists
   var chatLists = { dms: [], channels: [] };
   function labelOf(item) { return item.name ? esc(item.name) + ' <small class="muted">' + esc(item.id) + '</small>' : esc(item.id); }
@@ -679,23 +679,25 @@
     return out + '</div>';
   }
 
-  // a key's scope in words: what it sees, what it may propose, whether it
-  // writes, and whether it may file the sensitive attributes it never reads
-  function scopeText(sc) {
+  // what a key may do, in words: what it sees, what it may propose, whether it writes, and whether
+  // it may file the sensitive attributes it never reads
+  function mayText(sc) {
     sc = sc || {};
-    var parts = [sc.kinds && sc.kinds.length ? sc.kinds.join(', ') : 'no kinds',
-      sc.actions && sc.actions.length ? 'actions ' + sc.actions.join(', ') : 'no actions',
-      sc.write ? 'writes' : 'read-only'];
-    if (sc.sensitive === 'write') parts.push('writes sensitive');
-    return parts.join(' \u00b7 ');
+    var out = [sc.kinds && sc.kinds.length ? 'Sees ' + sc.kinds.map(esc).join(', ') : 'Sees nothing',
+      sc.actions && sc.actions.length ? 'Proposes ' + sc.actions.map(esc).join(', ') : 'Proposes nothing', sc.write ? 'Writes facts' : 'Read only'];
+    if (sc.sensitive === 'write') out.push('Files sensitive facts');
+    return out.join('. ') + '.';
   }
-  // the keys: each with its identity, scope, when it was made and last
-  // used (the ship records use to the hour), and a revoke; a mint form
-  // built from the schema's kinds and action kinds; a token just minted
-  // shown once, until dismissed or the view is left, and never again
+  // a choice as a chip: the box inside it is the field the form reads
+  function chipBox(name, value, label, on) {
+    return '<label class="chip pick"><input type="checkbox" name="' + name + '" value="' + esc(value) + '"' + (on ? ' checked' : '') + '> ' + esc(label) + '</label>';
+  }
+  // the keys: each with its name, who it writes as, what it may do, when it was last used (the ship
+  // records use to the hour) and when it ends, and a revoke; a form to make one from the schema's kinds
+  // and action kinds; a token just made is shown once, until dismissed or the view is left, and never again
   function keys(clients, schema, minted, owners) {
     var isDel = !!(owners && owners.mode === 'delegate');
-    var out = '<h1>Keys</h1>';
+    var out = '';
     if (isDel) {
       out += '<p class="muted">Minting and revoking keys stay on the primary ship (<code>' + esc(owners.primary || '') + '</code>). Keys minted there also work when sent to this ship.</p>';
     }
@@ -704,39 +706,33 @@
         ' \u00b7 writes as ' + esc(minted.by || '') + '</span></p>' +
         '<p>Its token, shown once. The ship keeps only a hash: put it in the client now.</p>' +
         '<p><code id="token">' + esc(minted.token || '') + '</code></p>' +
-        '<p><button data-copy="token">copy</button><button data-dismiss-token="1">dismiss</button></p></div>';
+        '<p class="bar"><button type="button" class="btn s" data-copy="token">Copy</button><button type="button" class="btn s q" data-dismiss-token="1">Dismiss</button></p></div>';
     }
-    out += '<div class="card"><h2>Minted keys</h2>';
-    if (!clients || !clients.length) out += '<p class="muted">No keys yet.</p>';
+    var list = '';
+    if (!clients || !clients.length) list = '<p class="muted">No keys yet.</p>';
     else {
       var rows = clients.slice().sort(function (a, b) { return (a.made || '') < (b.made || '') ? 1 : -1; });
-      out += thead(['name', 'writes as', 'scope', 'made', 'last used', '']);
+      list = '<div class="scroll">' + thead(['Name', 'Writes as', 'May', 'Last used', 'Ends', '']);
       rows.forEach(function (c) {
-        out += '<tr>' + cell('name', esc(c.name || '') + '<span class="id">' + esc(c.id || '') + '</span>') + cell('writes as', esc(c.by || '')) +
-          cell('scope', esc(scopeText(c.scope))) + cell('made', fmtTime(c.made)) +
-          cell('last used', (c.used ? fmtTime(c.used) : '<span class="muted">never</span>') + (c.expires ? '<span class="id">expires ' + fmtTime(c.expires) + '</span>' : '')) +
-          cell('', isDel ? '' : '<button class="danger" data-revoke="' + esc(c.id || '') + '" data-name="' + esc(c.name || c.id || '') + '">revoke</button>') + '</tr>';
+        list += '<tr>' + cell('Name', '<b>' + esc(c.name || '') + '</b><span class="id">' + esc(c.id || '') + (c.made ? ', made ' + fmtTime(c.made) : '') + '</span>') + cell('Writes as', '<span class="mono">' + esc(c.by || '') + '</span>') +
+          cell('May', mayText(c.scope)) + cell('Last used', c.used ? fmtTime(c.used) : '<span class="muted">never</span>') +
+          cell('Ends', c.expires ? fmtTime(c.expires) : 'Never') +
+          cell('', isDel ? '' : '<button type="button" class="btn s d" data-revoke="' + esc(c.id || '') + '" data-name="' + esc(c.name || c.id || '') + '">Revoke</button>') + '</tr>';
       });
-      out += '</tbody></table><p class="muted">Use is recorded to the hour. A revoked key is refused within a second.</p>';
+      list += '</tbody></table></div><p class="hint">Use is recorded to the hour. A revoked key is refused within a second.</p>';
     }
-    out += '</div>';
+    out += card('Keys', list, { icon: 'key' });
     if (isDel) return out;
     var kinds = Object.keys((schema && schema.kinds) || {}).sort();
     var actions = schema && Array.isArray(schema.actions) && schema.actions.length ? schema.actions : ['task', 'note', 'message', 'home', 'calendar'];
-    function boxes(name, list, on) {
-      return list.map(function (k) {
-        return '<label class="box"><input type="checkbox" name="' + name + '" value="' + esc(k) + '"' + (on ? ' checked' : '') + '> ' + esc(k) + '</label>';
-      }).join(' ');
-    }
-    out += '<div class="card"><h2>Mint a key</h2><div id="mint">' +
-      '<p><label class="field">name <input name="name" maxlength="200" placeholder="Talon on the phone"></label> ' +
-      '<label class="field">writes as <input name="by" maxlength="64" placeholder="the name, if blank"></label> ' +
-      '<label class="field">expires after <input name="expires_days" type="number" min="1" max="3650" placeholder="never"> days</label></p>' +
-      '<p><span class="muted">sees</span> ' + boxes('kinds', kinds, true) + '</p>' +
-      '<p><span class="muted">may propose</span> ' + boxes('actions', actions, false) + '</p>' +
-      '<p><label class="box"><input type="checkbox" name="write"> may write</label> ' +
-      '<label class="box wide"><input type="checkbox" name="sensitive"> may file the sensitive attributes it never reads (needs write)</label></p>' +
-      '<p><button data-mint="1">mint</button></p></div></div>';
+    out += card('New key', '<div id="mint" class="form"><div class="g3">' +
+      setField('Name', '<input class="i" name="name" maxlength="200" placeholder="Laptop agent" autocomplete="off">') +
+      setField('Writes as', '<input class="i" name="by" maxlength="64" placeholder="the name, if blank" autocomplete="off">') +
+      setField('Ends after', '<input class="i" name="expires_days" type="number" min="1" max="3650" placeholder="never">', 'Days. Blank for never.') + '</div>' +
+      '<div><div class="sm lbl">What it may see</div><div class="chips">' + kinds.map(function (k) { return chipBox('kinds', k, kindName(plural(k, 2)), true); }).join('') + '</div></div>' +
+      '<div><div class="sm lbl">What it may propose</div><div class="chips">' + actions.map(function (k) { return chipBox('actions', k, kindWord(k), false); }).join('') + '</div></div>' +
+      '<div class="f2">' + setTog('write', false, 'May write facts') + setTog('sensitive', false, 'May file sensitive facts', 'It never reads them. Needs write.') + '</div>' +
+      '<div><button type="button" class="btn p" data-mint="1">Make the key</button></div></div>');
     return out;
   }
 
@@ -2813,7 +2809,7 @@
   function setIn(name, val, o) {
     o = o || {};
     return '<input class="i" name="' + name + '"' + (o.type ? ' type="' + o.type + '"' : '') + (o.type === 'password' ? '' : ' value="' + setNum(val) + '"') +
-      (o.ph ? ' placeholder="' + esc(o.ph) + '"' : '') + (o.num ? ' inputmode="numeric"' : '') + ' autocomplete="off">';
+      (o.ph ? ' placeholder="' + esc(o.ph) + '"' : '') + (o.aria ? ' aria-label="' + esc(o.aria) + '"' : '') + (o.num ? ' inputmode="numeric"' : '') + ' autocomplete="off">';
   }
   // a secret is never drawn: the box only says whether one is held
   function setSecret(name, held, what) { return setIn(name, '', { type: 'password', ph: held ? 'A ' + what + ' is set. Leave blank to keep it' : 'No ' + what + ' is set' }); }
@@ -2828,6 +2824,11 @@
   function setPill(text, cls) { return '<span class="pill' + (cls ? ' ' + cls : '') + '">' + text + '</span>'; }
 
   // ---- assistant
+  // the notes a pass left, folded away under one line
+  function setFold(last, what) {
+    var n = (last && last.notes) || [];
+    return n.length ? '<details class="fold"><summary>' + (what || 'Notes from the last pass') + ' (' + n.length + ')</summary>' + setNotes(last) + '</details>' : '';
+  }
   function setPause(rh) {
     rh = rh || {};
     var until = rh.paused_until && Date.parse(rh.paused_until) > Date.now() ? rh.paused_until : '';
@@ -2839,65 +2840,80 @@
       '<span id="pause-status" class="hint">' + (rh.paused ? 'Paused. Briefs, nudges and generator passes wait.' : until ? 'Paused until ' + fmtTime(until) + '.' : '') + '</span></div>' +
       '<p class="hint">Late alerts still come.</p>', { icon: 'clock' });
   }
-  function setArmillary(a) {
-    if (!a || !a.offered) return '';
-    var st = a.settings || {}, own = 0;
+  // the three ways the thinking can run, as tabs; the one last opened stays open
+  var modelTab = '';
+  var MODEL_WAYS = [['armillary', 'Armillary'], ['own', 'A model of my own'], ['reins', 'Reins on my computer']];
+  // the job table: each job's model and where it comes from. A job picks its model in its own form
+  // (a reader's form, or the model of my own tab), so "Pick by hand" goes there and only a job already
+  // picked by hand has a button that changes anything here: Follow Armillary
+  function setJobModels(doc, a) {
+    var offered = !!a.offered, st = obj(a.settings), own = 0;
     var rows = Object.keys(ARM_NAMES).map(function (k) {
-      var x = st[k] || {}, model = x.model ? '<code>' + esc(x.model) + '</code>' : 'nothing yet';
-      if (k === 'generator' && (x.following === false || x.own_key)) {
-        own++;
-        return setRow('w', ARM_NAMES[k], (x.following === false ? 'Your own model' : 'Your vendor\'s model') + (x.model ? ' ' + model : '') + ', ' + (x.own_key ? 'your own address and key' : 'your vendor\'s address and key'),
-          setBtn('Use your vendor\'s', 'data-follow-armillary="generator"', 's'));
+      var x = obj(st[k]), mine = k === 'generator' ? (x.following === false || !!x.own_key) : x.following === false;
+      var model = k === 'search' ? 'Brave Search' : (mine || !offered ? obj(doc[k]).model || x.model : x.model || obj(doc[k]).model) || '';
+      var from = 'Your own', act = '';
+      if (offered && mine) {
+        own++; from = 'Picked by hand' + (k === 'generator' ? (x.own_key ? ', with your own address and key' : ', on your vendor\'s address and key') : '');
+        act = setBtn('Follow Armillary', 'data-follow-armillary="' + k + '"', 's');
+      } else if (offered) {
+        from = x.applied ? 'Armillary' : 'Armillary, once it offers one';
+        act = k === 'search' ? '' : k === 'generator' ? setBtn('Pick by hand', 'data-model-tab="own"', 's q') : '<a class="btn s q" href="#settings/readers">Pick by hand</a>';
       }
-      if (x.following === false) {
-        own++;
-        return setRow('w', ARM_NAMES[k], 'Your own pick', setBtn('Use your vendor\'s', 'data-follow-armillary="' + esc(k) + '"', 's'));
-      }
-      return setRow(x.applied ? 'g' : '', ARM_NAMES[k], x.applied ? 'Your vendor\'s, ' + (k === 'search' ? 'search through your vendor' : model) : 'Your vendor\'s, once it offers one', '');
+      return '<tr>' + cell('Job', esc(ARM_NAMES[k])) + cell('Model', model ? '<code>' + esc(model) + '</code>' : '<span class="muted">' + (offered && !mine ? 'nothing yet' : 'not set') + '</span>') +
+        cell('From', from) + cell('', act) + '</tr>';
     }).join('');
-    return card('Armillary', '<p class="hint">Your Armillary vendor runs your AI (revision ' + esc(a.rev || 0) + ', ' + esc(a.mode || '') + ' mode). Picking a model by hand makes it your own, and it stops following. The generator keeps your vendor\'s address and key until you give your own.</p>' +
-      '<div class="rows">' + rows + '</div>' + (own ? '<div class="bar">' + setBtn('Use Armillary AI defaults for everything', 'data-follow-armillary=""', 's') + '</div>' : ''), { icon: 'spark' });
+    return { own: own, html: '<div class="scroll">' + thead(['Job', 'Model', 'From', '']) + rows + '</tbody></table></div>' };
   }
-  function setGenerator(g, last) {
-    g = g || {}; last = last || {};
+  function setPanel(name, on, html) { return '<div data-model-panel="' + name + '"' + (name === on ? '' : ' hidden') + '>' + html + '</div>'; }
+  // the generator's two cards share one wrapper, so the form is one: its fields are read by name from #generator
+  function setGenerator(doc) {
+    var g = obj(doc.generator), last = obj(doc.generator_last), a = obj(doc.armillary), ast = obj(obj(a.settings).generator);
+    var jobs = setJobModels(doc, a), picked = ast.following === false || !!ast.own_key;
+    var on = modelTab || (a.offered && !picked ? 'armillary' : 'own');
     var effort = g.reasoning && g.reasoning.enabled === false ? 'off' : (g.reasoning && g.reasoning.effort) || '';
-    var zone = '';
-    try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
-    var home = g.home_zone === undefined ? '' : (g.home_zone
-      ? '<p class="hint">Home time zone: ' + esc(g.home_zone) + '.</p>'
-      : '<p class="bad">No home time zone is set, so every time is read and shown in UTC. An all-day event or a late evening can land on the wrong day. ' +
-        (zone ? setBtn('Use ' + esc(zone), 'data-home-zone="' + esc(zone) + '"', 's') : 'Set one with PUT /api/generator {"timezone": "America/New_York"}.') + '</p>');
     var u = last.usage || {};
+    var armillary = a.offered
+      ? '<p class="hint">Your Armillary vendor picks the model for each job and pays the bill you agreed with them. Anything you pick by hand stops following. Revision ' + esc(a.rev || 0) + ', ' + esc(a.mode || '') + ' mode.</p>' +
+        (jobs.own ? '<div class="bar">' + setBtn('Use Armillary AI defaults for everything', 'data-follow-armillary=""', 's') + '</div>' : '')
+      : '<p class="hint">No Armillary vendor is offering models on this ship.</p>';
+    var mine = '<div class="f2">' + setField('Address', setIn('url', g.url, { ph: 'https://openrouter.ai/api/v1' })) + setField('Model', setIn('model', g.model, { ph: 'moonshotai/kimi-k3' })) +
+      setField('Key', setSecret('api_key', g.api_key_set, 'key')) + setField('Effort', setIn('effort', effort, { ph: 'high, medium, low, or off' })) +
+      setField('Longest answer', setIn('max_tokens', g.max_tokens, { num: 1 }), 'Tokens') + setField('Most actions in a pass', setIn('max_actions', g.max_actions, { num: 1 })) + '</div>';
+    var thinking = card('Where the thinking runs', jobs.html + '<hr><div class="seg" role="group" aria-label="Where the thinking runs from">' + MODEL_WAYS.map(function (t) {
+      return '<button type="button" data-model-tab="' + t[0] + '" aria-pressed="' + (t[0] === on) + '">' + t[1] + '</button>';
+    }).join('') + '</div><div class="panels">' + setPanel('armillary', on, armillary) + setPanel('own', on, mine) +
+      setPanel('reins', on, '<div id="reins-slot">' + setReins(null, true) + '</div>') + '</div>', { icon: 'spark' });
     var spend = '<div class="g3">' +
       '<div class="tile"><span class="n">' + (last.spend_month_micro != null ? '$' + (last.spend_month_micro / 1e6).toFixed(2) : '&ndash;') + '</span>This month</div>' +
-      '<div class="tile"><span class="n">' + (last.calls_today != null ? esc(String(last.calls_today)) : '&ndash;') + '</span>Passes today' + (last.urgent_today ? ' (' + esc(String(last.urgent_today)) + ' urgent)' : '') + '</div>' +
+      '<div class="tile"><span class="n">' + (last.calls_today != null ? esc(String(last.calls_today)) + (g.max_daily ? ' / ' + esc(String(g.max_daily)) : '') : '&ndash;') + '</span>Passes today' + (last.urgent_today ? ' (' + esc(String(last.urgent_today)) + ' urgent)' : '') + '</div>' +
       '<div class="tile"><span class="n">' + (u.cost != null ? '$' + Number(u.cost).toFixed(4) : '&ndash;') + '</span>Last pass</div></div>';
-    var line = '';
-    if (last.at) {
-      line = '<p class="hint">Last pass ' + fmtTime(last.at) + ': ' + (last.skipped ? 'skipped' : (last.error ? 'failed: ' + esc(last.error) : (last.filed || 0) + ' filed, ' + (last.dropped || 0) + ' dropped' + (last.seconds != null ? ', ' + esc(String(last.seconds)) + ' s' : ''))) + '.</p>' + setNotes(last);
-    }
-    return card('Where the thinking runs', home + '<div id="generator" class="form">' +
-      setTog('enabled', g.enabled, 'On', 'A pass runs when the state changes.') +
-      '<div class="f2">' + setField('Address', setIn('url', g.url, { ph: 'https://openrouter.ai/api/v1' })) + setField('Model', setIn('model', g.model, { ph: 'moonshotai/kimi-k3' })) +
-      setField('Key', setSecret('api_key', g.api_key_set, 'key')) + setField('Effort', setIn('effort', effort, { ph: 'high, medium, low, or off' })) +
-      setField('Longest answer', setIn('max_tokens', g.max_tokens, { num: 1 }), 'Tokens') + setField('Most actions in a pass', setIn('max_actions', g.max_actions, { num: 1 })) + '</div>' +
-      '<div class="kick">Limits and spend</div>' + spend +
-      '<div class="g3">' + setField('Minutes between passes', setIn('cooldown_minutes', g.cooldown_minutes, { num: 1 })) + setField('Passes a day', setIn('max_daily', g.max_daily, { num: 1 })) +
-      setField('Urgent passes', setIn('max_urgent', g.max_urgent, { num: 1 })) + '</div>' +
-      '<div class="bar">' + setBtn('Save', 'data-save-generator="1"', 'p') + setBtn('Run a pass now', 'data-generate="1"', 's') + '<span class="hint">Nothing changes until you save.</span></div></div>' + line, { icon: 'spark' });
+    var line = last.at ? '<p class="hint">Last pass ' + fmtTime(last.at) + ': ' + (last.skipped ? 'skipped' : (last.error ? 'failed: ' + esc(last.error) : (last.filed || 0) + ' filed, ' + (last.dropped || 0) + ' dropped' + (last.seconds != null ? ', ' + esc(String(last.seconds)) + ' s' : ''))) + '.</p>' + setFold(last) : '';
+    var limits = card('Limits and spend', setTog('enabled', g.enabled, 'Proposals are on', 'A pass runs when the state changes.') + spend + '<hr><div class="g3">' +
+      setField('Passes a day', setIn('max_daily', g.max_daily, { num: 1 })) + setField('Urgent passes', setIn('max_urgent', g.max_urgent, { num: 1 })) +
+      setField('Minutes between passes', setIn('cooldown_minutes', g.cooldown_minutes, { num: 1 })) + '</div>' +
+      '<div class="bar">' + setBtn('Save', 'data-save-generator="1"', 'p') + setBtn('Run a pass now', 'data-generate="1"', 's') + '<span class="hint">Nothing changes until you save.</span></div>' + line, { icon: 'spark' });
+    return '<div id="generator" class="stack">' + thinking + limits + '</div>';
   }
-  function setReins(r) {
-    if (!r) return card('Reins (subscriptions)', '<p class="hint">Checking %reins on this ship&hellip;</p>', { id: 'reins-card', icon: 'code' });
+  // the reins form; bare, it sits inside the thinking card instead of being a card of its own
+  function setReins(r, bare) {
+    function wrap(body) { return bare ? '<div' + (r ? ' id="reins-card"' : '') + '>' + body + '</div>' : card('Reins (subscriptions)', body, { id: 'reins-card', icon: 'code' }); }
+    if (!r) return wrap('<p class="hint">Checking %reins on this ship&hellip;</p>');
     var cfg = r.config || {}, hosts = Array.isArray(r.hosts) ? r.hosts : [];
     var hostLine = !r.available ? 'Not installed on this ship.' : (!hosts.length ? 'Installed, no online hosts reported.' : hosts.map(function (h) {
       return h.ship + ' [' + (h.harness || 'unknown') + ']' + (Array.isArray(h.agents) && h.agents.length ? ' (' + h.agents.join(', ') + ')' : '');
     }).join('; '));
     var target = r.active_target ? ' Active target: <code>' + esc(r.active_target.host) + '</code> / <code>' + esc(r.active_target.agent) + '</code>.' : (r.note ? ' ' + esc(r.note) : '');
-    return card('Reins (subscriptions)', '<p class="hint">Run the AI jobs on your own computer through its Claude or agent subscription, not on OpenRouter credits. ' + esc(hostLine) + target + '</p>' +
+    return wrap('<p class="hint">Run the AI jobs on your own computer through its Claude or agent subscription, not on OpenRouter credits. ' + esc(hostLine) + target + '</p>' +
       '<div class="form">' + setTog('enabled', cfg.enabled, 'Use Reins for the AI jobs') + setTog('fallback_openrouter', cfg.fallback_openrouter !== false, 'Fall back to the address above when Reins is offline') +
       '<div class="f2">' + setField('Computer', setIn('host', cfg.host, { ph: 'auto from dispatch' })) + setField('Agent', setIn('agent', cfg.agent, { ph: 'auto (claude-code)' })) +
       setField('Model', setIn('model', cfg.model, { ph: 'default' })) + setField('Account', setIn('account', cfg.account, { ph: 'auto' })) + '</div>' +
-      '<div class="bar">' + setBtn('Save', 'data-save-reins="1"', 'p') + setBtn('Test it', 'data-test-reins="1"', 's') + '<span id="reins-test-out" class="hint"></span></div></div>', { id: 'reins-card', icon: 'code' });
+      '<div class="bar">' + setBtn('Save', 'data-save-reins="1"', 'p') + setBtn('Test it', 'data-test-reins="1"', 's') + '<span id="reins-test-out" class="hint"></span></div></div>');
+  }
+  // the preferences are rows, each with Remove; the list the save sends is the hidden box under them
+  function prefRows(lines) {
+    return lines.length ? '<div class="rows">' + lines.map(function (p, i) {
+      return setRow('', esc(p), 'Yours', setBtn('Remove', 'data-pref-drop="' + i + '"', 's q'));
+    }).join('') + '</div>' : '<p class="hint">No preferences yet.</p>';
   }
   function setPrefs(schema, reasons) {
     schema = schema || {};
@@ -2907,17 +2923,19 @@
     var fresh = (reasons || []).filter(function (r) { return r && r.reason && !have[String(r.reason).trim().toLowerCase()]; });
     return card('How it writes and what you prefer', '<div class="form"><p class="hint">Every prompt reads these.</p>' +
       setField('Style', '<textarea class="i" id="pref-style" rows="3">' + esc(typeof schema.style === 'string' ? schema.style : '') + '</textarea>') +
-      setField('Preferences, one a line', '<textarea class="i" id="pref-list" rows="5">' + esc(prefs.join('\n')) + '</textarea>') +
-      '<div class="bar">' + setBtn('Save', 'data-save-prefs="1"', 'p') + '</div></div>' +
+      '<div id="pref-rows">' + prefRows(prefs) + '</div>' +
+      '<textarea class="i" id="pref-list" rows="5" aria-label="Preferences, one a line" hidden>' + esc(prefs.join('\n')) + '</textarea>' +
+      setField('Add one', setIn('pref_add', '', { ph: 'In your own words' })) +
+      '<hr><div class="bar">' + setBtn('Save', 'data-save-prefs="1"', 'p') + '<span class="hint">Nothing changes until you save.</span></div></div>' +
       (fresh.length ? '<hr><div class="kick">Reasons you gave for dismissing</div><p class="hint">A reason you give again and again is taste. Keep it as a preference and every prompt reads it.</p><div class="rows">' +
         fresh.map(function (r) { return setRow('', esc(r.reason), r.count > 1 ? esc(String(r.count)) + ' times' : 'Once', setBtn('Keep as a preference', 'data-prefer="' + esc(r.reason) + '"', 's')); }).join('') + '</div>' : ''), { id: 'prefs', icon: 'note' });
   }
   function setTally(tally) {
     if (!tally || !tally.length) return '';
-    return card('How well it does', '<div class="scroll">' + thead(['Who proposed', 'Kind', 'Kept', 'Dismissed', 'Waiting', 'Failed', 'Kept of decided']) + tally.map(function (t) {
+    return card('How well it does', '<div class="scroll">' + thead(['Who proposed', 'Kind', 'You kept', 'You dismissed', 'Waiting', 'Failed', 'Kept of decided']) + tally.map(function (t) {
       var decided = (t.kept || 0) + (t.dismissed || 0);
-      return '<tr>' + cell('Who proposed', esc(t.by)) + cell('Kind', esc(t.kind)) + cell('Kept', String(t.kept || 0)) +
-        cell('Dismissed', (t.dismissed || 0) + (t.reasoned ? ' <span class="muted">(' + t.reasoned + ' with a reason)</span>' : '')) +
+      return '<tr>' + cell('Who proposed', esc(t.by)) + cell('Kind', esc(t.kind)) + cell('You kept', String(t.kept || 0)) +
+        cell('You dismissed', (t.dismissed || 0) + (t.reasoned ? ' <span class="muted">(' + t.reasoned + ' with a reason)</span>' : '')) +
         cell('Waiting', String(t.waiting || 0)) + cell('Failed', String(t.failed || 0)) + cell('Kept of decided', decided ? Math.round(100 * (t.kept || 0) / decided) + '%' : '&ndash;') + '</tr>';
     }).join('') + '</tbody></table></div>', { icon: 'check' });
   }
@@ -2935,6 +2953,13 @@
       return '<label class="tog"><input type="checkbox" role="switch" name="auto_' + esc(k) + '" data-auto-kind="' + esc(k) + '"' + (on.indexOf(k) >= 0 ? ' checked' : '') + '><span>' + esc(kindWord(k)) + '</span></label>';
     }).join('') + '</div><p class="hint">Merges, deletes and anything another ship asks for always wait for you.</p><div class="bar">' + setBtn('Save', 'data-save-auto="1"', 's p') + '</div></div>', { icon: 'check' });
   }
+  // the reasons given for dismissing, as the ship counted them
+  function setWhyNo(reasons) {
+    var list = (reasons || []).filter(function (r) { return r && r.reason; });
+    if (!list.length) return '';
+    return card('Why you say no', '<div class="rows">' + list.map(function (r) { return setRow('', esc(r.reason), r.count > 1 ? esc(String(r.count)) + ' times' : 'Once', ''); }).join('') + '</div>' +
+      '<p class="hint">A reason you give again and again can be kept as a preference, under <a href="#settings/assistant">Assistant</a>.</p>', { icon: 'x' });
+  }
   function setPush(policy) {
     if (!policy || typeof policy !== 'object') return '';
     var now = ['all', 'none'].indexOf(policy.push) >= 0 ? policy.push : 'proposed';
@@ -2942,7 +2967,7 @@
       [['proposed', 'What needs an answer'], ['all', 'Everything new'], ['none', 'Nothing']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === now ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>') +
       setField('Keep old facts for', setIn('retention_days', policy.retention_days == null ? 365 : policy.retention_days, { num: 1 }), 'Days') + '</div>' +
       setField('Sensitive facts', setIn('sensitive', (Array.isArray(policy.sensitive) ? policy.sensitive : []).join(', ')), 'With commas. A key sees these only when you allow it.') +
-      '<div class="bar">' + setBtn('Save', 'data-save-push="1"', 's p') + '</div></div>', { icon: 'inbox' });
+      '<div class="bar">' + setBtn('Save', 'data-save-push="1"', 's p') + '<span class="hint">Nothing changes until you save.</span></div></div>', { icon: 'inbox' });
   }
   // policyWith(policy, change): the whole policy with only what a form shows
   // changed. change is { shown, on } for the kinds, or { push, retention_days, sensitive }
@@ -3010,7 +3035,8 @@
     if (!ids.length) return card('Templates', body + '<div class="empty"><p>No templates yet. Make one for something you do again and again, such as a trip.</p></div>', opts);
     return card('Templates', body + '<div class="rows">' + ids.map(function (id) {
       var t = tmpls[id] || {}, n = Array.isArray(t.steps) ? t.steps.length : 0;
-      return setRow('', esc(t.name || id), n + ' step' + (n === 1 ? '' : 's'),
+      var titles = (Array.isArray(t.steps) ? t.steps : []).map(function (st) { return st && st.title ? esc(st.title) : ''; }).filter(Boolean).join(', ');
+      return setRow('', esc(t.name || id), n + ' step' + (n === 1 ? '' : 's') + (titles ? ': ' + titles : ''),
         setBtn('Start one', 'data-apply-template="' + esc(id) + '"', 's p') + setBtn('Edit', 'data-edit-template="' + esc(id) + '"', 's') + setBtn('Delete', 'data-drop-template="' + esc(id) + '"', 's d'));
     }).join('') + '</div>', opts);
   }
@@ -3047,102 +3073,131 @@
         '<select class="i" name="step_after" aria-label="When step ' + (i + 1) + ' starts">' + opts + '</select>' + setBtn('Remove', 'data-step-out="' + i + '" aria-label="Remove step ' + (i + 1) + '"', 's q') + '</div>';
     }).join('') + '<div class="bar">' + setBtn('Add a step', 'data-step-add="1"', 's') + '</div><p class="hint">In a step, {{name}} becomes the name you give when you start one.</p><p class="bad" data-form-error="1" role="alert"></p></div>';
   }
-  function setStruck(cs) {
+  function setStruck(cs, state) {
     if (!cs || !cs.length) return '';
-    return card('What you struck as wrong', '<p class="hint">The writer refuses these, and every prompt is told of them.</p><div class="rows">' + cs.map(function (c) {
-      return setRow('r', '<a href="#body/' + esc(c.subject) + '">' + esc(c.subject) + '</a> ' + esc(c.attr) + ' = ' + esc(c.value), (c.why ? esc(c.why) + ' ' : '') + fmtTime(c.at), setBtn('Take back', 'data-uncorrect="' + esc(c.id) + '"', 's'));
+    return card('What you struck as wrong', '<p class="hint">The writer refuses these, and every prompt is told of them. Refused if filed again.</p><div class="rows">' + cs.map(function (c) {
+      return setRow('r', '<a href="#body/' + esc(c.subject) + '">' + esc(nameOfBody(c.subject, state)) + '</a>: ' + esc(c.attr) + ' = ' + esc(c.value), (c.why ? '\u201c' + esc(c.why) + '\u201d ' : '') + fmtTime(c.at), setBtn('Take back', 'data-uncorrect="' + esc(c.id) + '"', 's'));
     }).join('') + '</div>', { icon: 'x' });
   }
 
   // ---- readers
   function setLimits(c) {
-    return '<div class="g3">' + setField('Reads a day at most', setIn('max_daily_messages', c.max_daily_messages, { num: 1 })) + setField('Gate', setIn('gate', c.gate, { num: 1 }), 'Hundredths') +
-      setField('Escalate', setIn('escalate', c.escalate, { num: 1 }), 'Hundredths') + '</div>';
+    return '<details class="fold"><summary>Limits</summary><div class="g3">' + setField('Reads a day at most', setIn('max_daily_messages', c.max_daily_messages, { num: 1 })) + setField('Gate', setIn('gate', c.gate, { num: 1 }), 'Hundredths') +
+      setField('Escalate', setIn('escalate', c.escalate, { num: 1 }), 'Hundredths') + '</div></details>';
+  }
+  // "12 read today of 200", from the reader's last pass and its daily limit
+  function readToday(last, c) { return last && last.read_today != null ? ' ' + esc(String(last.read_today)) + ' read today' + (c && c.max_daily_messages ? ' of ' + esc(String(c.max_daily_messages)) : '') + '.' : ''; }
+  function setSeen() { return '<a class="btn s q" href="#capture/read">What it read</a>'; }
+  // the people a reader knows by account: who each is, a way to change it, and a way to add one. The map
+  // (account to person id) is what is saved; it rides in the hidden box, and the rows are drawn from it
+  function personAccounts(map, more) {
+    var out = Object.keys(map);
+    (more || []).forEach(function (a) { a = String(a).trim(); if (a && out.indexOf(a) < 0) out.push(a); });
+    return out;
+  }
+  function peopleRows(kind, map, accounts, state) {
+    if (!accounts.length) return '<p class="hint">No one yet.</p>';
+    return '<div class="rows">' + accounts.map(function (a) {
+      var id = map[a], seen = !id && kind === 'chat' ? ((state && state.bodies) || []).filter(function (b) { return b.kind === 'person' && b.ship === a; })[0] : null;
+      var who = id ? bodyLink(id, state) : seen ? bodyLink(seen.id, state) : '<span class="muted">Nobody yet</span>';
+      return setRow('', '<code>' + esc(a) + '</code>', who, setBtn(id || seen ? 'Change' : 'Who is this?', 'data-person-edit="' + esc(a) + '"', 's' + (id || seen ? ' q' : '')));
+    }).join('') + '</div>';
+  }
+  function setPeople(kind, map, more, state) {
+    map = obj(map);
+    var accounts = personAccounts(map, more);
+    return '<div data-people="' + kind + '"><div class="kick">People</div><input type="hidden" name="people" value="' + esc(JSON.stringify(map)) + '">' +
+      '<div data-people-rows="1" data-accounts="' + esc(JSON.stringify(more || [])) + '">' + peopleRows(kind, map, accounts, state) + '</div>' +
+      '<div class="bar"><input class="i" name="people_add" placeholder="' + (kind === 'chat' ? 'A ship, such as ~sampel-palnet' : 'A Telegram user id') + '" aria-label="Add an account" autocomplete="off">' +
+      setBtn('Add one', 'data-person-new="' + kind + '"', 's') + '</div></div>';
   }
   function setReader(title, id, sub, on, form, buttons, tail, attrs) {
     return card(title, '<p class="hint">' + sub + '</p><div id="' + id + '" class="form"' + (attrs || '') + '>' + form + '<div class="bar">' + buttons + '</div></div>' + tail,
-      { right: setPill(on ? 'On' : 'Off', on ? 'g' : ''), icon: 'inbox' });
+      { right: setPill(on ? 'Up' : 'Off', on ? 'g' : ''), icon: 'inbox' });
   }
   function setDown(last, text) {
     return last.down && last.down.at ? '<p class="bad">' + text + '</p>' + (last.down.notes || []).map(function (n) { return '<p class="hint">' + esc(n) + '</p>'; }).join('') : '';
   }
-  function setTelegram(t, last) {
+  function setTelegram(t, last, state) {
     t = t || {}; last = last || {};
-    var people = t.people ? JSON.stringify(t.people, null, 2) : '{}';
     var tail = '';
-    if (last.at) tail += '<p class="hint">Last update ' + esc(String(last.update_id)) + ' at ' + fmtTime(last.at) + ' from ' + esc(last.from || '') + ' in ' + esc(last.chat || '') + ': ' + esc(last.outcome || '') + '. Read today: ' + (last.read_today || 0) + '.</p>' + setNotes(last);
+    if (last.at) tail += '<p class="hint">Last update ' + esc(String(last.update_id)) + ' at ' + fmtTime(last.at) + ' from ' + esc(last.from || '') + ' in ' + esc(last.chat || '') + ': ' + esc(last.outcome || '') + '. Read today: ' + (last.read_today || 0) + '.</p>' + setFold(last);
     if (last.down && last.down.update_id) {
       tail += '<p class="bad">Update ' + esc(String(last.down.update_id)) + ' is waiting since ' + fmtTime(last.down.at) + '. The model could not be read. It tries again every five minutes. Fix the model or the key, then wake the reader.</p>' +
         (last.down.notes || []).map(function (n) { return '<p class="hint">' + esc(n) + '</p>'; }).join('') + '<p>' + setBtn('Wake the reader', 'data-wake="1"', 's') + '</p>';
     }
-    return setReader('Telegram', 'telegram', 'Messages sent to your bot, read through its webhook.', t.enabled,
+    return setReader('Telegram', 'telegram', 'Messages sent to your bot, read through its webhook.' + readToday(last, t), t.enabled,
       setTog('enabled', t.enabled, 'On') +
       '<div class="f2">' + setField('Bot token', setSecret('token', t.token_set, 'token')) +
       setField('Webhook secret', setSecret('secret', t.secret_set, 'secret'), setBtn('Make one', 'data-make-secret="1"', 's q')) +
       setField('Public address of this ship', setIn('public_url', t.public_url, { ph: 'https://your.ship' })) + setField('Reader model', setIn('model', t.model)) + '</div>' +
       setField('Chats', setIn('chats', (t.chats || []).join(',')), 'Ids, with commas') +
-      setField('People', '<textarea class="i" name="people" rows="3">' + esc(people) + '</textarea>', 'Telegram user id to body id, as JSON') + setLimits(t),
-      setBtn('Save', 'data-save-telegram="1"', 's p') + setBtn('Register the webhook', 'data-webhook="1"', 's') + setBtn('What Telegram holds', 'data-webhook-info="1"', 's') + '<span id="webhook-info" class="hint"></span>', tail);
+      setPeople('telegram', t.people, (t.chats || []).map(String), state) + setLimits(t),
+      setBtn('Save', 'data-save-telegram="1"', 's p') + setBtn('Register the webhook', 'data-webhook="1"', 's') + setBtn('What Telegram holds', 'data-webhook-info="1"', 's') + setSeen() + '<span id="webhook-info" class="hint"></span>', tail);
   }
   // the chat reader: the DMs and channels the ship holds are picked from a search box
-  function setChat(c, last, dms, channels) {
+  function chatChipText(kind, n) { return kind === 'dms' ? (n ? 'DMs: ' + n + ' picked' : 'DMs: all') : kind === 'channels' ? 'Channels: ' + (n ? n + ' picked' : 'none') : 'People: ' + n; }
+  function setChat(c, last, dms, channels, state) {
     c = c || {}; last = last || {}; dms = dms || {}; channels = channels || {};
     chatLists = { dms: dms.items || [], channels: channels.items || [] };
-    var people = c.people ? JSON.stringify(c.people, null, 2) : '{}';
+    var counts = { dms: (c.dms || []).length, channels: (c.channels || []).length, people: personAccounts(obj(c.people), (c.dms || []).map(String)).length };
+    var chips = '<div class="chips" role="group" aria-label="Lists">' + ['dms', 'channels', 'people'].map(function (k) {
+      return '<button type="button" class="chip" data-chat-open="' + k + '" aria-pressed="false">' + chatChipText(k, counts[k]) + '</button>';
+    }).join('') + '</div>';
     function pick(kind, what, title, list, held) {
-      return '<div class="kick">' + title + '</div>' + (kind === 'dms' ? '<p class="hint">None picked means every DM.</p>' : '') + pickedList(kind, list) +
+      return '<div data-chat-panel="' + kind + '" hidden><div class="kick">' + title + '</div>' + (kind === 'dms' ? '<p class="hint">None picked means every DM.</p>' : '') + pickedList(kind, list) +
         (held.note ? '<p class="hint">' + esc(held.note) + '</p>'
-          : setField('Add a ' + what, '<input class="i" name="' + kind + '-find" placeholder="Type a name or id to filter" autocomplete="off">') + '<ul class="matches" data-matches="' + kind + '"></ul>');
+          : setField('Add a ' + what, '<input class="i" name="' + kind + '-find" placeholder="Type a name or id to filter" autocomplete="off">') + '<ul class="matches" data-matches="' + kind + '"></ul>') + '</div>';
     }
     var tail = '';
     if (last.at) {
-      tail += '<p class="hint">Last pass at ' + fmtTime(last.at) + ', from ' + fmtTime(last.since) + ': ' + (last.conversations || 0) + ' conversations changed' + (last.unpicked ? ' (' + last.unpicked + ' not picked)' : '') + ', ' + (last.changed || 0) + ' messages' + (last.own ? ' (' + last.own + ' of your own left unread)' : '') + '. Read ' + (last.read || 0) + ', filed ' + (last.filed || 0) + ', strangers ' + (last.strangers || 0) + ', held ' + (last.held || 0) + '. Read today: ' + (last.read_today || 0) + '.</p>' + setNotes(last);
+      tail += '<p class="hint">Last pass at ' + fmtTime(last.at) + ', from ' + fmtTime(last.since) + ': ' + (last.conversations || 0) + ' conversations changed' + (last.unpicked ? ' (' + last.unpicked + ' not picked)' : '') + ', ' + (last.changed || 0) + ' messages' + (last.own ? ' (' + last.own + ' of your own left unread)' : '') + '. Read ' + (last.read || 0) + ', filed ' + (last.filed || 0) + ', strangers ' + (last.strangers || 0) + ', held ' + (last.held || 0) + '. Read today: ' + (last.read_today || 0) + '.</p>' + setFold(last);
     }
     tail += setDown(last, 'The model could not be read at ' + fmtTime((last.down || {}).at) + '. The pass stopped there and tries again on the next tick. Fix the model or the key, then read now.');
-    return setReader('Chat', 'chat', 'Tlon DMs and channels, read every few minutes.', c.enabled,
-      setTog('enabled', c.enabled, 'On') + listsGone(c, last.lists_seen) + pick('dms', 'DM', 'DMs and group DMs', c.dms || [], dms) + pick('channels', 'channel', 'Channels', c.channels || [], channels) +
-      setField('People', '<textarea class="i" name="people" rows="3">' + esc(people) + '</textarea>', 'Ship to body id, as JSON. A person body with a ship needs no row.') +
+    return setReader('Chat', 'chat', 'Tlon DMs and channels, read every few minutes.' + readToday(last, c), c.enabled,
+      setTog('enabled', c.enabled, 'On') + listsGone(c, last.lists_seen) + chips + pick('dms', 'DM', 'DMs and group DMs', c.dms || [], dms) + pick('channels', 'channel', 'Channels', c.channels || [], channels) +
+      '<div data-chat-panel="people" hidden>' + setPeople('chat', c.people, (c.dms || []).map(String), state) + '<p class="hint">A person body with a ship needs no row.</p></div>' +
       setTog('read_own', c.read_own, 'Read what I write too') + setTog('send_dms', c.send_dms, 'Send approved chat messages as DMs', 'Needs the kernel\'s DM marc. Off, the client sends them.') +
       '<div class="f2">' + setField('Look every', setIn('poll_minutes', c.poll_minutes, { num: 1 }), 'Minutes') + setField('Look back at first', setIn('backfill_hours', c.backfill_hours, { num: 1 }), 'Hours') +
       setField('Reader model', setIn('model', c.model)) + '</div>' + setLimits(c),
-      setBtn('Save', 'data-save-chat="1"', 's p') + setBtn('Read now', 'data-chat-wake="1"', 's'), tail,
+      setBtn('Save', 'data-save-chat="1"', 's p') + setBtn('Read now', 'data-chat-wake="1"', 's') + setSeen(), tail,
       ' data-was-dms="' + esc((c.dms || []).join(',')) + '" data-was-channels="' + esc((c.channels || []).join(',')) + '"');
   }
   function setMail(c, last) {
     c = c || {}; last = last || {};
     var tail = '';
-    if (last.at) tail += '<p class="hint">Last pass at ' + fmtTime(last.at) + ', from ' + fmtTime(last.since) + ': ' + (last.conversations || 0) + ' threads, ' + (last.changed || 0) + ' messages. Read ' + (last.read || 0) + ', filed ' + (last.filed || 0) + ', strangers ' + (last.strangers || 0) + ', held ' + (last.held || 0) + '. Read today: ' + (last.read_today || 0) + '.</p>' + setNotes(last);
+    if (last.at) tail += '<p class="hint">Last pass at ' + fmtTime(last.at) + ', from ' + fmtTime(last.since) + ': ' + (last.conversations || 0) + ' threads, ' + (last.changed || 0) + ' messages. Read ' + (last.read || 0) + ', filed ' + (last.filed || 0) + ', strangers ' + (last.strangers || 0) + ', held ' + (last.held || 0) + '. Read today: ' + (last.read_today || 0) + '.</p>' + setFold(last);
     tail += setDown(last, 'The model could not be read at ' + fmtTime((last.down || {}).at) + '. The pass stopped there and tries again on the next tick.');
-    return setReader('Mail', 'mail', 'The mail Auspex holds, read every few minutes.', c.enabled,
+    return setReader('Mail', 'mail', 'The mail Auspex holds, read every few minutes.' + readToday(last, c), c.enabled,
       setTog('enabled', c.enabled, 'On') + '<div class="f2">' + setField('Look every', setIn('poll_minutes', c.poll_minutes, { num: 1 }), 'Minutes') + setField('Look back at first', setIn('backfill_hours', c.backfill_hours, { num: 1 }), 'Hours') +
       setField('Reader model', setIn('model', c.model)) + '</div>' + setLimits(c),
-      setBtn('Save', 'data-save-mail="1"', 's p') + setBtn('Read now', 'data-mail-wake="1"', 's'), tail);
+      setBtn('Save', 'data-save-mail="1"', 's p') + setBtn('Read now', 'data-mail-wake="1"', 's') + setSeen(), tail);
   }
   function setRead(c, last) {
     c = c || {}; last = last || {};
     var tail = '';
-    if (last.at) tail += '<p class="hint">Last read at ' + fmtTime(last.at) + ': read ' + (last.read || 0) + ', filed ' + (last.filed || 0) + '. Read today: ' + (last.read_today || 0) + '.</p>' + setNotes(last);
+    if (last.at) tail += '<p class="hint">Last read at ' + fmtTime(last.at) + ': read ' + (last.read || 0) + ', filed ' + (last.filed || 0) + '. Read today: ' + (last.read_today || 0) + '.</p>' + setFold(last);
     tail += setDown(last, 'The model could not be read at ' + fmtTime((last.down || {}).at) + '. The text waits and is tried again in five minutes.');
-    return setReader('Text you hand in', 'read', 'A page from the browser extension, or a note a key sends, goes through the reader like a message.', c.enabled,
+    return setReader('Text you hand in', 'read', 'A page from the browser extension, or a note a key sends, goes through the reader like a message.' + readToday(last, c), c.enabled,
       setTog('enabled', c.enabled, 'On') + '<div class="f2">' + setField('Reader model', setIn('model', c.model)) + '</div>' + setLimits(c),
-      setBtn('Save', 'data-save-read="1"', 's p') + setBtn('Read now', 'data-read-wake="1"', 's'), tail);
+      setBtn('Save', 'data-save-read="1"', 's p') + setBtn('Read now', 'data-read-wake="1"', 's') + setSeen(), tail);
   }
   function setBrowsing(c, last, interests) {
     c = c || {}; last = last || {}; interests = interests || {};
     var on = c.enabled !== false, tail = '';
     if (!c.model) tail += '<p class="bad">No zero-retention model yet. Your Armillary vendor names one, or set one above. Until then pages wait on the ship and no model reads them.</p>';
-    if (last.pass_at) tail += '<p class="hint">Last pass ' + fmtTime(last.pass_at) + ': ' + (last.unread || 0) + ' new pages, ' + (last.tied || 0) + ' tied to something, ' + (last.sent || 0) + ' read by the model, ' + (last.filed || 0) + ' filed' + (last.trimmed ? ', ' + last.trimmed + ' old texts trimmed' : '') + '.</p>' + setNotes(last);
+    if (last.pass_at) tail += '<p class="hint">Last pass ' + fmtTime(last.pass_at) + ': ' + (last.unread || 0) + ' new pages, ' + (last.tied || 0) + ' tied to something, ' + (last.sent || 0) + ' read by the model, ' + (last.filed || 0) + ' filed' + (last.trimmed ? ', ' + last.trimmed + ' old texts trimmed' : '') + '.</p>' + setFold(last);
     var topics = (interests.topics || []).map(function (t) { return t.topic; }).filter(Boolean);
     if (topics.length) tail += '<p>Lately you have been into ' + topics.map(esc).join(', ') + ' <span class="hint">(the week to ' + fmtTime(interests.at) + ')</span>.</p>';
     return setReader('Browsing', 'browsing', 'What the browser extension sends. The ship keeps it and asks a zero-retention model only about pages tied to a plan, a todo, a person or a place. Banking and medical sites are never read.', on,
       setTog('enabled', on, 'On') + '<div class="f2">' + setField('Read every', setIn('interval_hours', c.interval_hours, { num: 1 }), 'Hours') + setField('Model', setIn('model', c.model), 'Zero retention only') + '</div>' +
       setField('Also never read', '<textarea class="i" name="exclude" rows="3">' + esc((c.exclude || []).join('\n')) + '</textarea>', 'One site a line'),
-      setBtn('Save', 'data-save-browsing="1"', 's p') + setBtn('Read now', 'data-browsing-wake="1"', 's'), tail);
+      setBtn('Save', 'data-save-browsing="1"', 's p') + setBtn('Read now', 'data-browsing-wake="1"', 's') + '<a class="btn s q" href="#capture/browsing">What it read</a>', tail);
   }
   function setReinsWork(c, last) {
     c = c || {}; last = last || {};
     var tail = '';
-    if (last.at) tail += '<p class="hint">Last pass at ' + fmtTime(last.at) + ': read ' + (last.read || 0) + ' sessions, opened ' + (last.created || 0) + ', updated ' + (last.updated || 0) + ', closed ' + (last.closed || 0) + ', left alone ' + (last.ignored || 0) + '. Model calls today: ' + (last.calls_today || 0) + '.</p>' + setNotes(last);
+    if (last.at) tail += '<p class="hint">Last pass at ' + fmtTime(last.at) + ': read ' + (last.read || 0) + ' sessions, opened ' + (last.created || 0) + ', updated ' + (last.updated || 0) + ', closed ' + (last.closed || 0) + ', left alone ' + (last.ignored || 0) + '. Model calls today: ' + (last.calls_today || 0) + '.</p>' + setFold(last);
     if (last.down) tail += '<p class="bad">The pass stopped at ' + fmtTime(last.down.at) + ': ' + esc(last.down.note || '') + '</p>';
     return setReader('Coding work', 'reins-work', 'Your Reins sessions, kept as situations in the coding sphere.', c.enabled !== false,
       setTog('enabled', c.enabled !== false, 'On') + setTog('auto_close', c.auto_close !== false, 'Close a situation when its session is cleared') +
@@ -3152,19 +3207,44 @@
   }
 
   // ---- your day
-  function setRhythm(rh) {
-    rh = rh || {};
-    var v = function (n) { return setIn(n, rh[n] != null ? String(rh[n]) : '', { ph: 'HH:MM' }); };
+  // a time zone box: the one the ship holds, the browser's, then every name the browser knows
+  function zoneOptions(now) {
+    var seen = Object.create(null), out = [], browser = '', all = [];
+    try { browser = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
+    try { all = Intl.supportedValuesOf('timeZone'); } catch (e) {}
+    [now, browser].concat(all).forEach(function (z) { if (z && !seen[z]) { seen[z] = true; out.push(z); } });
+    return '<option value=""' + (now ? '' : ' selected') + '>Not set, so UTC</option>' + out.map(function (z) { return '<option value="' + esc(z) + '"' + (z === now ? ' selected' : '') + '>' + esc(z) + '</option>'; }).join('');
+  }
+  // two times as one setting: "Quiet 21:00 to 07:00"
+  function setSpan(label, a, b) {
+    return '<div class="f" role="group" aria-label="' + esc(label) + '"><span class="lbl">' + esc(label) + '</span><span class="pair">' + a + '<span class="sec">to</span>' + b + '</span></div>';
+  }
+  function setRhythm(rh, g) {
+    rh = rh || {}; g = g || {};
+    var v = function (n, what) { return setIn(n, rh[n] != null ? String(rh[n]) : '', { ph: 'HH:MM', aria: what }); };
+    var zone = '';
+    try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
+    var zoneField = g.home_zone === undefined ? '' : setField('Time zone', '<select class="i" name="timezone" data-now="' + esc(g.home_zone || '') + '">' + zoneOptions(g.home_zone || '') + '</select>', g.home_zone ? 'Where your times are read and shown.' : '') ;
+    var zoneWarn = g.home_zone === '' ? '<p class="bad">No home time zone is set, so every time is read and shown in UTC. An all-day event or a late evening can land on the wrong day. ' +
+      (zone ? setBtn('Use ' + esc(zone), 'data-home-zone="' + esc(zone) + '"', 's') : 'Pick one below.') + '</p>' : '';
     return '<div id="rhythm" class="stack">' +
-      card('Your hours', '<p class="hint">Times as HH:MM on your clock. Leave family time blank if you have none.</p><div class="f2">' +
-        setField('Quiet from', v('quiet_from')) + setField('Quiet to', v('quiet_to')) + setField('Family time from', v('family_from')) + setField('Family time to', v('family_to')) +
-        setField('Evening habits from', v('evening_from')) + setField('Evening habits to', v('evening_to')) + setField('Weekend mornings from', v('weekend_from')) + setField('Weekend mornings to', v('weekend_to')) +
+      card('Your hours', zoneWarn + '<p class="hint">Times as HH:MM on your clock. Leave family time blank if you have none.</p><div class="f2">' + zoneField +
+        setSpan('Quiet', v('quiet_from', 'Quiet from'), v('quiet_to', 'Quiet to')) + setSpan('Family time', v('family_from', 'Family time from'), v('family_to', 'Family time to')) +
+        setSpan('Evening free time', v('evening_from', 'Evening habits from'), v('evening_to', 'Evening habits to')) + setSpan('Weekend free time', v('weekend_from', 'Weekend mornings from'), v('weekend_to', 'Weekend mornings to')) +
         setField('Habits in one window', setIn('per_window', rh.per_window, { num: 1 })) + setField('A young child is under', setIn('young_age', rh.young_age, { num: 1 }), 'Years old') +
         setField('Their share of your time', setIn('young_share', rh.young_share, { num: 1 }), 'Percent') + '</div>', { icon: 'clock' }) +
       card('What it writes for you', '<div class="f2">' + setTog('brief', rh.brief, 'A brief each morning') + setField('At', setIn('brief_at', rh.brief_at, { ph: '07:00' })) +
-        setTog('week_review', rh.week_review, 'A look back each Sunday', 'At six in the evening.') + '<span></span>' + setField('Evening review reminder at', setIn('review_at', rh.review_at, { ph: 'Blank for none' })) + '</div>' +
+        setTog('week_review', rh.week_review, 'A look back each Sunday', 'At six in the evening.') + '<span></span>' + '<span class="lbl">An evening review</span>' + setField('At', setIn('review_at', rh.review_at, { ph: 'Blank for none' })) + '</div>' +
         '<p class="hint">Each brief and each week\'s write-up is kept for your journal, which lattice shows under journal/.</p>', { icon: 'journal' }) +
       '<div class="bar">' + setBtn('Save your day', 'data-save-rhythm="1"', 'p') + '<span class="hint">Nothing changes until you save.</span></div></div>';
+  }
+  // the habits the ship looks for room for: activities that carry a per-week number, from the state
+  function habitsCard(state) {
+    var list = ((state && state.bodies) || []).filter(function (b) { return b.kind === 'activity' && rowsAt(b, 'per-week').length; });
+    var num = function (b, a, d) { var r = rowsAt(b, a)[0], n = r ? Number(r.value) : NaN; return isNaN(n) ? d : n; };
+    return card('Habits it looks for room for', list.length ? '<div class="rows">' + list.map(function (b) {
+      return setRow('', bodyLink(b.id, state), esc(String(num(b, 'per-week', 0))) + ' a week, ' + esc(String(num(b, 'minutes', 30))) + ' min.', '');
+    }).join('') + '</div>' : '<p class="hint">None yet. Say what you want to do and how often, such as reading three times a week.</p>', { icon: 'job' });
   }
   function setReceived(d) {
     var h = d.health_last || {}, w = d.work_last || {}, nu = d.nudge_last || {}, sent = nu.sent || [], days = d.health_days || 0;
@@ -3174,11 +3254,12 @@
       '<dt>Nudges</dt><dd>' + (nu.day ? 'On ' + esc(nu.day) + ': ' + sent.length + ' of 3' : 'Today: none yet') + (sent.length ? '. Last: ' + esc(sent[sent.length - 1].title || '') + ' (' + fmtTime(sent[sent.length - 1].at) + ')' : '') + '</dd></dl>' +
       '<p class="hint">Three nudges a day at most, none in your quiet hours.</p>', { icon: 'cloud' });
   }
-  function setCalendars(policy) {
-    policy = policy || {};
+  function setCalendars(policy, last) {
+    policy = policy || {}; last = last || {};
     return card('Calendars', '<div class="f2">' +
       setField('Put todos in', '<select class="i" id="todo-cal" data-now="' + esc(policy.todo_calendar || '') + '"><option value="">The calendar\'s default</option></select>', 'Todos stay on your ship. Google Calendar and most CalDAV servers do not show them.') +
       setField('Put events in', '<select class="i" id="event-cal" data-now="' + esc(policy.event_calendar || '') + '"><option value="">The calendar\'s default</option></select>') + '</div>' +
+      '<p class="hint">Events from every calendar are read.' + (last.at ? ' Last read ' + fmtTime(last.at) + ', ' + (last.events || 0) + ' on the calendar.' : '') + '</p>' +
       '<div class="bar">' + setBtn('Save', 'data-save-cals="1"', 's p') + '</div>', { icon: 'today' });
   }
 
@@ -3197,7 +3278,7 @@
         (n.learned_min ? ' Your arrivals there add ' + esc(String(n.learned_min)) + ' min to park.' : '') + '</p>';
       if (n.incident) out += '<p class="hint">On the way: ' + esc(n.incident) + '</p>';
     }
-    return card('Time to leave', out + setNotes(last), { icon: 'car' });
+    return card('Time to leave', out + setFold(last), { icon: 'car' });
   }
   function setOutdoors(od, wl, pl) {
     od = od || {}; wl = wl || {}; pl = pl || {};
@@ -3208,6 +3289,8 @@
       setField('Park location', setIn('pota_location', od.pota_location, { ph: 'US-CO' })) + setField('Within', setIn('pota_radius_km', od.pota_radius_km, { num: 1, ph: '40' }), 'Kilometres') + '</div>' +
       '<div class="bar">' + setBtn('Save', 'data-save-outdoors="1"', 's p') + '</div></div>', { icon: 'cloud' });
   }
+  // the flight service has its form on World, with the watches that use it
+  function setFlights() { return card('Flights', '<p class="hint">The flight service and its key are set under <a href="#world/watches">World, Watches</a>, beside the flights it looks up.</p>', { icon: 'car' }); }
   function setSearch(sc, sl) {
     sc = sc || {}; sl = sl || {};
     return card('Place lookups', '<p class="hint">Brave Search fills in what a place is missing (address, phone, hours, website), ten at most twice a day, never over your facts. Each lookup sends Brave the place\'s name and your home\'s area, never a person.' +
@@ -3224,27 +3307,30 @@
     var g = d.generator_last || {}, rc = d.reconcile_last || {}, ex = d.exec_last || {}, tl = d.telegram_last || {}, cl = d.chat_last || {}, ml = d.mail_last || {}, rl = d.read_last || {}, bl = d.browsing_last || {}, kl = d.reins_work_last || {};
     var tv = d.travel_last || {}, tr = tv.next || {}, br = d.brief_last || {}, rv = d.review_last || {}, wl = d.weather_last || {}, pl = d.parks_last || {}, sl = d.search_last || {}, cal = d.calendar_last || {};
     var exMore = (ex.failed || []).map(function (f) { return '<div class="bad">Failed: ' + esc(f.title || f.id || '') + ' <span class="muted">' + esc(f.note || '') + '</span></div>'; }).join('') +
-      (ex.missing || []).map(function (m) { return '<div class="bad">The ' + esc(m) + ' desk is not installed. What it would carry out stays approved for another executor.</div>'; }).join('') + setNotes(ex);
+      (ex.missing || []).map(function (m) { return '<div class="bad">The ' + esc(m) + ' desk is not installed. What it would carry out stays approved for another executor.</div>'; }).join('') + setFold(ex);
     var lines = [
-      ['Proposals', g.at, g.skipped ? 'Skipped' : pass(g, function (l) { return (l.filed || 0) + ' filed, ' + (l.dropped || 0) + ' dropped'; }), 'data-generate="1"', setNotes(g)],
+      ['Proposals', g.at, g.skipped ? 'Skipped' : pass(g, function (l) { return (l.filed || 0) + ' filed, ' + (l.dropped || 0) + ' dropped'; }), 'data-generate="1"', setFold(g)],
       ['Clean-up', rc.at, (rc.times || 0) + ' time rows fixed, ' + ((rc.activities || []).length ? 'activities made: ' + esc(rc.activities.join(', ')) + ', ' : '') + (rc.people_made || 0) + ' people made, ' + (rc.participants || 0) + ' participants added, ' + (rc.proposed || 0) + ' merges proposed, ' + (rc.merged || 0) + ' merged, ' + (rc.retired || 0) + ' retired, ' + (rc.pruned || 0) + ' pruned', 'data-reconcile="1"'],
       ['Carrying out', ex.at, ex.acted_at ? (ex.claimed || 0) + ' claimed, ' + (ex.sent || 0) + ' sent, ' + (ex.placed || 0) + ' placed, ' + (ex.ticked || 0) + ' todos ticked, ' + (ex.deleted || 0) + ' deleted, ' + (ex.moved || 0) + ' moved, ' + (ex.closed || 0) + ' tasks closed from the calendar, ' + (ex.adopted || 0) + ' todos adopted' : 'Nothing done yet', 'data-exec-wake="1"', exMore],
       ['Calendar', cal.at, (cal.events || 0) + ' events on the calendar' + (cal.acted_at ? ', ' + (cal.made || 0) + ' bodies made, ' + (cal.rows || 0) + ' facts, ' + (cal.cancelled || 0) + ' cancelled' : ''), ''],
-      ['Telegram', tl.at, down(tl) + esc(tl.outcome || '') + (tl.read_today ? '. Read today: ' + tl.read_today : ''), 'data-wake="1"', setNotes(tl)],
-      ['Chat', cl.at, down(cl) + (cl.changed || 0) + ' messages, read ' + (cl.read || 0) + ', filed ' + (cl.filed || 0), 'data-chat-wake="1"', setNotes(cl)],
-      ['Mail', ml.at, down(ml) + (ml.changed || 0) + ' messages, read ' + (ml.read || 0) + ', filed ' + (ml.filed || 0), 'data-mail-wake="1"', setNotes(ml)],
-      ['Text you hand in', rl.at, down(rl) + 'Read ' + (rl.read || 0) + ', filed ' + (rl.filed || 0), 'data-read-wake="1"', setNotes(rl)],
-      ['Coding work', kl.at, down(kl) + 'Read ' + (kl.read || 0) + ', opened ' + (kl.created || 0) + ', closed ' + (kl.closed || 0), 'data-reins-work-wake="1"', setNotes(kl)],
-      ['Browsing', bl.pass_at, (bl.unread || 0) + ' new pages, ' + (bl.sent || 0) + ' read by the model, ' + (bl.filed || 0) + ' filed', 'data-browsing-wake="1"', setNotes(bl)],
+      ['Telegram', tl.at, down(tl) + esc(tl.outcome || '') + (tl.read_today ? '. Read today: ' + tl.read_today : ''), 'data-wake="1"', setFold(tl)],
+      ['Chat', cl.at, down(cl) + (cl.changed || 0) + ' messages, read ' + (cl.read || 0) + ', filed ' + (cl.filed || 0), 'data-chat-wake="1"', setFold(cl)],
+      ['Mail', ml.at, down(ml) + (ml.changed || 0) + ' messages, read ' + (ml.read || 0) + ', filed ' + (ml.filed || 0), 'data-mail-wake="1"', setFold(ml)],
+      ['Text you hand in', rl.at, down(rl) + 'Read ' + (rl.read || 0) + ', filed ' + (rl.filed || 0), 'data-read-wake="1"', setFold(rl)],
+      ['Coding work', kl.at, down(kl) + 'Read ' + (kl.read || 0) + ', opened ' + (kl.created || 0) + ', closed ' + (kl.closed || 0), 'data-reins-work-wake="1"', setFold(kl)],
+      ['Browsing', bl.pass_at, (bl.unread || 0) + ' new pages, ' + (bl.sent || 0) + ' read by the model, ' + (bl.filed || 0) + ' filed', 'data-browsing-wake="1"', setFold(bl)],
       ['Time to leave', tv.at, tr.name ? 'Next: ' + esc(tr.name) + ', leave by ' + fmtTime(tr.leave_by) : 'Nothing to leave for', 'data-travel-wake="1"'],
-      ['Daily brief', br.at, br.at ? 'For ' + esc(br.day || '') + ', ' + Object.keys(br.tags || {}).length + ' actions tagged' : '', 'data-brief-wake="1"', setNotes(br)],
+      ['Daily brief', br.at, br.at ? 'For ' + esc(br.day || '') + ', ' + Object.keys(br.tags || {}).length + ' actions tagged' : '', 'data-brief-wake="1"', setFold(br)],
       ['Week review', rv.at, rv.at ? 'Written' : '', 'data-review-wake="1"'],
       ['Weather', wl.forecast_at, wl.forecast_at ? (wl.alerts || 0) + ' alerts' : esc(weatherSays(wl.note)), ''],
       ['Parks', pl.at, pl.at ? (pl.near || 0) + ' near, ' + (pl.added || 0) + ' new' : '', ''],
       ['Place lookups', sl.at, sl.at ? (sl.looked || 0) + ' looked up, ' + (sl.filled || 0) + ' facts' : '', ''],
     ];
+    // a job's dot: red when it failed or is down, green when it has run, grey when it never has
+    var trouble = { Proposals: g.error, 'Carrying out': (ex.failed || []).length || (ex.missing || []).length, Telegram: tl.down && tl.down.at, Chat: cl.down && cl.down.at, Mail: ml.down && ml.down.at,
+      'Text you hand in': rl.down && rl.down.at, 'Coding work': kl.down };
     return card('Everything that runs on its own', '<div class="scroll">' + thead(['Job', 'Last ran', 'What it did', '']) + lines.map(function (j) {
-      return '<tr>' + cell('Job', '<b>' + esc(j[0]) + '</b>') + cell('Last ran', j[1] ? fmtTime(j[1]) : '<span class="muted">Never</span>') +
+      return '<tr>' + cell('Job', '<span class="dot ' + (trouble[j[0]] ? 'r' : j[1] ? 'g' : '') + '"></span><b>' + esc(j[0]) + '</b>') + cell('Last ran', j[1] ? fmtTime(j[1]) : '<span class="muted">Never</span>') +
         cell('What it did', '<span>' + (j[2] || '<span class="muted">Nothing yet</span>') + (j[4] || '') + '</span>') + cell('', j[3] ? setBtn('Run now', j[3], 's') : '') + '</tr>';
     }).join('') + '</tbody></table></div>', { icon: 'job' });
   }
@@ -3277,37 +3363,81 @@
         cell('Came to', (e.ok === false ? setPill('Refused', 'r') : setPill('Applied', 'g')) + (e.why ? ' <span class="muted">' + esc(e.why) + '</span>' : '')) + '</tr>';
     }).join('') + '</tbody></table></div>' + (hits.length > 100 ? '<p class="hint">' + (hits.length - 100) + ' more. Type a word to narrow.</p>' : '');
   }
-  function setJson(title, id, doc, hint) {
-    if (!doc || typeof doc !== 'object') return card(title, '<p class="hint">' + hint + '</p><p class="bad">The ' + id + ' could not be read, so it cannot be changed here now. Open this page again to try once more.</p>', { icon: 'code' });
-    return card(title, '<p class="hint">' + hint + '</p><textarea class="i json" id="' + id + '" rows="14" aria-label="' + id + '.json">' + esc(JSON.stringify(doc, null, 2)) + '</textarea>' +
-      '<div class="bar">' + setBtn('Save ' + id, 'data-save="' + id + '"', 'p') + '<span class="hint">Nothing changes until you save.</span></div>', { icon: 'code' });
+  // the address and the tools the agents' endpoint offers. The count is checked against the tool files in the repo by the page test.
+  var AGENT_PATH = '/apps/shell/desks/orrery.desk/desk/data/orrery.orrery_app/tools';
+  var AGENT_TOOLS = ['state', 'body', 'search', 'rows', 'observe', 'retract', 'correct', 'merge', 'act', 'actions', 'resolve', 'rules', 'preferences', 'schema', 'watches', 'brief'];
+  var NUMBER_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen', 'Twenty'];
+  function setAgents() {
+    var n = AGENT_TOOLS.length;
+    return card('For agents', '<p class="sec">' + (NUMBER_WORDS[n] || String(n)) + ' tools: ' + AGENT_TOOLS.map(esc).join(', ') + '.</p><p class="hint">Their address on this ship: <code id="agent-address">' + esc(AGENT_PATH) + '</code></p>' +
+      '<div class="bar">' + setBtn('Copy the address', 'data-copy-address="1"', 's') + '<a class="btn s" href="#sharing/keys">Make a key</a></div>', { icon: 'code' });
+  }
+  // the text editor for a document: hidden until Edit as text, and the save is the one it always was
+  function setEditor(id, doc) {
+    return '<div data-edit-box="' + id + '" hidden><textarea class="i json" id="' + id + '" rows="14" aria-label="' + id + '.json">' + esc(JSON.stringify(doc, null, 2)) + '</textarea>' +
+      '<div class="bar">' + setBtn('Save ' + id, 'data-save="' + id + '"', 'p') + setBtn('Close', 'data-edit-text="' + id + '"', 's q') + '<span class="hint">Nothing changes until you save.</span></div></div>';
+  }
+  function setUnread(title, id, hint) {
+    return card(title, '<p class="hint">' + hint + '</p><p class="bad">The ' + id + ' could not be read, so it cannot be changed here now. Open this page again to try once more.</p>', { icon: 'code' });
+  }
+  function kindName(k) { return String(k).charAt(0).toUpperCase() + String(k).slice(1); }
+  // each kind as a table of what it can carry, its one-or-several, and the notes the readers are given
+  function setSchema(schema) {
+    var hint = 'What each kind of thing can carry, and the kinds and attributes the readers know.';
+    if (!schema || typeof schema !== 'object') return setUnread('Schema', 'schema', hint);
+    var kinds = obj(schema.kinds), multi = Array.isArray(schema.multi) ? schema.multi : [], pay = obj(schema.payloads);
+    var names = Object.keys(kinds).concat(Object.keys(pay).length ? ['actions'] : []);
+    var panels = names.map(function (k, i) {
+      var rows;
+      if (k === 'actions' && !kinds.actions) {
+        rows = [];
+        Object.keys(pay).forEach(function (a) { Object.keys(obj(pay[a])).forEach(function (f) {
+          var t = String(pay[a][f]), cut = t.indexOf(': ');
+          rows.push([a + ': ' + f, cut > 0 && cut < 10 ? t.slice(0, cut) : '', cut > 0 && cut < 10 ? t.slice(cut + 2) : t]);
+        }); });
+      } else {
+        var kd = obj(kinds[k]), notes = obj(kd.notes);
+        rows = (Array.isArray(kd.attrs) ? kd.attrs : []).map(function (a) { return [a, multi.indexOf(a) >= 0 ? 'Several' : 'One', notes[a] || '']; });
+      }
+      return '<div data-schema-panel="' + esc(k) + '"' + (i ? ' hidden' : '') + '><div class="scroll">' + thead(['Attribute', 'Holds', 'Notes for the readers']) + rows.map(function (r) {
+        return '<tr>' + cell('Attribute', esc(r[0])) + cell('Holds', esc(r[1])) + cell('Notes for the readers', '<span class="sec">' + esc(r[2]) + '</span>') + '</tr>';
+      }).join('') + '</tbody></table></div></div>';
+    }).join('');
+    return card('Schema', '<p class="hint">' + hint + '</p><div class="chips" role="group" aria-label="Kinds">' + names.map(function (k, i) {
+      return '<button type="button" class="chip" data-schema-kind="' + esc(k) + '" aria-pressed="' + (i === 0) + '">' + esc(kindName(k)) + '</button>';
+    }).join('') + '</div>' + panels + '<hr><div data-edit-view="schema">' + setBtn('Edit as text', 'data-edit-text="schema"', 's') + '</div>' + setEditor('schema', schema), { icon: 'code' });
+  }
+  function setPolicy(policy) {
+    var hint = 'What is approved without asking, what is pushed, how long old facts are kept, and the rules.';
+    if (!policy || typeof policy !== 'object') return setUnread('Policy', 'policy', hint);
+    return card('Policy', '<p class="hint">' + hint + '</p><div data-edit-view="policy"><pre>' + esc(JSON.stringify(policy)) + '</pre><div class="bar">' + setBtn('Edit as text', 'data-edit-text="policy"', 's') + '</div></div>' + setEditor('policy', policy), { icon: 'code' });
   }
 
   // settingsTab(tab, doc, owners): one group of Settings, from the ship's /settings answer
-  function settingsTab(tab, doc, owners) {
+  function settingsTab(tab, doc, owners, state) {
     doc = obj(doc);
     var out;
     if (tab === 'rules') {
-      out = setAuto(doc.policy) + '<div id="rules-slot">' + setRules(doc.policy) + '</div><div id="templates-slot">' + setTemplates(null) + '</div>' + setStruck(doc.corrections) + setPush(doc.policy);
+      out = setAuto(doc.policy) + '<div id="rules-slot">' + setRules(doc.policy) + '</div><div id="templates-slot">' + setTemplates(null) + '</div>' + setStruck(doc.corrections, state) + setWhyNo(doc.reasons) + setPush(doc.policy);
     } else if (tab === 'readers') {
       var l = obj(doc.chat_lists);
-      out = setTelegram(doc.telegram, doc.telegram_last) + setChat(doc.chat, doc.chat_last, l.dms, l.channels) + setMail(doc.mail, doc.mail_last) + setBrowsing(doc.browsing, doc.browsing_last, doc.browsing_interests) + setRead(doc.read, doc.read_last) + setReinsWork(doc.reins_work, doc.reins_work_last);
+      out = setTelegram(doc.telegram, doc.telegram_last, state) + setChat(doc.chat, doc.chat_last, l.dms, l.channels, state) + setMail(doc.mail, doc.mail_last) + setBrowsing(doc.browsing, doc.browsing_last, doc.browsing_interests) + setRead(doc.read, doc.read_last) + setReinsWork(doc.reins_work, doc.reins_work_last);
     } else if (tab === 'day') {
-      out = setRhythm(doc.rhythm) + setReceived(doc) + setCalendars(doc.policy);
+      out = setRhythm(doc.rhythm, doc.generator) + setReceived(doc) + '<div data-state-slot="habits">' + (state ? habitsCard(state) : '') + '</div>' + setCalendars(doc.policy, doc.calendar_last);
     } else if (tab === 'around') {
-      out = setTravel(doc.travel, doc.travel_last) + setOutdoors(doc.outdoors, doc.weather_last, doc.parks_last) + setSearch(doc.search, doc.search_last);
+      out = setTravel(doc.travel, doc.travel_last) + setOutdoors(doc.outdoors, doc.weather_last, doc.parks_last) + setSearch(doc.search, doc.search_last) + setFlights();
     } else if (tab === 'jobs') {
       out = setJobs(doc);
     } else if (tab === 'backup') {
       out = setBackup(owners);
     } else if (tab === 'advanced') {
-      out = setJson('Schema', 'schema', doc.schema, 'What each kind of thing can carry, and the kinds and attributes the readers know.') +
-        setJson('Policy', 'policy', doc.policy, 'What is approved without asking, what is pushed, how long old facts are kept, and the rules.') +
+      out = setSchema(doc.schema) + setPolicy(doc.policy) + setAgents() +
         card('What was written', '<label class="f">Narrow by a word<input class="i" data-search="log" placeholder="A name, a reader or a reason" autocomplete="off"></label><div id="log-rows"><p class="hint">Reading the log&hellip;</p></div>' +
-          '<p class="hint">The last 500 writes, newest first.</p>', { icon: 'rule' });
+          '<p class="hint">The last 500 writes, newest first.</p>', { icon: 'rule' }) +
+        (obj(owners).local_version != null ? '<p class="hint">Orrery version ' + esc(String(owners.local_version)) + '</p>' : '');
     } else {
       tab = 'assistant';
-      out = setPause(doc.rhythm) + setArmillary(doc.armillary) + setGenerator(doc.generator, doc.generator_last) + '<div id="reins-slot">' + setReins(null) + '</div>' + setPrefs(doc.schema, doc.reasons) + setTally(doc.tally);
+      out = setPause(doc.rhythm) + setGenerator(doc) + setPrefs(doc.schema, doc.reasons) + setTally(doc.tally);
     }
     return '<div class="stack" data-settings-tab="' + tab + '">' + out + '</div>';
   }
@@ -3337,7 +3467,7 @@
     Object.keys(drafts || {}).forEach(function (k) { if (!saved || !(k in saved) || JSON.stringify(saved[k]) !== JSON.stringify(drafts[k])) out[k] = drafts[k]; });
     return out;
   }
-  Object.assign(render, { settingsTab: settingsTab, logTable: logTable, setRules: setRules, setTemplates: setTemplates, setReins: setReins, draftsOf: draftsOf, draftsApply: draftsApply, draftsDrop: draftsDrop, policyWith: policyWith, ruleFrom: ruleFrom, templateRows: templateRows, stepOut: stepOut, templateFrom: templateFrom, templateId: templateId, templateForm: templateForm });
+  Object.assign(render, { agentTools: AGENT_TOOLS, agentPath: AGENT_PATH, habitsCard: habitsCard, peopleRows: peopleRows, settingsTab: settingsTab, logTable: logTable, setRules: setRules, setTemplates: setTemplates, setReins: setReins, draftsOf: draftsOf, draftsApply: draftsApply, draftsDrop: draftsDrop, policyWith: policyWith, ruleFrom: ruleFrom, templateRows: templateRows, stepOut: stepOut, templateFrom: templateFrom, templateId: templateId, templateForm: templateForm });
 
   if (typeof module !== 'undefined' && module.exports) { module.exports = render; }
   if (typeof document === 'undefined') { return; }
@@ -3771,6 +3901,7 @@
     drawAccount();
     // the state answers the bodies, inbox and spheres views alike
     seen['bodies '] = s; seen['inbox '] = s; seen['spheres '] = s;
+    fillStateSlots();
   }
   function freshState() {
     var had = lastState;
@@ -4073,7 +4204,7 @@
       if (!now) return;
       var ae = document.activeElement;
       if (!force && ae && now.contains(ae)) return;
-      now.innerHTML = setReins(r);
+      now.innerHTML = setReins(r, true);
       applyDrafts('');
     }).catch(function () {});
   }
@@ -4268,12 +4399,13 @@
       working(b, 'removing');
       post('/unalias', { id: b.dataset.id, alias: b.dataset.unalias }).then(function () { var s = b.closest('.alias'); if (s) s.remove(); say('alias removed'); later(); }).catch(function (e) { unsettled(b); oops(e); });
     } else if (b.dataset.prefer) {
-      var list = document.getElementById('pref-list');
-      if (list) { list.value = list.value.replace(/\s+$/, '') + (list.value.trim() ? '\n' : '') + b.dataset.prefer; dirty = true; edits += 1; }
+      prefAdd(b.dataset.prefer);
       var li = b.closest('li'); if (li) li.remove();
-      say('added below: save to keep it');
+      say('added above: save to keep it');
     } else if (b.dataset.savePrefs) {
       var style = (document.getElementById('pref-style') || {}).value || '';
+      var typed = view.querySelector('#prefs [name="pref_add"]');
+      if (typed && typed.value.trim()) { prefAdd(typed.value); typed.value = ''; }
       var lines = ((document.getElementById('pref-list') || {}).value || '').split('\n').map(function (t) { return t.trim(); }).filter(Boolean);
       post('/preferences', { style: style.trim(), preferences: lines }, 'PUT')
         .then(function () { dirty = false; say('style and preferences saved'); refresh(true); }).catch(oops);
@@ -4433,7 +4565,7 @@
       var gf = generatorForm();
       say('saving generator settings');
       post('/generator', gf, 'PUT').then(function () {
-        var ak = view.querySelector('#generator input[name="api_key"]');
+        var ak = view.querySelector('#generator input[name="api_key"]:not(#reins-card *)');
         if (ak && gf.api_key) { ak.value = ''; ak.placeholder = 'A key is set. Leave blank to keep it'; }
         dirty = false;
         say('generator saved');
@@ -4458,7 +4590,9 @@
       rhythmPut(['per_window', 'young_age', 'young_share'], function (el) { return numOrNull(el.value); });
       rhythmPut(['brief', 'week_review'], function (el) { return el.checked; });
       say('saving your day');
-      post('/rhythm', rf, 'PUT').then(function () { dirty = false; say('your day saved'); }).catch(oops);
+      var zoneEl = view.querySelector('#rhythm [name="timezone"]'), zoneNew = zoneEl && zoneEl.value && zoneEl.value !== zoneEl.dataset.now ? zoneEl.value : '';
+      post('/rhythm', rf, 'PUT').then(function () { return zoneNew ? post('/generator', { timezone: zoneNew }, 'PUT') : null; })
+        .then(function () { dirty = false; say('your day saved'); if (zoneNew) refresh(true); }).catch(oops);
     } else if (b.dataset.locShare) {
       var lv = function (name) { return field('#loc-form', name); };
       var lf = { ship: (view.querySelector('#loc-form select[name="ship"]') || {}).value, hours: numOrNull(lv('hours')),
@@ -4848,10 +4982,12 @@
   // the ship's default stands; a 0 there would stop the generator or hold
   // every message for good
   function numOrNull(v) { var n = parseInt(v, 10); return isNaN(n) ? null : n; }
+  // the reins form sits inside the generator's wrapper, and has fields of the same names
+  var GEN = '#generator [name="';
   function generatorForm() {
-    var val = function (name) { return field('#generator', name); };
+    var val = function (name) { var el = view.querySelector(GEN + name + '"]:not(#reins-card *)'); return el ? el.value.trim() : ''; };
     var effort = val('effort').toLowerCase();
-    var g = { enabled: !!view.querySelector('#generator input[name="enabled"]:checked'), url: val('url'), model: val('model'),
+    var g = { enabled: !!view.querySelector('#generator input[name="enabled"]:checked:not(#reins-card *)'), url: val('url'), model: val('model'),
       reasoning: effort === 'off' ? { enabled: false } : { effort: effort || 'high' },
       max_tokens: numOrNull(val('max_tokens')), max_actions: numOrNull(val('max_actions')),
       cooldown_minutes: numOrNull(val('cooldown_minutes')), max_daily: numOrNull(val('max_daily')),
@@ -5611,7 +5747,7 @@
     }, 1500);
   }
   DRAW.sharing = function (v, d, show) {
-    if (v.name === 'keys') return show(keys(d[0], d[1], minted, ownerInfo));
+    if (v.name === 'keys') return show('<div class="sh">' + keys(d[0], d[1], minted, ownerInfo) + '</div>');
     if (v.name === 'spheres') d = [d, shLast.shares];
     var r = v.r, st = d[0], second = d[1], own = r.tab === 'location' || r.tab === 'ships' || r.tab === 'pushes' || r.tab === 'private';
     if (!own) { shLast = { state: st, shares: second }; shCounts(r, d); }
@@ -6185,12 +6321,12 @@
   DRAW.settings = function (v, d, show) {
     var tab = tabList('settings').some(function (t) { return t[0] === v.r.tab; }) ? v.r.tab : 'assistant';
     var root = settingsRoot(), wasTab = root ? root.dataset.settingsTab : '';
-    var drew = show(settingsTab(tab, d, ownerInfo));
+    var drew = show(settingsTab(tab, d, ownerInfo, lastState));
     if (drew) {
       if (savedForm && Date.now() - savedForm.at < 300000 && !statusEl.classList.contains('bad')) settingsDrafts[savedForm.tab] = draftsDrop(settingsDrafts[savedForm.tab], savedForm.saved);
       savedForm = null;
       fillCalendars(); fillTemplates(); fillReins(); fillLog(wasTab !== tab);
-      applyDrafts();
+      applyDrafts(); paintPeople();
     }
     return drew;
   };
@@ -6205,7 +6341,7 @@
     Array.prototype.forEach.call(root.querySelectorAll('input, textarea, select'), function (el) {
       var name = el.name || '';
       // a file, a filter, the calendar lists (filled later from the calendar) and the pause length are not forms
-      if (el.type === 'file' || !(name || el.id) || el.dataset.search || /-find$/.test(name) || el.id === 'todo-cal' || el.id === 'event-cal') return;
+      if (el.type === 'file' || !(name || el.id) || el.dataset.search || el.closest('.picker') || /-find$/.test(name) || el.id === 'todo-cal' || el.id === 'event-cal') return;
       var host = el.id ? null : el.closest('[id]'), was, now;
       if (el.type === 'checkbox' || el.type === 'radio') { now = el.checked; was = el.defaultChecked; }
       else if (el.tagName === 'SELECT') { var dflt = Array.prototype.filter.call(el.options, function (o) { return o.defaultSelected; })[0] || el.options[0]; now = el.value; was = dflt ? dflt.value : ''; }
@@ -6246,6 +6382,7 @@
       else f.el.value = t.value;
     });
     if (todo.length) { dirty = true; edits += 1; }
+    prefPaint(); paintPeople(); chatChips();
     noteDrafts();
   }
   view.addEventListener('input', noteDrafts);
@@ -6253,14 +6390,109 @@
   view.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('button');
     if (b && settingsRoot() && Object.keys(b.dataset).some(function (k) { return k.indexOf('save') === 0; })) {
-      var host = b.closest('#generator, #telegram, #chat, #mail, #read, #browsing, #travel, #rhythm, #outdoors, #search, #reins-card, #reins-work, #prefs, #approve-form, #push-form');
-      var skip = b.dataset.save ? '#' + b.dataset.save : host ? (host.id === 'prefs' ? '#pref-' : host.id === 'reins-card' ? '#reins-card/' : '#' + host.id + '/') : '', saved = {};
+      var host = b.closest('#reins-card, #generator, #telegram, #chat, #mail, #read, #browsing, #travel, #rhythm, #outdoors, #search, #reins-work, #prefs, #approve-form, #push-form');
+      var skip = b.dataset.save ? '#' + b.dataset.save : host ? (host.id === 'prefs' ? '#pref' : host.id === 'reins-card' ? '#reins-card/' : '#' + host.id + '/') : '', saved = {};
       noteDrafts();
       var tab = settingsRoot().dataset.settingsTab, held = settingsDrafts[tab];
       if (skip) Object.keys(held).forEach(function (k) { if (k.indexOf(skip) === 0) saved[k] = held[k]; });
       savedForm = { at: Date.now(), tab: tab, saved: saved };
     }
     setTimeout(noteDrafts, 0);
+  });
+  // the Assistant's model tabs, the schema's kind chips, the text editors, the copy of the agents' address
+  function showOnly(attr, name) {
+    Array.prototype.forEach.call(view.querySelectorAll('[' + attr + ']'), function (p) { p.hidden = p.getAttribute(attr) !== name; });
+  }
+  function prefLines() { var box = document.getElementById('pref-list'); return box ? box.value.split('\n').map(function (t) { return t.trim(); }).filter(Boolean) : []; }
+  function prefPaint() {
+    var box = document.getElementById('pref-list'), slot = document.getElementById('pref-rows');
+    if (box && slot) slot.innerHTML = prefRows(prefLines());
+  }
+  function prefSet(lines) { var box = document.getElementById('pref-list'); if (box) { box.value = lines.join('\n'); dirty = true; edits += 1; prefPaint(); noteDrafts(); } }
+  function prefAdd(text) { var t = String(text || '').trim(); if (t) prefSet(prefLines().concat(t)); }
+  // the people rows are drawn again from the hidden box that holds the saved shape, and from the state's names
+  function peopleMapOf(host) {
+    var box = host.querySelector('input[name="people"]');
+    try { var m = JSON.parse(box ? box.value || '{}' : '{}'); return m && typeof m === 'object' && !Array.isArray(m) ? m : {}; } catch (e) { return {}; }
+  }
+  function paintPeople() {
+    Array.prototype.forEach.call(view.querySelectorAll('[data-people]'), function (host) {
+      var slot = host.querySelector('[data-people-rows]'), more = [];
+      try { more = JSON.parse(slot.dataset.accounts || '[]'); } catch (e) {}
+      var map = peopleMapOf(host);
+      slot.innerHTML = peopleRows(host.dataset.people, map, personAccounts(map, more), lastState);
+    });
+    chatChips();
+  }
+  function chatChips() {
+    var chat = document.getElementById('chat');
+    if (!chat) return;
+    ['dms', 'channels'].forEach(function (k) {
+      var chip = chat.querySelector('[data-chat-open="' + k + '"]');
+      if (chip) chip.textContent = chatChipText(k, chat.querySelectorAll('[data-picked="' + k + '"] li[data-id]').length);
+    });
+    var pc = chat.querySelector('[data-chat-open="people"]'), rows = chat.querySelectorAll('[data-people-rows] .row');
+    if (pc) pc.textContent = chatChipText('people', rows.length);
+  }
+  // the habits and anything else the state fills in once it is here
+  function fillStateSlots() {
+    var slot = view.querySelector('[data-state-slot="habits"]');
+    if (slot && !slot.firstChild && lastState) slot.innerHTML = habitsCard(lastState);
+    if (view.querySelector('[data-people]')) paintPeople();
+  }
+  function personPeople() {
+    return ((lastState && lastState.bodies) || []).filter(function (b) { return b.kind === 'person'; });
+  }
+  view.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('button, a');
+    if (!b || !b.dataset) return;
+    if (b.dataset.modelTab) {
+      modelTab = b.dataset.modelTab; showOnly('data-model-panel', modelTab);
+      Array.prototype.forEach.call(view.querySelectorAll('[data-model-tab]'), function (t) { if (t.closest('.seg')) t.setAttribute('aria-pressed', String(t.dataset.modelTab === modelTab)); });
+    } else if (b.dataset.schemaKind) {
+      showOnly('data-schema-panel', b.dataset.schemaKind);
+      Array.prototype.forEach.call(view.querySelectorAll('[data-schema-kind]'), function (t) { t.setAttribute('aria-pressed', String(t === b)); });
+    } else if (b.dataset.editText) {
+      var box = view.querySelector('[data-edit-box="' + b.dataset.editText + '"]'), shown = box && box.hidden;
+      if (box) box.hidden = !shown;
+      var vw = view.querySelector('[data-edit-view="' + b.dataset.editText + '"]'); if (vw) vw.hidden = !!shown;
+    } else if (b.dataset.copyAddress) {
+      var addr = (window.location ? window.location.origin : '') + AGENT_PATH;
+      if (!navigator.clipboard) { say('copy by hand: ' + addr, true); return; }
+      navigator.clipboard.writeText(addr).then(function () { say('copied the address'); }, function () { say('copy failed: ' + addr, true); });
+    } else if (b.dataset.prefDrop !== undefined) {
+      var lines = prefLines(); lines.splice(Number(b.dataset.prefDrop), 1); prefSet(lines);
+    } else if (b.dataset.chatOpen) {
+      var open = b.getAttribute('aria-pressed') !== 'true';
+      Array.prototype.forEach.call(view.querySelectorAll('[data-chat-open]'), function (c) { c.setAttribute('aria-pressed', String(open && c === b)); });
+      Array.prototype.forEach.call(view.querySelectorAll('[data-chat-panel]'), function (p) { p.hidden = !(open && p.dataset.chatPanel === b.dataset.chatOpen); });
+    } else if (b.dataset.personEdit !== undefined) {
+      var row = b.closest('.row'), host = b.closest('[data-people]'), map = peopleMapOf(host);
+      var end = row.querySelector('.e');
+      end.innerHTML = personPicker('person_pick', personPeople(), { blank: 'Nobody', current: map[b.dataset.personEdit] || '', placeholder: 'Type a name' }) +
+        setBtn('Set', 'data-person-set="' + esc(b.dataset.personEdit) + '"', 's p') + setBtn('Cancel', 'data-person-cancel="1"', 's q');
+      end.querySelector('.picker-q').focus();
+    } else if (b.dataset.personSet !== undefined) {
+      var h2 = b.closest('[data-people]'), m2 = peopleMapOf(h2), pick = b.closest('.row').querySelector('input[name="person_pick"]');
+      if (pick && pick.value) m2[b.dataset.personSet] = pick.value; else if (pick && pick.value === '' && b.closest('.row').querySelector('.picker-q').value.trim() === 'Nobody') delete m2[b.dataset.personSet];
+      else { say('pick a person from the list, or Nobody', true); return; }
+      h2.querySelector('input[name="people"]').value = JSON.stringify(m2); dirty = true; edits += 1; paintPeople(); noteDrafts();
+    } else if (b.dataset.personCancel) {
+      paintPeople();
+    } else if (b.dataset.personNew) {
+      var h3 = b.closest('[data-people]'), inp = h3.querySelector('input[name="people_add"]'), acct = inp.value.trim();
+      if (!acct) { say('type the account first', true); return; }
+      var slot = h3.querySelector('[data-people-rows]'), more = [];
+      try { more = JSON.parse(slot.dataset.accounts || '[]'); } catch (x) {}
+      if (more.indexOf(acct) < 0) more.push(acct);
+      slot.dataset.accounts = JSON.stringify(more); inp.value = ''; paintPeople();
+      Array.prototype.forEach.call(slot.querySelectorAll('[data-person-edit]'), function (btn2) { if (btn2.dataset.personEdit === acct) btn2.click(); });
+    }
+    setTimeout(chatChips, 0);
+  });
+  view.addEventListener('keydown', function (e) {
+    var el = e.target;
+    if (e.key === 'Enter' && el && el.name === 'pref_add') { e.preventDefault(); prefAdd(el.value); el.value = ''; }
   });
   // the write log is asked for when Advanced opens, drawn from what is held
   // on a refresh, and narrowed where it is

@@ -159,16 +159,24 @@ const keyRows = [
   { id: 'abc123', name: 'mail <b>reader</b>', by: 'mail', scope: { kinds: ['person'], actions: [], write: true, sensitive: 'write' }, made: '2026-09-17T10:00:00Z', used: null },
 ];
 const keysHtml = render.keys(keyRows, { kinds: { person: {}, thing: {} }, actions: ['task', 'home'] });
-ok('keys are listed newest first with name, identity, scope, made and last used', keysHtml.indexOf('action generator') < keysHtml.indexOf('mail &lt;b&gt;reader&lt;/b&gt;')
-  && keysHtml.includes('<td data-label="writes as">generator</td>') && keysHtml.includes('person, situation \u00b7 actions task, note \u00b7 read-only')
-  && keysHtml.includes('<td data-label="made">' + T('2026-09-18T15:00:00Z') + '</td><td data-label="last used">' + T('2026-09-18T16:00:00Z') + '</td>'));
-ok('a key never used says never, a sensitive writer says so', keysHtml.includes('<span class="muted">never</span>') && keysHtml.includes('person \u00b7 no actions \u00b7 writes \u00b7 writes sensitive'));
+ok('keys are a table of Name, Writes as, May, Last used, Ends, newest first, each with its id and when it was made', keysHtml.indexOf('action generator') < keysHtml.indexOf('mail &lt;b&gt;reader&lt;/b&gt;')
+  && ['Name', 'Writes as', 'May', 'Last used', 'Ends'].every((c) => keysHtml.includes('<th scope="col">' + c + '</th>')) && keysHtml.includes('<span class="mono">generator</span>')
+  && keysHtml.includes('Sees person, situation. Proposes task, note. Read only.') && keysHtml.includes('<td data-label="Last used">' + T('2026-09-18T16:00:00Z') + '</td>')
+  && keysHtml.includes('2q2i2cl8, made ' + T('2026-09-18T15:00:00Z')) && keysHtml.includes('<td data-label="Ends">Never</td>'));
+ok('a key never used says never, a sensitive writer says so, a key that ends says when', keysHtml.includes('<span class="muted">never</span>') && keysHtml.includes('Sees person. Proposes nothing. Writes facts. Files sensitive facts.')
+  && render.keys([{ id: 'k', name: 'n', by: 'b', scope: {}, expires: '2027-03-01T00:00:00Z' }], {}).includes('<td data-label="Ends">' + T('2027-03-01T00:00:00Z') + '</td>'));
 ok('every key has a revoke button by id, named for the confirm', keysHtml.includes('data-revoke="2q2i2cl8" data-name="action generator"') && keysHtml.includes('data-revoke="abc123"'));
 ok('the mint form offers the schema kinds, checked, and its action kinds, unchecked', keysHtml.includes('name="kinds" value="person" checked') && keysHtml.includes('name="kinds" value="thing" checked')
   && keysHtml.includes('name="actions" value="home">') && !keysHtml.includes('name="actions" value="message"'));
+ok('the new key form has labelled fields, chips for what it may see and propose, and two switches', (() => { const h = keysHtml.slice(keysHtml.indexOf('id="mint"'));
+  return ['name', 'by', 'expires_days'].every((n) => new RegExp('<label class="f">[^<]*<input class="i" name="' + n + '"').test(h)) && h.includes('What it may see') && h.includes('What it may propose')
+    && h.includes('<label class="chip pick"><input type="checkbox" name="kinds" value="person" checked> People</label>') && h.includes('<label class="chip pick"><input type="checkbox" name="actions" value="task"> Tasks</label>')
+    && /<input type="checkbox" role="switch" name="write">/.test(h) && /<input type="checkbox" role="switch" name="sensitive">/.test(h) && h.includes('data-mint="1"') && h.includes('Make the key'); })());
+ok('the keys screen reads only the keys and the schema, as before', render.needs('sharing', 'keys').join() === '/clients,/schema');
 ok('no token is shown unless one was just minted', !keysHtml.includes('id="token"'));
 const mintedHtml = render.keys(keyRows, { kinds: {} }, { id: 'n3w', name: 'phone', by: 'talon', token: 'n3w.s3cr3t<x>' });
 ok('a minted token is shown once, escaped, with copy and dismiss', mintedHtml.includes('<code id="token">n3w.s3cr3t&lt;x&gt;</code>') && mintedHtml.includes('data-copy="token"') && mintedHtml.includes('data-dismiss-token'));
+ok('a minted token card sits above the table and is shown once', mintedHtml.indexOf('id="token"') < mintedHtml.indexOf('<th scope="col">Name</th>') && !render.keys(keyRows, { kinds: {} }, null).includes('n3w.s3cr3t'));
 ok('every table has a head row and labels each cell with its column, for the stacked phone layout',
   body.includes('<table><thead><tr><th scope="col">attribute</th>') && body.includes('<td data-label="value"><a href="#body/place/johns-machine-shop"')
   && body.includes('<td data-label="at">' + T('2026-09-17T02:10:00Z') + '</td>') && body.includes('<td data-label="">' + '<button class="btn s d" data-retract="3-c"')
@@ -248,7 +256,7 @@ const genLast = { at: '2026-09-19T01:07:41Z', filed: 3, dropped: 1, skipped: fal
 const genSettings = settingsHtml({ kinds: {} }, { auto: [] }, gen, genLast);
 ok('the generator card shows the settings and says a key is set', genSettings.includes('id="generator"') && genSettings.includes('name="model" value="moonshotai/kimi-k3"') && genSettings.includes('A key is set. Leave blank to keep it'));
 ok('the generator card offers a run and a save', genSettings.includes('data-generate="1"') && genSettings.includes('data-save-generator="1"'));
-ok('the last pass is summarised', genSettings.includes('3 filed, 1 dropped') && genSettings.includes('$0.0229') && genSettings.includes('the trip is stale') && genSettings.includes('<span class="n">4</span>Passes today (1 urgent)') && genSettings.includes('<span class="n">$1.23</span>This month'));
+ok('the last pass is summarised', genSettings.includes('3 filed, 1 dropped') && genSettings.includes('$0.0229') && genSettings.includes('the trip is stale') && genSettings.includes('<span class="n">4 / 24</span>Passes today (1 urgent)') && genSettings.includes('<span class="n">$1.23</span>This month'));
 ok('the limits are on the card', genSettings.includes('name="cooldown_minutes" value="60"') && genSettings.includes('name="max_daily" value="24"') && genSettings.includes('name="max_urgent" value="5"'));
 const travelSettings = settingsHtml({ kinds: {} }, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], { enabled: true, token_set: true, lead_min: 10, buffer_min: 5, position_at: '2026-10-04T20:00:00Z' }, { next: { name: 'Parent meeting', starts: '2026-10-04T21:00:00Z', minutes: 32, leave_by: '2026-10-04T20:23:00Z' }, notes: ['told the owner to leave for Parent meeting'] });
 ok('the time-to-leave card offers the token without showing one, says when the phone last spoke, and the next plan',
@@ -418,7 +426,7 @@ ok('a chat reader that never ran shows the card without a last line', !settingsH
 const chatDown = settingsHtml({ kinds: {} }, {}, gen, genLast, {}, tg, tgLast, {}, chat, { at: '2026-09-22T22:07:08Z', since: '2026-09-22T21:00:00Z', down: { at: '2026-09-22T22:07:08Z', notes: ['model: 502'] } }, {}, {});
 ok('a model down on the chat card is said in red with its note', chatDown.includes('The model could not be read') && chatDown.includes('model: 502'));
 ok('the telegram card says a token is set and no secret', tgSettings.includes('A token is set. Leave blank to keep it') && tgSettings.includes('No secret is set'));
-ok('the card holds chats, people, thresholds and the cap', tgSettings.includes('name="chats" value="1001"') && tgSettings.includes('&quot;1001&quot;: &quot;person/me&quot;') && tgSettings.includes('name="gate" value="30"') && tgSettings.includes('name="max_daily_messages" value="500"'));
+ok('the card holds chats, people, thresholds and the cap', tgSettings.includes('name="chats" value="1001"') && tgSettings.includes('name="people" value="{&quot;1001&quot;:&quot;person/me&quot;}"') && tgSettings.includes('name="gate" value="30"') && tgSettings.includes('name="max_daily_messages" value="500"'));
 ok('the card asks Telegram what it holds', tgSettings.includes('data-webhook-info="1"') && tgSettings.includes('id="webhook-info"'));
 ok('the card offers save and register', tgSettings.includes('data-save-telegram="1"') && tgSettings.includes('data-webhook="1"'));
 ok('the card offers to make a secret', tgSettings.includes('data-make-secret="1"'));
@@ -450,8 +458,9 @@ ok('the inbox shows what an action will do, escaped, the recipient linked, the w
 // the home zone every time is read in: said when set; when not, a warning and the browser's zone offered
 const zonedGen = settingsHtml({ kinds: {} }, {}, { home_zone: 'America/New_York' }, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {}, {});
 const unzonedGen = settingsHtml({ kinds: {} }, {}, { home_zone: '' }, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {}, {});
-ok('the generator card names the home time zone', zonedGen.includes('Home time zone: America/New_York.') && !zonedGen.includes('No home time zone'));
-ok('with none, it warns that every time is UTC and offers the browser\'s zone', unzonedGen.includes('No home time zone is set, so every time is read and shown in UTC') && (unzonedGen.includes('data-home-zone="') || unzonedGen.includes('PUT /api/generator')));
+ok('Your day has a time zone field, set to the home zone', zonedGen.includes('<select class="i" name="timezone" data-now="America/New_York">') && zonedGen.includes('<option value="America/New_York" selected>') && !zonedGen.includes('No home time zone'));
+ok('with none, it warns that every time is UTC, offers the browser\'s zone, and the field says not set', unzonedGen.includes('No home time zone is set, so every time is read and shown in UTC') && unzonedGen.includes('data-home-zone="')
+  && unzonedGen.includes('<option value="" selected>Not set, so UTC</option>') && !render.settingsTab('assistant', { generator: { home_zone: '' } }, null).includes('No home time zone'));
 const libVersion = parseInt((require('fs').readFileSync(require('path').join(__dirname, '..', 'code', 'lib', 'orrery.hoon'), 'utf8').match(/\n\+\+  version  (\d+)\n/) || [])[1], 10);
 const jsonVersion = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'code', 'version.json'), 'utf8')).version;
 ok('the lib\'s version is the desk\'s', libVersion === jsonVersion, [libVersion, jsonVersion]);
@@ -616,13 +625,15 @@ const armWeek = (a) => settingsHtml({ kinds: {} }, {}, {}, {}, {}, {}, {}, {}, {
 const armOn = armWeek({ offered: true, rev: 3, mode: 'lease', settings: {
   generator: { following: true, applied: true, model: 'g/1' }, mail: { following: false, applied: true, model: 'mine/1' } } });
 ok('the Armillary card names the vendor\'s model and offers the way back for a hand pick',
-  armOn.includes('<h2>Armillary</h2>') && armOn.includes('<code>g/1</code>')
+  armOn.includes('<h2>Where the thinking runs</h2>') && armOn.includes('<code>g/1</code>')
   && armOn.includes('data-follow-armillary="mail"') && armOn.includes('data-follow-armillary=""'));
 // the generator's model and its address and key follow apart (version 106)
 const armSplit = armWeek({ offered: true, mode: 'lease', rev: 1, settings: { generator: { following: false, own_key: false, applied: true, model: 'm/own' }, mail: { following: true, applied: true, model: 'z/1' } } });
-ok('the Armillary card says the generator runs your model on your vendor\'s key', armSplit.includes('<b>Generator</b><div>Your own model <code>m/own</code>, your vendor\'s address and key</div>') && armSplit.includes('data-follow-armillary="generator"'));
-ok('a ship whose Armillary offers nothing shows no Armillary card',
-  !armWeek({ offered: false }).includes('<h2>Armillary</h2>') && !armWeek(undefined).includes('<h2>Armillary</h2>'));
+ok('the job table says the generator runs your model on your vendor\'s key', armSplit.includes('<td data-label="Job">Proposals</td><td data-label="Model"><code>m/own</code></td><td data-label="From">Picked by hand, on your vendor\'s address and key</td>') && armSplit.includes('data-follow-armillary="generator"'));
+ok('a job followed is Armillary\'s and is picked by hand where its model is typed', armSplit.includes('<td data-label="Job">Mail reader</td><td data-label="Model"><code>z/1</code></td><td data-label="From">Armillary</td><td data-label="">' + '<a class="btn s q" href="#settings/readers">Pick by hand</a>')
+  && armSplit.includes('<td data-label="Job">Place lookups</td><td data-label="Model"><code>Brave Search</code>'));
+ok('a ship whose Armillary offers nothing has no way back to follow, and says its jobs are its own',
+  !armWeek({ offered: false }).includes('data-follow-armillary') && !armWeek(undefined).includes('data-follow-armillary') && armWeek(undefined).includes('<td data-label="From">Your own</td>') && armWeek(undefined).includes('No Armillary vendor is offering models'));
 // the browsing reader (version 98)
 const brNone = SETT({ browsing: { enabled: true, model: '', exclude: ['news.example'], interval_hours: 3 } });
 const brSet = SETT({ browsing: { enabled: true, model: 'zdr/one', exclude: [], interval_hours: 3 },
@@ -1633,14 +1644,17 @@ const oldNames = OLD.n, newNames = namesBy(newAll);
 const lostNames = Object.keys(oldNames).flatMap((f) => [...oldNames[f]].filter((n) => !(newNames[f] && newNames[f].has(n))).map((n) => f + '/' + n));
 ok('each form keeps every field it had', lostNames.length === 0 && Object.keys(oldNames).length === FORMS_IN.length, lostNames);
 // every button the groups draw has a handler on the page
-const ownData = [...new Set([...newAll.matchAll(/\s(data-[a-z-]+)=/g)].map((m) => m[1]))].filter((a) => !['data-settings-tab', 'data-label', 'data-was-dms', 'data-was-channels', 'data-id', 'data-empty', 'data-picked', 'data-matches', 'data-search', 'data-now'].includes(a));
+const ownData = [...new Set([...newAll.matchAll(/\s(data-[a-z-]+)=/g)].map((m) => m[1]))].filter((a) => !['data-settings-tab', 'data-label', 'data-was-dms', 'data-was-channels', 'data-id', 'data-empty', 'data-picked', 'data-matches', 'data-search', 'data-now', 'data-model-panel', 'data-schema-panel', 'data-chat-panel', 'data-edit-view', 'data-edit-box', 'data-people-rows', 'data-state-slot'].includes(a));
 const camel = (a) => a.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
 ok('every data attribute the groups draw is read by the page', ownData.every((a) => src.includes('dataset.' + camel(a))), ownData.filter((a) => !src.includes('dataset.' + camel(a))));
 ok('the old screen drew a lot, so the check means something', OLD.a.length > 120, OLD.a.length);
 
 // one form to a group: a save only ever sends what is on the screen
 const idsIn = (h) => [...h.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
-const FORMS = ['generator', 'telegram', 'chat', 'mail', 'read', 'browsing', 'travel', 'rhythm', 'outdoors', 'search', 'prefs', 'reins-card', 'schema', 'policy', 'transfer'];
+// the reins form comes into its slot in the Assistant once the ship has answered, so its slot is what the group draws
+const FORMS = ['generator', 'telegram', 'chat', 'mail', 'read', 'browsing', 'travel', 'rhythm', 'outdoors', 'search', 'prefs', 'schema', 'policy', 'transfer'];
+ok('the reins form fills a slot in the Assistant, bare, with its id', render.settingsTab('assistant', setDoc, null).includes('id="reins-slot"') && !render.settingsTab('assistant', setDoc, null).includes('id="reins-card"')
+  && render.setReins(setReins, true).startsWith('<div id="reins-card">') && !render.setReins(setReins, true).includes('<section') && render.setReins(setReins).includes('<section class="card" id="reins-card">'));
 ok('each form is in exactly one group', FORMS.every((id) => setTabs.filter((t) => idsIn(render.settingsTab(t, setDoc, null)).includes(id)).length === 1), FORMS.filter((id) => setTabs.filter((t) => idsIn(render.settingsTab(t, setDoc, null)).includes(id)).length !== 1));
 ok('a form is whole inside its group: your day holds every rhythm field', (() => { const h = render.settingsTab('day', setDoc, null);
   return ['quiet_from', 'quiet_to', 'family_from', 'family_to', 'evening_from', 'evening_to', 'weekend_from', 'weekend_to', 'per_window', 'young_age', 'young_share', 'review_at', 'brief', 'brief_at', 'week_review'].every((n) => h.includes('name="' + n + '"')) && h.includes('data-save-rhythm="1"'); })());
@@ -1769,5 +1783,78 @@ const soon = (held) => { let drew = 0; const f = new Function('todayHeld', 'toda
 ok('Today does not wait for the settings the first time, and waits for nothing it holds', soon(null)[0] instanceof Promise && soon({ a: 1 })[0].then && soon({ a: 1 })[1] === 0
   && src.includes("v.name === 'today') return todaySoon();"));
 ok('Capture reads the state once', /STATE_VIEWS = \{[^}]*dump: 1/.test(src));
+
+
+// ---- round 2: Settings and Keys as the approved mockups draw them
+const fsx = require('fs'), pth = require('path');
+const stateWho = { bodies: [{ id: 'person/lena', kind: 'person', name: 'Lena <b>Hale</b>', ship: '~lena', attrs: {}, involved: [] }, { id: 'person/me', kind: 'person', name: 'me', attrs: {}, involved: [] },
+  { id: 'activity/reading', kind: 'activity', name: 'Reading', attrs: { 'per-week': [{ value: 3 }], minutes: [{ value: 30 }] }, involved: [] }, { id: 'activity/ballet', kind: 'activity', name: 'Ballet', attrs: { schedule: [{ value: 'Mon' }] }, involved: [] }] };
+// Advanced
+const advH = render.settingsTab('advanced', Object.assign({}, setDoc, { schema: { kinds: { situation: { attrs: ['needs', 'waiting-on'], notes: { needs: 'What it is <i>missing</i>' } }, person: { attrs: ['likes'] } }, multi: ['likes'],
+  payloads: { task: { priority: 'optional: high only', title: 'required' } } } }), { mode: 'primary', local_version: 159 });
+ok('the schema is a chip for each kind and a table of attribute, what it holds and notes for the readers', advH.includes('data-schema-kind="situation" aria-pressed="true">Situation<') && advH.includes('data-schema-kind="person" aria-pressed="false">Person<')
+  && advH.includes('data-schema-kind="actions"') && ['Attribute', 'Holds', 'Notes for the readers'].every((c) => advH.includes('<th scope="col">' + c + '</th>'))
+  && advH.includes('<td data-label="Attribute">needs</td><td data-label="Holds">One</td>') && advH.includes('<td data-label="Attribute">likes</td><td data-label="Holds">Several</td>')
+  && advH.includes('What it is &lt;i&gt;missing&lt;/i&gt;') && !advH.includes('<i>missing</i>') && advH.includes('<td data-label="Attribute">task: priority</td><td data-label="Holds">optional</td>')
+  && /data-schema-panel="person" hidden/.test(advH) && !/data-schema-panel="situation" hidden/.test(advH));
+ok('the schema and the policy each have Edit as text, and the editor stays hidden with its save', ['schema', 'policy'].every((id) => advH.includes('data-edit-text="' + id + '"') && new RegExp('data-edit-box="' + id + '" hidden><textarea class="i json" id="' + id + '"').test(advH) && advH.includes('data-save="' + id + '"'))
+  && advH.includes('<pre>{&quot;auto&quot;:[&quot;task&quot;],&quot;push&quot;:&quot;proposed&quot;') && src.includes("b.dataset.editText"));
+ok('For agents says how many tools, their names, the address and how to get a key', advH.includes('Sixteen tools: state, body, search') && advH.includes('<code id="agent-address">/apps/shell/desks/orrery.desk/desk/data/orrery.orrery_app/tools</code>')
+  && advH.includes('data-copy-address="1"') && advH.includes('href="#sharing/keys">Make a key') && src.includes('b.dataset.copyAddress') && render.agentPath === '/apps/shell/desks/orrery.desk/desk/data/orrery.orrery_app/tools');
+ok('the tool count is the tools in the repo, in either directory', (() => { const root = pth.join(__dirname, '..', 'code', 'lib');
+  const dir = ['tool-bundle/tools', 'tools'].map((d) => pth.join(root, d)).filter((d) => fsx.existsSync(d))[0];
+  const files = fsx.readdirSync(dir).filter((f) => /^orrery-.*\.hoon$/.test(f)).map((f) => f.slice(7, -5)).sort();
+  return files.length > 0 && files.join() === [...render.agentTools].sort().join() && advH.includes(render.agentTools.length === 16 ? 'Sixteen tools' : render.agentTools.length + ' tools'); })());
+ok('the log and the version line close the page, and the version is the ship\'s', advH.indexOf('What was written') > advH.indexOf('For agents') && advH.trim().endsWith('<p class="hint">Orrery version 159</p></div>') && !render.settingsTab('advanced', setDoc, null).includes('Orrery version'));
+// Readers
+const rdH = render.settingsTab('readers', { telegram: { enabled: true, chats: ['1001', '1002'], people: { '1001': 'person/lena' }, max_daily_messages: 200 }, telegram_last: { read_today: 12 },
+  chat: { enabled: true, dms: ['~lena', '~sam'], channels: ['chat/~host/general'], people: { '~sam': 'person/lena' } }, chat_last: { read_today: 9 }, mail: { enabled: false } }, null, stateWho);
+ok('Telegram is a row for each account: who it is and Change, or Who is this? for an unknown one, escaped, and a way to add one', (() => { const t = rdH.slice(rdH.indexOf('id="telegram"'), rdH.indexOf('id="chat"'));
+  return t.includes('<code>1001</code>') && t.includes('<a href="#body/person/lena">Lena &lt;b&gt;Hale&lt;/b&gt;</a>') && t.includes('data-person-edit="1001">Change') && t.includes('<span class="muted">Nobody yet</span>')
+    && t.includes('data-person-edit="1002">Who is this?') && t.includes('name="people_add"') && t.includes('data-person-new="telegram"') && !t.includes('<textarea') && !t.includes('<b>Hale</b>'); })());
+ok('the people map keeps its shape in a hidden box the save reads', rdH.includes('<input type="hidden" name="people" value="{&quot;1001&quot;:&quot;person/lena&quot;}">') && rdH.includes('<input type="hidden" name="people" value="{&quot;~sam&quot;:&quot;person/lena&quot;}">')
+  && src.includes("JSON.parse(val('people') || '{}')") && src.includes('function paintPeople()'));
+ok('a reader is Up or Off, and says how many it read today, and of how many', rdH.includes('<span class="pill g">Up</span>') && rdH.includes('<span class="pill">Off</span>') && rdH.includes('12 read today of 200.') && rdH.includes('9 read today.'));
+ok('Chat has chips that open its DMs, channels and people, and a DM with a person with that ship needs no row', (() => { const c = rdH.slice(rdH.indexOf('id="chat"'), rdH.indexOf('id="mail"'));
+  return c.includes('data-chat-open="dms" aria-pressed="false">DMs: 2 picked<') && c.includes('data-chat-open="channels" aria-pressed="false">Channels: 1 picked<') && c.includes('data-chat-open="people" aria-pressed="false">People: 2<')
+    && /data-chat-panel="dms" hidden/.test(c) && /data-chat-panel="people" hidden/.test(c) && c.includes('<code>~lena</code>') && c.includes('data-person-edit="~lena">Change') && c.includes('data-person-edit="~sam">Change'); })());
+ok('each reader links to what it read, and its limits fold away', rdH.includes('href="#capture/read">What it read') && /<details class="fold"><summary>Limits<\/summary>/.test(rdH));
+ok('the page draws the rows again from the box, with the people it holds, and a person picker for Who is this?', src.includes("personPicker('person_pick', personPeople()") && src.includes('data-person-set=') && src.includes('fillStateSlots();')
+  && src.includes("el.closest('.picker')"));
+// Assistant
+const asH = render.settingsTab('assistant', Object.assign({}, setDoc, { generator: Object.assign({}, setDoc.generator, { max_daily: 40 }), generator_last: { at: '2026-12-24T08:00:00Z', filed: 1, dropped: 0, calls_today: 9, urgent_today: 2, notes: ['n <u>1</u>', 'n2'] },
+  schema: { style: 'Short.', preferences: ['Never propose calls before 10:00', 'Keep Sundays free'] } }), null);
+ok('the Assistant runs Pause, Where the thinking runs, Limits and spend, How it writes, How well it does, in that order', (() => { const at = ['<h2>Pause</h2>', '<h2>Where the thinking runs</h2>', '<h2>Limits and spend</h2>', '<h2>How it writes and what you prefer</h2>', '<h2>How well it does</h2>'].map((h) => asH.indexOf(h));
+  return at.every((x, i) => x >= 0 && (i === 0 || x > at[i - 1])); })());
+ok('where the thinking runs is a table of jobs with model and source, and the three ways as tabs', ['Job', 'Model', 'From'].every((c) => asH.includes('<th scope="col">' + c + '</th>')) && ['Proposals', 'Mail reader', 'Chat reader', 'Telegram reader', 'Text you hand in', 'Browsing reader', 'Place lookups'].every((j) => asH.includes('data-label="Job">' + j + '<'))
+  && ['armillary', 'own', 'reins'].every((w) => asH.includes('data-model-tab="' + w + '" aria-pressed=')) && asH.includes('A model of my own</button>') && asH.includes('Reins on my computer</button>') && src.includes('b.dataset.modelTab'));
+ok('only the tab that is open shows, and the model of my own tab holds the generator\'s fields', (() => { const own = asH.slice(asH.indexOf('data-model-panel="own"')); return /data-model-panel="armillary" hidden/.test(asH) === false && /data-model-panel="own" hidden/.test(asH) && /data-model-panel="reins" hidden/.test(asH)
+  || (own.includes('name="url"') && own.includes('name="effort"')); })());
+ok('it claims no pick by hand a job cannot store: Pick by hand is a way to the form that holds the model', !asH.includes('data-pick-job') && (asH.match(/Pick by hand/g) || []).length >= 1 && asH.includes('href="#settings/readers">Pick by hand'));
+ok('the limits card has the spend, passes against the day\'s limit, the limits and a save', asH.includes('<span class="n">9 / 40</span>Passes today (2 urgent)') && ['Passes a day', 'Urgent passes', 'Minutes between passes'].every((l) => asH.includes(l)) && asH.includes('name="max_daily" value="40"'));
+ok('the notes of the last pass fold away', asH.includes('<details class="fold"><summary>Notes from the last pass (2)</summary>') && asH.includes('n &lt;u&gt;1&lt;/u&gt;') && !asH.includes('<u>1</u>'));
+ok('each preference is a row with Remove, over the box the save reads, and Add one', asH.includes('data-pref-drop="0"') && asH.includes('data-pref-drop="1"') && asH.includes('Never propose calls before 10:00') && /<textarea class="i" id="pref-list"[^>]* hidden>Never propose calls before 10:00\nKeep Sundays free<\/textarea>/.test(asH)
+  && asH.includes('name="pref_add"') && src.includes("el.name === 'pref_add'"));
+ok('the generator\'s fields and the reins form do not collide', src.includes(":not(#reins-card *)") && src.includes("setReins(r, true)"));
+ok('How well it does is You kept and You dismissed', asH.includes('<th scope="col">You kept</th>') && asH.includes('<th scope="col">You dismissed</th>'));
+// Rules
+const ruH = render.settingsTab('rules', setDoc, null, stateWho), tmH = render.setTemplates({ trip: { name: 'Trip', steps: [{ title: 'Book' }, { title: 'Pack <b>' }] } });
+ok('Why you say no lists each reason and how many times, and points to where it becomes a preference', ruH.includes('<h2>Why you say no</h2>') && ruH.includes('Already done') && ruH.includes('11 times') && ruH.includes('href="#settings/assistant">Assistant</a>') && !render.settingsTab('rules', { policy: {} }, null).includes('Why you say no'));
+ok('a template says its steps, and offers Start one and Edit', tmH.includes('2 steps: Book, Pack &lt;b&gt;') && !tmH.includes('Pack <b>') && tmH.includes('data-apply-template="trip"') && tmH.includes('data-edit-template="trip"'));
+ok('what you struck as wrong names the body and quotes the reason', ruH.includes('data-uncorrect="1"') && render.settingsTab('rules', { policy: {}, corrections: [{ id: '2', subject: 'person/lena', attr: 'phone', value: '1', why: 'we <b>changed</b> it', at: '2026-09-17T00:00:00Z' }] }, null, stateWho).includes('>Lena &lt;b&gt;Hale&lt;/b&gt;</a>: phone = 1')
+  && render.settingsTab('rules', { policy: {}, corrections: [{ id: '2', subject: 'person/lena', attr: 'phone', value: '1', why: 'we <b>changed</b> it', at: '2026-09-17T00:00:00Z' }] }, null).includes('\u201cwe &lt;b&gt;changed&lt;/b&gt; it\u201d'));
+// Your day
+const dyH = render.settingsTab('day', setDoc, null, stateWho);
+ok('Your day has the hours as ranges, and the habits the ship looks for room for, from the state', ['Quiet', 'Family time', 'Evening free time', 'Weekend free time'].every((l) => dyH.includes('<span class="lbl">' + l + '</span>')) && dyH.includes('aria-label="Quiet from"')
+  && dyH.includes('<h2>Habits it looks for room for</h2>') && dyH.includes('Reading</a>') && dyH.includes('3 a week, 30 min.') && !dyH.includes('Ballet') && /data-state-slot="habits"><\/div>/.test(render.settingsTab('day', setDoc, null)));
+ok('the calendars say what was last read', render.settingsTab('day', { calendar_last: { at: '2026-12-24T08:40:00Z', events: 3 } }, null).includes('Events from every calendar are read. Last read ' + T('2026-12-24T08:40:00Z') + ', 3 on the calendar.'));
+ok('a save of Your day also sends a changed time zone', src.includes("zoneNew ? post('/generator', { timezone: zoneNew }, 'PUT')"));
+// Getting around, Jobs
+ok('Getting around points to where the flight service is set', render.settingsTab('around', setDoc, null).includes('<h2>Flights</h2>') && render.settingsTab('around', setDoc, null).includes('href="#world/watches"'));
+const jbH = render.settingsTab('jobs', setDoc, null);
+ok('each job has a status dot, red when it is down, green when it ran, grey when it never has', /<td data-label="Job"><span class="dot r"><\/span><b>Telegram<\/b>/.test(jbH) && /<td data-label="Job"><span class="dot g"><\/span><b>Proposals<\/b>/.test(jbH) && /<td data-label="Job"><span class="dot "><\/span><b>Daily brief<\/b>/.test(render.settingsTab('jobs', {}, null)) === true);
+ok('the notes of a job fold away under its line', /<details class="fold"><summary>Notes from the last pass \(\d+\)<\/summary>/.test(jbH) && jbH.includes('gate: 90, read') && !jbH.replace(/<details class="fold">[\s\S]*?<\/details>/g, '').includes('gate: 90, read'));
+// Phone width: nothing in these screens sets a width a phone cannot hold
+ok('the new pieces give a phone no fixed width', !/\.(pair|chip\.pick|panels|fold)[^{]*\{[^}]*\bwidth: ?\d+px/.test(css) && /\.pair \{[^}]*minmax\(0, 1fr\)/.test(css));
 
 console.log('ALL OK (' + n + ' checks)');
