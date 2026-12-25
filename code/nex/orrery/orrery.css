@@ -192,8 +192,7 @@ button { font: inherit; padding: .25rem .6rem; border: 1px solid var(--line); bo
 button:hover { border-color: var(--accent); }
 button.danger:hover { border-color: var(--bad); color: var(--bad); }
 input:not([type]), input[type="password"], input[type="number"] { font: inherit; padding: .25rem .4rem; border: 1px solid var(--line); border-radius: 5px; }
-#mint .box, #generator .box, #telegram .box { display: inline-block; margin-right: .5rem; white-space: nowrap; }
-#mint .box.wide, #generator .box.wide, #telegram .box.wide { white-space: normal; }
+#mint .box, #generator .box, #telegram .box { display: inline-block; margin-right: .5rem; }
 #mint .field, #generator .field, #telegram .field { display: inline-block; margin-right: .8rem; }
 #telegram .field.wide { display: block; }
 #telegram textarea { min-height: 0; margin-top: .2rem; }
@@ -259,7 +258,7 @@ button.link { border: 0; background: none; padding: 0; margin: 0; font-weight: 6
 table.explore .v.low { color: var(--muted); font-style: italic; }
 table.explore .v[title] { cursor: help; }
 details#tidy h3 { font-size: .9rem; color: var(--muted); margin: 1rem 0 .3rem; }
-select { font: inherit; padding: .2rem .3rem; border: 1px solid var(--line); border-radius: 5px; }
+select { max-width: 100%; font: inherit; padding: .2rem .3rem; border: 1px solid var(--line); border-radius: 5px; }
 details#tidy li.done > a { text-decoration: line-through; color: var(--muted); }
 .alias { white-space: nowrap; margin-right: .3rem; }
 .alias button.small { margin-left: .15rem; padding: 0 .3rem; }
