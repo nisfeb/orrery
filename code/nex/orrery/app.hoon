@@ -4837,6 +4837,7 @@
     %+  poke-writer  1
     (pairs:enjs:format ~[['op' s+'observe'] ['bodies' [%a ~]] ['observations' a+~[(twin-row:orr local u.host sphere now)]]])
   =/  mode=@t  (gs:orr u.offer 'mode')
+  =/  peer-base=path  (fall (mole |.((stab (gs:orr u.offer 'base')))) orrery-instance)
   ;<  fl=(map @t json)  bind:m  (read-map (rf 1 / %'sphere-follows.json'))
   =/  row=json
     %-  pairs:enjs:format
@@ -4850,7 +4851,7 @@
   ;<  ~  bind:m
     ?:  =('edit' mode)  (pure:(fiber:fiber:nexus ,~) ~)
     %^  tell-later  1  u.host
-    :-  orrery-instance
+    :-  peer-base
     (en-offer-answer:orr 'sphere' sphere & '' &)
   ;<  told=?  bind:m
     ?.  =('edit' mode)  (pure:(fiber:fiber:nexus ,?) |)
@@ -4861,7 +4862,6 @@
     =.  mine  (~(put by mine) (scot %p u.host) s+'edit')
     ;<  ~  bind:(fiber:fiber:nexus ,?)  (ensure-dirs 1 / `(list @ta)`~[%feeds slug.u.lpk])
     ;<  ~  bind:(fiber:fiber:nexus ,?)  (over:io (rf 1 / %'sphere-shares.json') [[/ %json] [%o (~(put by sh) local [%o mine])]])
-    =/  peer-base=path  (fall (mole |.((stab (gs:orr u.offer 'base')))) orrery-instance)
     %^  remote-poke-wait  u.host  [%& peer-base %'shares.sig']
     %-  pairs:enjs:format
     :~  ['action' s+'sphere-accept']  ['sphere' s+sphere]  ['feed' s+local]  ['base' s+(spat u.base)]  ==
