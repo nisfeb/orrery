@@ -4632,6 +4632,10 @@
   =/  row=(unit json)  (~(get by fl) key)
   ?~  row  (send-err eyre-id 404 'not following that sphere')
   =/  local=@t  (gs:orr u.row 'local')
+  ::  an offer kept since, for a change of access, goes too: the host
+  ::  drops us, so nothing else would ever take it away
+  ;<  so=(map @t json)  bind:m  (read-map (rf 1 / %'sphere-offers.json'))
+  ;<  ~  bind:m  (over:io (rf 1 / %'sphere-offers.json') [[/ %json] [%o (~(del by so) key)]])
   ::  the twin goes too: a twin with no follow says the host stopped
   ::  sharing, and this is the owner's own doing
   ;<  all=(list loaded:orr)  bind:m  (load-bodies 1)
@@ -4665,6 +4669,9 @@
   ?~  rem  (send-err eyre-id 404 'not following that body')
   =/  peer-base=path  (fall (mole |.((stab (gs:orr u.rem 'base')))) orrery-instance)
   ;<  ~  bind:m  (over:io (rf 1 / %'ship-remotes.json') [[/ %json] [%o (~(del by rm) key)]])
+  ::  as does a wider offer kept since, as in +serve-sphere-leave
+  ;<  so=(map @t json)  bind:m  (read-map (rf 1 / %'share-offers.json'))
+  ;<  ~  bind:m  (over:io (rf 1 / %'share-offers.json') [[/ %json] [%o (~(del by so) key)]])
   ;<  told=?  bind:m
     (remote-poke-wait u.host [%& peer-base %'shares.sig'] (pairs:enjs:format ~[['action' s+'leave'] ['id' s+id]]))
   (send-json eyre-id 200 (pairs:enjs:format ~[['ok' b+&] ['told' b+told]]))

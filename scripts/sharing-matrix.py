@@ -61,10 +61,14 @@ peer('POST', '/sync')
 check('the sphere comes in', bool(wait('the boat arrives', lambda: peer('GET', '/body/' + BOAT)[0] == 200 or None, 120)), BOAT)
 check('the host reads its edits', bool(wait('the host follows back', lambda: any(dictish(f).get('role') == 'host' and dictish(f).get('local') == S2
       for f in dictish(hshares().get('sphere_follows')).values()) or None, 60)), hshares().get('sphere_follows'))
+# a change of access is a second offer, and it goes when the peer leaves
+host('POST', '/sphere-share', {'sphere': S2, 'ship': PEERNAME, 'mode': 'read'})
+check('a change of access is offered', bool(wait('the change reaches the peer', lambda: dictish(pshares().get('sphere_offers')).get(K2), 60)), K2)
 code, d = peer('POST', '/sphere-leave', {'host': HOSTNAME, 'sphere': S2})
 check('the peer leaves the sphere, and the host is told', code == 200 and dictish(d).get('told') is True, (code, d))
 check('the peer follows it no more, nor keeps a feed for the host', K2 not in dictish(pshares().get('sphere_follows'))
       and HOSTNAME not in dictish(dictish(pshares().get('sphere_shares')).get(S2)), pshares())
+check('and the offer it held goes too', K2 not in dictish(pshares().get('sphere_offers')), pshares().get('sphere_offers'))
 check("the host's record drops the peer", bool(wait('the host drops it', lambda: PEERNAME not in dictish(dictish(hshares().get('sphere_shares')).get(S2)) or None, 60)),
       hshares().get('sphere_shares'))
 check("and the host reads the peer's feed no more", not any(dictish(f).get('role') == 'host' and dictish(f).get('local') == S2
@@ -80,8 +84,11 @@ host('POST', '/share', {'id': BOAT, 'ship': PEERNAME, 'mode': 'read'})
 KB = HOSTNAME + '/' + BOAT
 wait('the body offer reaches the peer', lambda: dictish(pshares().get('offers')).get(KB), 60)
 peer('POST', '/accept', {'host': HOSTNAME, 'id': BOAT})
+host('POST', '/share', {'id': BOAT, 'ship': PEERNAME, 'mode': 'edit'})
+check('a wider share is offered', bool(wait('the wider offer reaches the peer', lambda: dictish(pshares().get('offers')).get(KB), 60)), KB)
 code, d = peer('POST', '/leave', {'host': HOSTNAME, 'id': BOAT})
 check('the peer leaves a body, and the host is told', code == 200 and dictish(d).get('told') is True, (code, d))
+check('and the wider offer goes too', KB not in dictish(pshares().get('offers')), pshares().get('offers'))
 check('the peer follows it no more', KB not in dictish(pshares().get('accepted')), pshares().get('accepted'))
 check("the host's record drops the peer", bool(wait('the host drops the body share', lambda: PEERNAME not in dictish(dictish(hshares().get('shares')).get(BOAT)) or None, 60)),
       dictish(hshares().get('shares')).get(BOAT))
