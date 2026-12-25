@@ -722,6 +722,10 @@ const prepHtml = render.prepCard({
     && render.thingStanding(sit, st).includes('Yours') && !render.thingStanding(sit, st).includes('Waiting on') && render.knownFor(sit, { 'person/me': me }, 'person/me') === 'Needs a car');
   const tl = render.thingTimeline(sit, st); ok('the timeline names where a fact came from, with the id on hover', tl.includes('title="1798237293240-0xedb5"') && !tl.includes('> 1798237293240'));
   ok('what a brief could not do is said once, in words', render.briefLines({ text: 'Suggestions\nNothing to add.', said: 'Nothing to add.', notes: ['no model configured'] }).join('|') === 'No model is set up, so it suggests nothing. Set one up in Settings.'); }
+ok('a note that is only part of a line in the brief is kept', render.briefLines({ text: 'Reviewed 12 items\n- Two are late', notes: ['2 items', 'Two are late'] }).join('|') === '2 items');
+{ const t = (preview) => render.dumpLists([{ id: 'x', status: 'filed', preview, target: 7 }], { bodies: [] });
+  const a = t('WEBVTT\nKind: captions\nLanguage: en\n\n1\n00:01.000 --> 00:02.000 align:start\nHi there'), b = t('WEBVTT\r\nKind: captions\r\n\r\n00:01.000 --> 00:02.000 align:start\r\nHi there');
+  ok('a subtitle file is named by its first spoken line, not its header', [a, b].every((h) => h.includes('<b>Hi there</b>'))); }
 const radarHtml = render.radarCard({
   stale_waiting: [{ id: 'situation/s1', name: 'Roof', waiting_on: 'person/bob', since: '2026-10-01T10:00:00Z' }],
   upcoming_renewals: [{ id: 'org/cloud', name: 'Cloud', renews_on: '2026-12-20', amount: '$99' }],

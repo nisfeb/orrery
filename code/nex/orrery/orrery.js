@@ -603,7 +603,7 @@
   // dumpTitle(dump): its title, or the first line with words in it, past
   // the header, numbers and times that a subtitle file begins with
   function dumpTitle(d) {
-    var line = String(d.preview || '').split('\n').filter(function (l) { return /\p{L}/u.test(l) && !/^\s*WEBVTT/.test(l); })[0] || '';
+    var line = String(d.preview || '').replace(/^\s*WEBVTT[^\n]*(\n[^\n]*\S[^\n]*)*/, '').split('\n').filter(function (l) { return /\p{L}/u.test(l) && l.indexOf('-->') < 0; })[0] || '';
     return String(d.title || '').trim() || clip(line.trim(), 60) || capital(d.kind || '') || 'Pasted text';
   }
   function dumpLists(dumps, state) {
@@ -3020,7 +3020,8 @@
   // Journal: what was written for the owner
   // what the brief says under its text: not a line the text has already
   function briefLines(b) {
-    return lines(b.notes).concat(b.said ? [b.said] : []).filter(function (n) { return String(b.text || '').indexOf(n) < 0; })
+    var has = String(b.text || '').split('\n').map(function (l) { return l.replace(/^\s*[-*\u2022]\s+/, '').trim(); });
+    return lines(b.notes).concat(lines(b.said)).filter(function (n) { return has.indexOf(n.trim()) < 0; })
       .map(function (n) { return /^no model configured/.test(n) ? 'No model is set up, so it suggests nothing. Set one up in Settings.' : n; });
   }
   function eveningCard(e) {
