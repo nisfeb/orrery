@@ -511,14 +511,14 @@ ok('the preferences card holds the style and one preference a line, and offers e
 // became the bodies to wait for and threw in every refresh after
 const laterSrc = (src.match(/function later\(gone\) \{[^\n]*\}/) || [''])[0];
 const lat = new Function('typedNote', 'refresh', 'setTimeout',
-  'var dirty, awaitMove, awaitGone; ' + laterSrc + '; later({ ok: true, id: "a1" }); var r = [awaitMove, awaitGone]; later(["person/x"]); return r.concat([awaitMove, awaitGone]);')(
+  'var dirty, awaitMove, awaitGone, awaitHere; ' + laterSrc + '; later({ ok: true, id: "a1" }); var r = [awaitMove, awaitGone]; later(["person/x"]); return r.concat([awaitMove, awaitGone]);')(
   function () { return false; }, function () {}, function () {});
 ok('an answer handed in by .then is not taken for bodies to wait for; a list is', lat[0] === 10 && lat[1] === null && lat[2] === 20 && lat[3][0] === 'person/x');
 const aliased = bodyHtml({ id: 'person/lena', kind: 'person', name: 'Lena', aliases: ['jack<son>'], attrs: {}, observations: [] }, { bodies: [], actions: [] });
 ok('a body page gives each alias its own remove button, escaped', aliased.includes('data-unalias="jack&lt;son&gt;" data-id="person/lena"') && !aliased.includes('<son>'));
 ok('after the owner\'s own move the refresh looks again each second until the rev moves, ten times at most',
-  src.includes("function later(gone) { dirty = typedNote(); awaitGone = Array.isArray(gone) ? gone : null; awaitMove = awaitGone ? 20 : 10; setTimeout(function () { refresh(!dirty); }, 300); }")
-  && src.includes("var still = awaitGone ? (s.bodies || []).some(function (x) { return awaitGone.indexOf(x.id) >= 0; }) : s.rev === before;")
+  src.includes("function later(gone) { dirty = typedNote(); awaitGone = Array.isArray(gone) ? gone : null; awaitHere = ''; awaitMove = awaitGone ? 20 : 10; setTimeout(function () { refresh(!dirty); }, 300); }")
+  && src.includes("var still = stillWaits(s, before, awaitGone, awaitHere);")
   && src.includes("tidyGone[b.dataset.merge] = true; settled(b, 'merged'); later([b.dataset.merge]);"));
 const goneTidy = render.tidyCard(tidyState, false, { 'person/martyr': true, 'org/lone': true });
 ok('what the owner merged or deleted from the page stays out of the tidy list, whatever a refresh brings back',
@@ -527,6 +527,13 @@ ok('a tidy move shows at once: the button says what is under way, and the row is
   src.includes("working(b, 'merging');") && src.includes("settled(b, 'merged'); later([b.dataset.merge]);") && src.includes("function settled(b, what) {"));
 const oneMail = render.dupesOf({ bodies: [{ id: 'person/sam', kind: 'person', name: 'Sam Okafor', attrs: { email: { value: 'Sam@okafor.example' }, phone: { value: '1' } } }, { id: 'person/s-okafor', kind: 'person', name: 'S. Okafor', attrs: { email: [{ value: 'sam@okafor.example' }] } }, { id: 'org/okafor', kind: 'org', name: 'Okafor', attrs: { email: { value: 'sam@okafor.example' } } }] });
 ok('two people with one email address are offered as the same, and an org with it is not', oneMail.length === 1 && oneMail[0].from.id === 'person/s-okafor' && oneMail[0].into.id === 'person/sam' && /one email address/.test(oneMail[0].why));
+ok('emails that are not text match nobody', render.dupesOf({ bodies: ['a', 'b'].map((x) => ({ id: 'person/' + x, kind: 'person', name: 'P ' + x, attrs: { email: { value: { at: x } } } })) }).length === 0);
+{ const T = Date.parse('2026-12-25T12:00:00Z'), per = (from, to, temp, rain) => ({ start: new Date(T + from * 36e5).toISOString(), end: new Date(T + to * 36e5).toISOString(), temp, rain });
+  ok('weather that has passed is not said to be now', render.skyNow([per(-20, -8, 40, 90)], T) === '' && render.skyNow([per(-20, -8, 40, 90), per(-8, 4, 51, 10)], T) === '51\u00b0' && /rain now/.test(render.skyNow([per(-8, 4, 51, 80)], T))); }
+ok('an action that was open already is not said to be added', /open already/.test(render.addedSays({ id: 1, existing: true, status: 'proposed' })) && /under Approved/.test(render.addedSays({ status: 'proposed' })) && !/under Approved/.test(render.addedSays({ status: 'done' })));
+{ const st = { rev: 5, bodies: [{ id: 'sphere/new' }] };
+  ok('a new sphere is looked for until the state has it, whatever else moves the rev', render.stillWaits(st, 4, null, 'sphere/other') && !render.stillWaits(st, 5, null, 'sphere/new') && render.stillWaits(st, 4, ['sphere/new'], '') && !render.stillWaits(st, 5, ['sphere/x'], '') && render.stillWaits(st, 5, null, '') && !render.stillWaits(st, 4, null, '')); }
+ok('making and deleting a sphere wait for the state to show it', src.includes("shDone('Made ' + name + '.', id)") && src.includes("'.', [a.shGoneDel])"));
 const quality = SETT({ tally: [{ by: 'mail', kind: 'task', kept: 3, dismissed: 1, reasoned: 1, waiting: 0, failed: 0 }] });
 ok('the quality card says what each proposer kept of what was decided', quality.includes('>Mail<') && quality.includes('>Task<') && quality.includes('75%') && quality.includes('(1 with a reason)') && !SETT({}).includes('>75%<'));
 const struck = SETT({ corrections: [{ id: '42', subject: 'person/lena', attr: 'participants', value: 'situation/barcelona', why: 'she was not there', at: '2026-09-27T00:00:00Z', by: 'owner' }] });
@@ -608,7 +615,7 @@ ok('nothing hidden shows every kind as a node', render.graphOf({ bodies: [{ id: 
 ok('a refresh holds while a form is dirty or focused, and only the owner\'s own moves force one',
   src.includes("if (keepForm(dirty, fieldFocused(), v.here === drawn) && !force) { say('not refreshed: a form holds unsaved changes'); return; }")
   && src.includes('if (graphView.touching) return true;')
-  && src.includes('function later(gone) { dirty = typedNote(); awaitGone = Array.isArray(gone) ? gone : null; awaitMove = awaitGone ? 20 : 10; setTimeout(function () { refresh(!dirty); }, 300); }')
+  && src.includes('function later(gone) { dirty = typedNote(); awaitGone = Array.isArray(gone) ? gone : null; awaitHere = \'\'; awaitMove = awaitGone ? 20 : 10; setTimeout(function () { refresh(!dirty); }, 300); }')
   && src.includes("window.addEventListener('hashchange', function () { dirty = false; refresh(true); });"));
 ok('a refine holds the row\'s move buttons while it runs and frees them on a refusal or an error',
   src.indexOf("holdMoves(true);") > src.indexOf("b.dataset.refine) {") && src.indexOf("holdMoves(true);") < src.indexOf("post('/actions/' + seg(rid) + '/refine'")

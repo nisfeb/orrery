@@ -1173,7 +1173,7 @@ check('the brief state view answers with values, open situations and the kinds, 
       code == 200 and dictish(d).get('brief') is True and 'source' not in json.dumps(d) and 'history' not in json.dumps(d)
       and isinstance(dictish(d).get('kinds'), dict) and all('needs' in dictish(s) for s in listish(dictish(d).get('situations'))), (code, sorted(dictish(d).keys())))
 code, d = curl('GET', API + '/version', jar=None, token=dictish(curl('POST', API + '/clients', {'name': 'gate version', 'by': 'gate-v', 'scope': {'kinds': ['person'], 'actions': [], 'write': False}})[1]).get('token'))
-check('any key reads the version, the desk\'s', code == 200 and dictish(d).get('version') == json.load(open('code/version.json'))['version'], (code, d))
+check('any key reads the version, the desk\'s', code == 200 and dictish(d).get('version') == json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'code', 'version.json')))['version'], (code, d))
 code, d = gate.curl('POST', API + '/exec/wake', {}, jar=JAR, headers=['Sec-Fetch-Site: cross-site'])
 check('the owner\'s cookie on a request another site sent changes nothing', code == 403 and (dictish(d).get('error') == 'a request from another site is refused' or kernel_refused(code, d)), (code, d))
 code, d = curl('GET', API + '/chat/lists')

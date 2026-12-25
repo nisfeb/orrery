@@ -251,7 +251,7 @@
         var t = String(a).trim().toLowerCase();
         if (/^~[a-z]+(-[a-z]+)*$/.test(t)) put(b.kind + '|' + t, b, 'both are ' + t, false);
       });
-      if (b.kind === 'person') rowsAt(b, 'email').forEach(function (r) { var e = String(r.value || '').trim().toLowerCase(); if (e) put('person|email|' + e, b, 'one email address in common', false); });
+      if (b.kind === 'person') rowsAt(b, 'email').forEach(function (r) { var e = typeof r.value === 'string' ? r.value.trim().toLowerCase() : ''; if (e) put('person|email|' + e, b, 'one email address in common', false); });
       var n = String(b.name || '').trim().toLowerCase();
       if (n && n.charAt(0) !== '~') put(b.kind + '|name|' + n + (b.kind === 'situation' ? '|' + dayOf(b) : ''), b, b.kind === 'situation' ? 'the same name, the same day' : 'the same name', false);
     });
@@ -1320,7 +1320,7 @@
     factsCard: factsCard, factsRows: factsRows, factsQuery: factsQuery,
     inbox: inbox, keys: keys, locationCard: locationCard, pairingCard: pairingCard, ownersCard: ownersCard, ownerBanner: ownerBanner, importPreview: importPreview, byWho: byWho, bodySharingCard: bodySharingCard, forWhom: forWhom, assignBox: assignBox,
     personPicker: personPicker, matchScore: matchScore, pickMatches: pickMatches, pickList: pickList, payloadLine: payloadLine, namedText: namedText, esc: esc, fmtValue: fmtValue,
-    seg: seg, route: route, sseEvent: sseEvent, graphOf: graphOf, nodePane: nodePane, edgePane: edgePane, dupesOf: dupesOf, tidyCard: tidyCard, dumpLists: dumpLists, dumpOpen: dumpOpen, instructBox: instructBox, notTrue: notTrue,
+    seg: seg, route: route, sseEvent: sseEvent, graphOf: graphOf, nodePane: nodePane, edgePane: edgePane, dupesOf: dupesOf, skyNow: skyNow, addedSays: addedSays, stillWaits: stillWaits, tidyCard: tidyCard, dumpLists: dumpLists, dumpOpen: dumpOpen, instructBox: instructBox, notTrue: notTrue,
   };
   // ==== areas, drawing half ====
   // One block for each area. A block holds
@@ -1374,7 +1374,7 @@
   function weatherSays(note) { return /^no point\b/.test(note || '') ? 'No weather yet. It needs a home with a point on the map, or your phone\'s place.' : capital(note).replace(/([^.!?])$/, '$1.'); }
   // the weather in a few words: now, and when rain is likely today
   function skyNow(periods, now) {
-    var ps = (Array.isArray(periods) ? periods : []).filter(function (p) { return p && Date.parse(p.start) < now + 12 * 3600000; });
+    var ps = (Array.isArray(periods) ? periods : []).filter(function (p) { return p && Date.parse(p.start) < now + 12 * 3600000 && !(Date.parse(p.end) <= now); });
     if (!ps.length || ps[0].temp == null) return '';
     var wet = ps.filter(function (p) { return p.rain >= 50; })[0];
     return ps[0].temp + '\u00b0' + (!wet ? '' : Date.parse(wet.start) <= now ? ', rain now' : ', rain after ' + clock(wet.start));
@@ -1662,7 +1662,7 @@
     var tile = function (n, label, href) { return '<a class="tile" href="' + href + '"><span class="n">' + n + '</span><span class="lbl">' + label + '</span></a>'; };
     var weather = settings.weather_last || {}, gen = settings.generator_last || {}, sky = skyNow((settings.weather_doc || {}).periods, now);
     var out = '<div class="bar"><div><div class="kick">' + DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ', ' + clock(now) + '</div><h1 class="hello">' +
-      (hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') + (me ? ', ' + esc(me.split(' ')[0]) : '') + '</h1></div><span class="grow"></span><div class="chips">' +
+      (hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') + (me ? ', ' + esc(String(me).split(' ')[0]) : '') + '</h1></div><span class="grow"></span><div class="chips">' +
       (sky ? '<span class="pill">' + icon('cloud') + esc(sky) + '</span>' : '') +
       (gen.at && !isNaN(Date.parse(gen.at)) ? '<span class="pill">' + icon('spark') + 'Thought ' + esc(ago(now - Date.parse(gen.at))) + ' ago</span>' : '') + '</div></div>' +
       askBar(bar.mode || 'find', bar.busy, bar.result) +
@@ -4253,6 +4253,11 @@
   // a move to another area shows its title and tabs at once, before the ship answers
   var drawnArea = '';
   function openArea(v) { if (drawnArea !== v.r.area && drawn !== v.here) { paint('<p class="wait"><span class="wait-dot" aria-hidden="true"></span>Asking the ship</p>', v); drawn = ''; } }
+  // stillWaits: does the state not show the owner's own move yet?
+  function stillWaits(s, before, gone, here) {
+    var has = function (id) { return (s.bodies || []).some(function (x) { return x.id === id; }); };
+    return gone ? gone.some(has) : here ? !has(here) : s.rev === before;
+  }
   function markBusy(here) { if (refreshing && drawn !== here) view.setAttribute('aria-busy', 'true'); else view.removeAttribute('aria-busy'); }
   function refresh(force) {
     var v = viewNow();
@@ -4304,9 +4309,9 @@
       var s = v.name === 'body' ? d[1] : (v.name === 'sharing' || v.name === 'today' || v.name === 'inbox:history') ? d[0] : (v.name === 'bodies' || v.name === 'explore' || v.name.indexOf('inbox') === 0 || v.name === 'spheres') ? d : null;
       if (!s) s = stateOfView(v, d);
       if (awaitMove > 0 && s) {
-        var still = awaitGone ? (s.bodies || []).some(function (x) { return awaitGone.indexOf(x.id) >= 0; }) : s.rev === before;
+        var still = stillWaits(s, before, awaitGone, awaitHere);
         if (still) { awaitMove -= 1; if (awaitMove > 0) setTimeout(function () { refresh(!dirty); }, 1000); }
-        else { awaitMove = 0; awaitGone = null; }
+        else { awaitMove = 0; awaitGone = null; awaitHere = ''; }
       }
       keepState(s);
       // a page opened on a screen that reads no state still gets its menu count
@@ -4571,7 +4576,9 @@
   // after a share moves: the view again, and the body card
   // what a sharing button did, said again once the redraw is done
   var pending = '';
-  function shared(msg) { dirty = false; say(msg); pending = msg; setTimeout(function () { refresh(true); fillBodySharing(); }, 800); }
+  // wait: what the state shows once the save is in, looked for each second:
+  // the id of a body just made, a list of bodies to go, or true for any change
+  function shared(msg, wait) { dirty = false; say(msg); pending = msg; if (wait) { awaitGone = Array.isArray(wait) ? wait : null; awaitHere = typeof wait === 'string' ? wait : ''; awaitMove = wait === true ? 5 : 20; } setTimeout(function () { refresh(true); fillBodySharing(); }, 800); }
   // pairing (version 91): a sphere another ship shares is matched to what
   // you hold before any of it comes in; a match by name only is yours to
   // say is the same thing, or not
@@ -4634,11 +4641,11 @@
   // the beacon's news can lag a minute. A merge or a delete shows when
   // the body is gone from the state (the rev also moves for the ship's
   // other writes meanwhile); any other move when the rev moves.
-  var awaitMove = 0, awaitGone = null, tidyGone = Object.create(null);
+  var awaitMove = 0, awaitGone = null, awaitHere = '', tidyGone = Object.create(null);
   // A handler given straight to .then hands its answer in: only a list
   // names bodies to wait for. An answer taken for one threw in every
   // refresh after, and the page stopped updating (6de6141 to 90d8086).
-  function later(gone) { dirty = typedNote(); awaitGone = Array.isArray(gone) ? gone : null; awaitMove = awaitGone ? 20 : 10; setTimeout(function () { refresh(!dirty); }, 300); }
+  function later(gone) { dirty = typedNote(); awaitGone = Array.isArray(gone) ? gone : null; awaitHere = ''; awaitMove = awaitGone ? 20 : 10; setTimeout(function () { refresh(!dirty); }, 300); }
 
   // the person pickers: the list follows what is typed; a click or Enter
   // picks; leaving the box closes it. Typing clears the pick, so a share
@@ -5841,6 +5848,12 @@
       '<p class="hint">You wrote it, so it is approved at once.</p><p class="bad" id="dlg-err" role="alert"></p></div>',
       [{ label: 'Add it', attr: 'data-new-save' }, { label: 'Cancel', attr: 'data-close' }]);
   }
+  // addedSays(answer): what became of an action the owner typed
+  function addedSays(d) {
+    if (d && d.existing) return 'One like that is open already, so nothing was added';
+    if (d && d.status && d.status !== 'proposed' && d.status !== 'approved') return 'Added. It is marked ' + d.status;
+    return 'Added. It is under Approved in the Inbox';
+  }
   function newActionSave() {
     var val = function (id) { return ((document.getElementById(id) || {}).value || '').trim(); }, err = document.getElementById('dlg-err');
     var title = val('new-title'), kind = val('new-kind'), due = val('new-due');
@@ -5852,8 +5865,9 @@
     if (due && (document.getElementById('new-high') || {}).checked) payload.priority = 'high';
     if (Object.keys(payload).length) body.payload = payload;
     post('/act', body).then(function (d) {
-      if (d && !d.existing && d.status === 'proposed') return post('/actions/' + seg(d.id), { status: 'approved', by: 'page' });
-    }).then(function () { closeDialog(); say('Added. It is under Approved in the Inbox'); later(); }).catch(function (e) { err.textContent = e.message; });
+      var made = addedSays(d);
+      return (d && !d.existing && d.status === 'proposed' ? post('/actions/' + seg(d.id), { status: 'approved', by: 'page' }) : Promise.resolve()).then(function () { return made; });
+    }).then(function (made) { closeDialog(); say(made); later(); }).catch(function (e) { err.textContent = e.message; });
   }
   dlgEl.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('button');
@@ -6088,7 +6102,7 @@
   // clicks: sharing. This listener runs before the older ones on the view
   // and takes the buttons inside the sharing screens, so each asks first
   // in the one dialog and says what stays.
-  function shDone(msg) { shDrop(); shared(msg); }
+  function shDone(msg, wait) { shDrop(); shared(msg, wait); }
   function shOffer(sphere, ship, mode, msg) {
     return shRun('Offering ' + shNameOfHere(sphere) + ' to ' + nameOfShip(ship, lastState), post('/sphere-share', { sphere: sphere, ship: ship, mode: mode }))
       .then(function (r) { shDone(r && r.notified ? msg + ' It reached their ship.' : msg + ' Their ship did not answer yet. It is offered when it does.'); }).catch(oops);
@@ -6158,7 +6172,7 @@
       shAsk('Move ' + fnm, '<div class="form"><label class="f">Move to<select class="i" name="to">' + mt.map(function (t) { return '<option value="' + esc(t[0]) + '">' + esc(t[1]) + '</option>'; }).join('') + '</select></label>' +
         '<p class="hint">The people in the new sphere will see it. New changes stop reaching the people in the old one, and they keep what they already have.</p></div>', 'Move it', false, function (dlg) {
         var to = shField(dlg, 'to');
-        shRun('Moving ' + fnm, shFile(fid, to, fs)).then(function () { shDone('Moved ' + fnm + ' to ' + shNameOfHere(to) + '.'); }).catch(function (e) { shDone(''); oops(e); });
+        shRun('Moving ' + fnm, shFile(fid, to, fs)).then(function () { shDone('Moved ' + fnm + ' to ' + shNameOfHere(to) + '.', true); }).catch(function (e) { shDone(''); oops(e); });
       });
     } else if (a.shAdd) {
       shAdd = { id: a.shAdd, put: {} };
@@ -6173,7 +6187,7 @@
       shRun('Saving the task', post('/act', { kind: 'task', title: gt, about: [ga], by: 'owner', payload: { assignee: { ref: gw } } }).then(function (r) {
         if (r && r.existing) throw new Error('A task by that name is open already.');
         return r && r.status === 'proposed' ? post('/actions/' + seg(r.id), { status: 'approved', by: 'page' }) : r;
-      })).then(function () { shDone('Saved for ' + shNameOfHere(gw) + '.'); }).catch(oops);
+      })).then(function () { shDone('Saved for ' + shNameOfHere(gw) + '.', true); }).catch(oops);
     } else if (a.shNew) {
       shAsk('New sphere', '<div class="form"><label class="f">Name<input class="i" name="name" maxlength="60" placeholder="Garden, School, Band"></label><label class="f">What it is for<input class="i" name="summary" maxlength="200"></label><p class="hint">It starts with you alone. Nobody is told about it until you share it.</p></div>', 'Make it', false, function (dlg) {
         var name = shField(dlg, 'name'), slug = shSlug(name);
@@ -6181,11 +6195,11 @@
         var id = 'sphere/' + slug, taken = ((lastState && lastState.bodies) || []).some(function (x) { return x.id === id; });
         if (taken) { say('There is a sphere of that name already.', true); return false; }
         var rows = shField(dlg, 'summary') ? [{ subject: id, attr: 'summary', value: shField(dlg, 'summary'), at: shNow(), by: 'owner', source: { kind: 'user', id: 'page' }, conf: 100 }] : [];
-        shRun('Making ' + name, post('/observe', { bodies: [{ id: id, name: name }], observations: rows })).then(function () { shDone('Made ' + name + '.'); }).catch(oops);
+        shRun('Making ' + name, post('/observe', { bodies: [{ id: id, name: name }], observations: rows })).then(function () { shDone('Made ' + name + '.', id); }).catch(oops);
       });
     } else if (a.shGoneKeep) {
       var kn = shNameOfHere(a.shGoneKeep);
-      shRun('Keeping ' + kn, post('/retract', { id: a.obs, note: 'the host stopped sharing it; kept as my own', by: 'owner' })).then(function () { shDone('Kept ' + kn + ' as your own sphere.'); }).catch(oops);
+      shRun('Keeping ' + kn, post('/retract', { id: a.obs, note: 'the host stopped sharing it; kept as my own', by: 'owner' })).then(function () { shDone('Kept ' + kn + ' as your own sphere.', true); }).catch(oops);
     } else if (a.shGoneDel) {
       var gone = shNameOfHere(a.shGoneDel), kids = shCame(lastState, a.shGoneDel), from = shHost(lastState, a.shGoneDel), took = 0;
       var stay = shMembers(lastState, a.shGoneDel).filter(function (x) { return kids.indexOf(x) < 0; });
@@ -6212,7 +6226,7 @@
           });
         });
         chain = chain.then(function () { return api('/body/' + seg(a.shGoneDel), { method: 'DELETE' }); });
-        shRun('Deleting ' + gone, chain).then(function () { shDrop(); shDone('Deleted ' + gone + ' and ' + shPlural(took, 'thing') + '.'); }).catch(function (e) { shDone(''); oops(e); });
+        shRun('Deleting ' + gone, chain).then(function () { shDrop(); shDone('Deleted ' + gone + ' and ' + shPlural(took, 'thing') + '.', [a.shGoneDel]); }).catch(function (e) { shDone(''); oops(e); });
       });
     } else if (a.shAbout) {
       var ab = ((lastState && lastState.bodies) || []).filter(function (x) { return x.id === a.shAbout; })[0] || { id: a.shAbout, name: 'Home', attrs: {} };
@@ -6223,7 +6237,7 @@
       if (sm !== (prior && typeof prior.value === 'string' ? prior.value : '')) {
         ops = ops.then(function () { return sm ? post('/observe', { bodies: [], observations: [{ subject: ab.id, attr: 'summary', value: sm, at: shNow(), by: 'owner', source: { kind: 'user', id: 'page' }, conf: 100 }] }) : post('/retract', { id: prior.obs, note: 'cleared', by: 'owner' }); });
       }
-      shRun('Saving ' + nm, ops).then(function () { dirty = false; shDone('Saved.'); }).catch(oops);
+      shRun('Saving ' + nm, ops).then(function () { dirty = false; shDone('Saved.', true); }).catch(oops);
     } else if (a.shDel) {
       var dn = shNameOfHere(a.shDel);
       shAsk('Delete ' + dn + '?', '<p>This removes the sphere from your ship and ends every share of it. Each ship it was shared with is told, and keeps what it already holds. There is no undo.</p>', 'Delete', true, function () {
