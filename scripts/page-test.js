@@ -767,6 +767,8 @@ ok('dumpView renders paste box, clarification candidates, create-new form, and r
   && dumpHtml.includes('<h2>Needs a word from you</h2>') && dumpHtml.includes('Q4 &lt;Sync&gt;')
   && dumpHtml.includes('<optgroup label="Suggested"><option value="situation/launch" title="Same project">Q4 Launch</option></optgroup>') && dumpHtml.includes('data-dump-create-id="d-ask"')
   && dumpHtml.includes('(new situation)') && /3 facts, 1 action(?!s)/.test(dumpHtml));
+{ const h = render.dumpLists([{ id: 'x', status: 'error', kind: 'notes', preview: 'The cover is <in> the shed\nmore' }, { id: 'y', status: 'filed', kind: 'notes', target: 'situation/roof-meeting' }], { bodies: [] });
+  ok('text with no title is listed by how it begins, and a thing that is gone by plain words', h.includes('<b>The cover is &lt;in&gt; the shed</b>') && h.includes('<b>Notes</b>') && h.includes('>Roof meeting</a>') && !h.includes('>situation/roof')); }
 const dumpUnmatched = render.captureTab('dump', { dumps: [
   {
     id: 'd-sp', status: 'needs_target', kind: 'notes', title: 'Hobby', created: '2026-12-14T15:00:00Z',

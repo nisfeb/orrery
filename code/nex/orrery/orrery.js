@@ -600,6 +600,8 @@
   // is on its way, so the list draws them and not the answer
   var dumpOpen = Object.create(null);
   function dumpText(id) { return dumpOpen[id] === undefined ? '' : '<pre class="dump-preview">' + esc(dumpOpen[id]) + '</pre>'; }
+  // dumpTitle(dump): its title, or how its text begins
+  function dumpTitle(d) { return d.title || clip(String(d.preview || '').trim().split('\n')[0], 60) || capital(d.kind || '') || 'Pasted text'; }
   function dumpLists(dumps, state) {
     dumps = Array.isArray(dumps) ? dumps : [];
     var bodies = (state && Array.isArray(state.bodies)) ? state.bodies : [];
@@ -643,7 +645,7 @@
         if (cands.length) opts = opts.replace('</option>', '</option><optgroup label="Suggested">' + cands.map(function (c) {
           return '<option value="' + esc(c.id) + '" title="' + esc(c.reason || '') + '">' + esc(c.name || (byId[c.id] && byId[c.id].name) || c.id) + '</option>';
         }).join('') + '</optgroup>');
-        return '<div class="row dump-item" data-dump-box="' + esc(d.id) + '"><span class="dot w"></span><span class="m"><b>' + esc(d.title || d.kind || 'Pasted text') + '</b>' +
+        return '<div class="row dump-item" data-dump-box="' + esc(d.id) + '"><span class="dot w"></span><span class="m"><b>' + esc(dumpTitle(d)) + '</b>' +
           '<div>' + esc(d.question || 'Where should this go?') + '</div>' +
           '<details class="dump-more"><summary>Its text, or a new situation</summary>' + dumpSays('needs_target') + ' <span class="muted">' + fmtTime(d.created) + ' &middot; ' + esc(String(d.text_len || 0)) + ' B</span>' + truncNote +
           (d.summary ? '<p>' + esc(d.summary) + '</p>' : '') + (d.preview ? '<pre class="dump-preview">' + esc(d.preview) + '</pre>' : '') +
@@ -656,13 +658,13 @@
       }).join('') + '</div>', { cls: 'amb' });
     }
     return out + card('Recent', !rest.length ? '<p class="muted">Nothing handed in yet.</p>' : '<div class="rows" id="dump-recent">' + rest.map(function (d) {
-      var tgtLink = d.target ? '<a href="#body/' + esc(d.target) + '">' + esc((byId[d.target] && byId[d.target].name) || d.target) + '</a>' : '';
+      var tgtLink = d.target ? '<a href="#body/' + esc(d.target) + '">' + esc((byId[d.target] && byId[d.target].name) || capital(d.target.replace(/^[^/]*\//, '').replace(/-/g, ' '))) + '</a>' : '';
       var sub = d.status === 'filed' ? plural2(d.filed_obs || 0, 'fact', 'facts') + ', ' + plural2(d.filed_acts || 0, 'action', 'actions') + '. ' + fmtTime(d.created)
         : d.status === 'error' ? 'Not read. Your text is kept. ' + fmtTime(d.created) : (d.status === 'processing' ? 'Reading. ' : '') + fmtTime(d.created);
       var truncNote = d.truncated ? '<p class="bad">Clipped to 28 KB for extraction.</p>' : '';
       var fold = (d.summary || d.preview ? '<p>' + esc(d.summary || clip(d.preview, 160)) + '</p>' : '') + (d.error ? '<p class="bad">' + dumpError(d.error) + '</p>' : '') + truncNote +
         '<div class="bar"><button type="button" class="btn s d" data-dump-drop="' + esc(d.id) + '">Delete</button></div>';
-      return '<div class="row dump-item"><span class="dot ' + (d.status === 'error' ? 'r' : d.status === 'processing' ? 'a' : 'g') + '"></span><span class="m"><b>' + esc(d.title || d.kind || 'Pasted text') + '</b>' +
+      return '<div class="row dump-item"><span class="dot ' + (d.status === 'error' ? 'r' : d.status === 'processing' ? 'a' : 'g') + '"></span><span class="m"><b>' + esc(dumpTitle(d)) + '</b>' +
         (tgtLink ? ' &rarr; ' + tgtLink + (d.created_situation ? ' <span class="muted">(new situation)</span>' : '') : '') + '<div>' + sub + '</div>' +
         '<details class="dump-more"' + (dumpOpen[d.id] !== undefined ? ' open' : '') + '><summary>Text and errors</summary>' + fold + '<div id="dump-raw-' + esc(d.id) + '">' + dumpText(d.id) + '</div></details></span>' +
         '<span class="e">' + (d.status === 'error' ? '<button type="button" class="btn s" data-dump-retry="' + esc(d.id) + '">Try again</button>' : '') +

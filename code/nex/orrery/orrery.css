@@ -610,3 +610,4 @@ td .dot { display: inline-block; margin: 0 8px 1px 0; }
 [data-settings-tab] :is(.g3, .f2, .form, .rows, .scroll, .tile) + .bar, .sh .g3 + .bar { margin-top: 12px; }
 [data-settings-tab] code, .sh code { overflow-wrap: anywhere; }
 [data-settings-tab] pre + .bar { margin-top: 8px; }
+input[type="file"]::file-selector-button { font: inherit; font-size: 13px; font-weight: 600; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; margin-right: 8px; cursor: pointer; }
