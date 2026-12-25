@@ -769,6 +769,8 @@ ok('dumpView renders paste box, clarification candidates, create-new form, and r
   && dumpHtml.includes('(new situation)') && /3 facts, 1 action(?!s)/.test(dumpHtml));
 { const h = render.dumpLists([{ id: 'x', status: 'error', kind: 'notes', preview: 'The cover is <in> the shed\nmore' }, { id: 'y', status: 'filed', kind: 'notes', target: 'situation/roof-meeting' }], { bodies: [] });
   ok('text with no title is listed by how it begins, and a thing that is gone by plain words', h.includes('<b>The cover is &lt;in&gt; the shed</b>') && h.includes('<b>Notes</b>') && h.includes('>Roof meeting</a>') && !h.includes('>situation/roof')); }
+{ const h = render.dumpLists([{ id: 'x', status: 'filed', title: '  ', preview: 'WEBVTT\n\n1\n00:01 --> 00:02\nHello all', target: 7 }, { id: 'y', status: 'filed', preview: 'a'.repeat(58) + '\u{1F600}\u{1F600}\u{1F600}' }], { bodies: [] });
+  ok('a blank title, subtitles, a long line with a face in it and an odd target still read well', h.includes('<b>Hello all</b>') && h.includes('a\u{1F600}…</b>')); }
 const dumpUnmatched = render.captureTab('dump', { dumps: [
   {
     id: 'd-sp', status: 'needs_target', kind: 'notes', title: 'Hobby', created: '2026-12-14T15:00:00Z',

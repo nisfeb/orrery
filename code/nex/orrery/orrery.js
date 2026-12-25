@@ -600,8 +600,12 @@
   // is on its way, so the list draws them and not the answer
   var dumpOpen = Object.create(null);
   function dumpText(id) { return dumpOpen[id] === undefined ? '' : '<pre class="dump-preview">' + esc(dumpOpen[id]) + '</pre>'; }
-  // dumpTitle(dump): its title, or how its text begins
-  function dumpTitle(d) { return d.title || clip(String(d.preview || '').trim().split('\n')[0], 60) || capital(d.kind || '') || 'Pasted text'; }
+  // dumpTitle(dump): its title, or the first line with words in it, past
+  // the header, numbers and times that a subtitle file begins with
+  function dumpTitle(d) {
+    var line = String(d.preview || '').split('\n').filter(function (l) { return /\p{L}/u.test(l) && !/^\s*WEBVTT/.test(l); })[0] || '';
+    return String(d.title || '').trim() || clip(line.trim(), 60) || capital(d.kind || '') || 'Pasted text';
+  }
   function dumpLists(dumps, state) {
     dumps = Array.isArray(dumps) ? dumps : [];
     var bodies = (state && Array.isArray(state.bodies)) ? state.bodies : [];
@@ -658,7 +662,7 @@
       }).join('') + '</div>', { cls: 'amb' });
     }
     return out + card('Recent', !rest.length ? '<p class="muted">Nothing handed in yet.</p>' : '<div class="rows" id="dump-recent">' + rest.map(function (d) {
-      var tgtLink = d.target ? '<a href="#body/' + esc(d.target) + '">' + esc((byId[d.target] && byId[d.target].name) || capital(d.target.replace(/^[^/]*\//, '').replace(/-/g, ' '))) + '</a>' : '';
+      var tgtLink = d.target ? '<a href="#body/' + esc(d.target) + '">' + esc((byId[d.target] && byId[d.target].name) || capital(String(d.target).replace(/^[^/]*\//, '').replace(/-/g, ' '))) + '</a>' : '';
       var sub = d.status === 'filed' ? plural2(d.filed_obs || 0, 'fact', 'facts') + ', ' + plural2(d.filed_acts || 0, 'action', 'actions') + '. ' + fmtTime(d.created)
         : d.status === 'error' ? 'Not read. Your text is kept. ' + fmtTime(d.created) : (d.status === 'processing' ? 'Reading. ' : '') + fmtTime(d.created);
       var truncNote = d.truncated ? '<p class="bad">Clipped to 28 KB for extraction.</p>' : '';
@@ -950,7 +954,7 @@
     if (v === null || v === undefined) return '';
     return typeof v === 'string' ? v : JSON.stringify(v);
   }
-  function clip(t, n) { t = String(t); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
+  function clip(t, n) { t = Array.from(String(t)); return t.length > n ? t.slice(0, n - 1).join('') + '…' : t.join(''); }
   function lines(xs) { return [].concat(xs || []).map(String).filter(Boolean); }
 
   // what needs a look: each check a line that opens to its items, and a
@@ -5626,7 +5630,8 @@
   }
   // the round button: who the page belongs to, by the name the ship has for them
   var shipName = '';
-  fetch('/~/name', { credentials: 'include' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) { shipName = /^~[a-z-]+$/.test(t) ? t : ''; drawAccount(); }, function () {});
+  // The ship answers one thing at a time, so the screen's own requests go first
+  setTimeout(function () { fetch('/~/name', { credentials: 'include' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) { shipName = /^~[a-z-]+$/.test(t) ? t : ''; drawAccount(); }, function () {}); }, 2500);
   function ownerName() { var me = lastState && index(lastState)[lastState.me || 'person/me']; return me && me.name && me.name !== 'me' ? me.name : ''; }
   function drawAccount() {
     var name = ownerName();
