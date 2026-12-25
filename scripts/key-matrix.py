@@ -21,7 +21,15 @@ RUN = '-' + str(int(time.time()))
 STARTER = {'auto': ['task', 'note'], 'push': 'proposed', 'retention_days': 365}
 STARTER_SCHEMA = [None]
 def curl(method, path, body=None, jar=None, token=None, timeout=60):
-    return gate.curl(method, API + path, body, jar=jar, token=token, timeout=timeout)
+    code, d = gate.curl(method, API + path, body, jar=jar, token=token, timeout=timeout)
+    #  the ship answers /act before the row is in its list, by up to two
+    #  seconds, so wait for the row: the next check acts on it
+    if (method, path, code) == ('POST', '/act', 200) and dictish(d).get('id'):
+        for _ in range(20):
+            if d['id'] in json.dumps(gate.curl('GET', API + '/actions', jar=JAR, timeout=timeout)[1]):
+                break
+            time.sleep(0.5)
+    return code, d
 
 
 def owner(method, path, body=None):
