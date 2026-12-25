@@ -12,10 +12,19 @@
 - Every wave 1 picture was looked at, at 1280 and 390 wide, light and dark. Two faults were found and fixed: Settings and Capture scrolled sideways on a phone. Pressing Find, Tell and Do belongs to task 3, so it is done after wave 2.
 - `~/fleet/oui/shots.mjs URL JAR OUT route...` takes the pictures, about 1 second each. `api.sh TAG N "section"` runs one part of the API matrix. The full API gate still needs the calendar and auspex desks on one of the copies.
 - Wave 2 lanes: `ui/w2a` to `ui/w2d` in `../orrery-ui-w2a` to `../orrery-ui-w2d`. A is Today and Inbox, B Sharing, C World, Capture and Journal, D Settings.
+- Wave 2 is merged and passed on the ships at 640db04. The co-owner run that uses only the page passed too. Faults found on the ships and fixed: a live stream left open by each reload (also on `main`), and an opened text lost at a redraw.
+- Task 13 is 8e1c0f9: 32 old functions gone. A sphere's page now also lists open situations that are filed nowhere but are about its people.
+- Version 161 is committed. Browser scripts must start outside the pair's network namespace, and stub servers inside it.
+- Pair 2 runs the current kernel (nisfeb/grubbery `dist/single-release` 621fe67a). Its two ships were restarted once after runtime crashes during that change, with no data lost.
+- MCP cannot pass on a current kernel without nisfeb/orrery PR 17 (`feat/tools-nexus`), which waits on the owner. That kernel only relays tool calls to a tools nexus, and orrery's tools are not one yet. It fails 36 on both kernels, one fewer than plain 160.
+- Two flaky key checks had one cause: the ship answers `/act` up to two seconds before the row is in `GET /actions`, on both kernels. The test now waits for the row.
+- The prompt drift step fails the same way on `main`: the shared prompt checkout is from 22 September.
+- Wave 3 scripts in `~/fleet/oui`: `ui-keys.mjs` (keyboard alone), `speed.mjs` (old page against new over the same ship), `shots.mjs` (every screen).
 
 ## State
 
 - [x] Baseline matrices on each pair (key with fresh names, 161 checks on each pair)
 - [x] Wave 1
-- [ ] Wave 2
-- [ ] Wave 3
+- [x] Wave 2
+- [x] Task 13
+- [ ] Task 14: screen sweep, keyboard, speed, full gate, then ask the owner
