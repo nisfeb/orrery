@@ -1663,6 +1663,9 @@
 ++  test-route-owner-only
   ;:  weld
     (expect-eq !>(`[%get-sphere-preview %own]) !>((route-of:orr 'GET' /api/sphere-preview)))
+    (expect-eq !>(`[%get-map %own]) !>((route-of:orr 'GET' /api/map)))
+    (expect-eq !>(`[%get-follows %own]) !>((route-of:orr 'GET' /api/follows)))
+    (expect-eq !>(`[%get-log %own]) !>((route-of:orr 'GET' /api/log)))
     (expect-eq !>(`[%get-private %own]) !>((route-of:orr 'GET' /api/private)))
   ==
 ++  test-twins

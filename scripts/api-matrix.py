@@ -311,6 +311,10 @@ code, log = raw('tr/log')
 #  among the newest entries, since the calendar reader may have filed since
 last = ([e for e in (log if isinstance(log, list) else [])[-6:] if dictish(e).get('op') == 'act'] or [{}])[-1]
 check('the writer noted the act', code == 200 and last.get('op') == 'act' and last.get('ok') is True, last)
+code, wl = curl('GET', API + '/log')
+check('GET /log answers the write log as stored, at most 500 entries, the act among them', code == 200 and isinstance(wl, list) and 0 < len(wl) <= 500
+      and any(dictish(e).get('op') == 'act' and dictish(e).get('at') == last.get('at') for e in wl), (code, str(wl)[-300:]))
+owner_only('the write log is the owner\'s, even to a writing key', 'GET', '/log')
 code, bs = body('thing/subaru')
 check('the subaru view lists the open task', code == 200 and isinstance(bs, dict)
       and any(dictish(x).get('id') == AID for x in bs.get('actions', [])), bs.get('actions') if code == 200 else bs)
@@ -1412,6 +1416,10 @@ else:
     lattice_save(FLINK, 'TAP 1234 LIS. Booking ref GATE%s.\n' % FRUN)
     code, d = curl('GET', API + '/follow?path=' + FPAGE)
     check('a page never sent has no follow', code == 200 and dictish(d).get('status') == 'none', (code, d))
+    code, d = curl('GET', API + '/follows')
+    check('the followed pages are a list, none of them this page yet', code == 200 and isinstance(dictish(d).get('follows'), list)
+          and not [f for f in dictish(d).get('follows') if dictish(f).get('path') == FPAGE], (code, d))
+    owner_only('the followed pages are the owner\'s, even to a writing key', 'GET', '/follows')
     code, d = curl('POST', API + '/follow', {'path': FPAGE, 'title': 'Trip to Lisbon ' + FRUN, 'text': page1, 'links': [FLINK]})
     check('the send is taken at once and queued', code == 202 and dictish(d).get('ok') is True and dictish(d).get('status') == 'queued', (code, d))
     code, d = curl('POST', API + '/follow', {'path': 'Bad Path', 'text': 'x'})
@@ -1420,6 +1428,11 @@ else:
     check('text is required', code == 400 and dictish(d).get('error') == 'text: required', (code, d))
     owner_only('the follow is the owner\'s, even to a writing key', 'GET', '/follow?path=' + FPAGE)
     fv = gate.wait('the page is read and its situation made', lambda: (lambda v: v if v.get('status') == 'following' else None)(dictish(curl('GET', API + '/follow?path=' + FPAGE)[1])), 90) or {}
+    code, d = curl('GET', API + '/follows')
+    fl = [dictish(f) for f in listish(dictish(d).get('follows')) if dictish(f).get('path') == FPAGE]
+    names = [dictish(f).get('name') for f in listish(dictish(d).get('follows'))]
+    check('the followed pages list this one by name, with the row as stored, sorted by name',
+          code == 200 and len(fl) == 1 and fl[0].get('name') and fl[0].get('situation') == FSIT and names == sorted(names), (code, d))
     check('the follow names the situation, its title, what it needs and the one open task',
           fv.get('situation') == FSIT and fv.get('title') == 'Trip to Lisbon ' + FRUN and fv.get('needs') == 'a hotel for the third night' and fv.get('open') == 1 and fv.get('note') == '', fv)
     sit = dictish(curl('GET', API + '/body/' + FSIT)[1])
@@ -1970,6 +1983,7 @@ observe([{'id': MFROM, 'name': 'Gate merge from ' + MG}, {'id': MINTO, 'name': '
           'conf': 100, 'source': {'kind': 'user', 'id': 'gate-merge-' + MG}, 'by': 'owner'}])
 loc_of = lambda b: [dictish(r).get('id') for r in listish(dictish(curl('GET', API + '/body/' + b)[1]).get('observations')) if dictish(r).get('attr') == 'location' and not dictish(r).get('retracted')]
 old_ids = loc_of(MFROM)
+curl('POST', API + '/private', {'id': old_ids[0] if old_ids else '', 'private': True})
 code, d = curl('GET', API + '/private?rows=1')
 prow = [dictish(r) for r in listish(dictish(d).get('rows')) if dictish(r).get('id') == (old_ids[0] if old_ids else None)]
 check('the private rows come with their subject, attribute and value on ask', code == 200 and old_ids and old_ids[0] in listish(dictish(d).get('ids'))
@@ -1977,6 +1991,13 @@ check('the private rows come with their subject, attribute and value on ask', co
 code, d = curl('GET', API + '/private')
 check('and without the ask the answer is the ids alone', code == 200 and 'rows' not in dictish(d) and isinstance(dictish(d).get('ids'), list), (code, d))
 owner_only('the private rows with their values are the owner\'s, even to a writing key', 'GET', '/private?rows=1')
+code, d = curl('POST', API + '/merge', {'from': MFROM, 'into': MINTO})
+new_ids = gate.wait('the merged row lands on into', lambda: loc_of(MINTO) or None, 30) or []
+priv_now = listish(raw('private.json')[1])
+check('a private row merged into another body stays private under its new id', bool(old_ids) and bool(new_ids) and new_ids[0] != old_ids[0] and new_ids[0] in priv_now, (old_ids, new_ids, priv_now))
+for i in old_ids + new_ids:
+    curl('POST', API + '/private', {'id': i, 'private': False})
+curl('DELETE', API + '/body/' + MINTO)
 # the preview counts what a sphere would send, the way the feed takes it
 owner_only('the sphere preview is the owner\'s, even to a writing key', 'GET', '/sphere-preview?sphere=sphere/home')
 for q, why in (('?sphere=sphere/gate-none-' + secrets.token_hex(3), 'a sphere not held here'), ('?sphere=person/me', 'a body that is not a sphere'), ('', 'no sphere named')):
@@ -2006,14 +2027,6 @@ check('and a finished one is not', got.get('tasks') == 0, got)
 curl('POST', API + '/private', {'id': pv_loc or '', 'private': False})
 curl('DELETE', API + '/body/' + PVM)
 curl('DELETE', API + '/body/' + PVS)
-curl('POST', API + '/private', {'id': old_ids[0] if old_ids else '', 'private': True})
-code, d = curl('POST', API + '/merge', {'from': MFROM, 'into': MINTO})
-new_ids = gate.wait('the merged row lands on into', lambda: loc_of(MINTO) or None, 30) or []
-priv_now = listish(raw('private.json')[1])
-check('a private row merged into another body stays private under its new id', bool(old_ids) and bool(new_ids) and new_ids[0] != old_ids[0] and new_ids[0] in priv_now, (old_ids, new_ids, priv_now))
-for i in old_ids + new_ids:
-    curl('POST', API + '/private', {'id': i, 'private': False})
-curl('DELETE', API + '/body/' + MINTO)
 code, d = curl('GET', API + '/shares')
 check('the shares listing names the spheres shared, offered and followed', code == 200 and all(k in dictish(d) for k in ('sphere_shares', 'sphere_offers', 'sphere_follows')), d)
 
@@ -3103,6 +3116,9 @@ check('its zone of 500 m is a closed ring of 24 points', geom((MP, 'area')).get(
 check('the open situation is at the place, with its summary', geom((MS, 'situation')) == {'type': 'Point', 'coordinates': [-73.98, 40.75]}
       and dictish(dictish(mm.get((MS, 'situation'))).get('properties')).get('note') == 'a gate trip', mm.get((MS, 'situation')))
 check('the closed one is left off', not any(k[0] == MX for k in mm), list(mm))
+code, md2 = curl('GET', API + '/map')
+check('GET /map answers map.json as kept', code == 200 and md2.get('type') == 'FeatureCollection' and set(map_mine(md2)) == set(mm), (code, str(md2)[:300]))
+owner_only('the map is the owner\'s, even to a writing key', 'GET', '/map')
 for b in (MP, MS, MX):
     curl('DELETE', API + '/body/' + b)
 gate.wait('the map bodies are gone', lambda: all(curl('GET', API + '/body/' + b)[0] == 404 for b in (MP, MS, MX)), 60)

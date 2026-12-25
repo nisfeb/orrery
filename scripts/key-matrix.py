@@ -525,7 +525,7 @@ for label, fn in (('clients', lambda: triage('GET', '/clients')),
     check('a key may not reach ' + label, code == 403 and dictish(d).get('error') == 'owner only', (code, d))
 
 #  the page's new owner reads: a key is refused on each, whatever its scope, the widest too
-for path in ('/sphere-preview?sphere=sphere/home', '/private?rows=1'):
+for path in ('/sphere-preview?sphere=sphere/home', '/private?rows=1', '/map', '/follows', '/log'):
     for who, fn in (('a key', triage), ('a writing key with sensitive write', writer)):
         code, d = fn('GET', path)
         check(who + ' may not read ' + path.split('?')[0], code == 403 and dictish(d).get('error') == 'owner only', (code, d))

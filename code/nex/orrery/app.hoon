@@ -1964,6 +1964,9 @@
     %get-pairing            (serve-pairing eyre-id)
     %get-private            (serve-private-list eyre-id args)
     %get-sphere-preview     (serve-sphere-preview eyre-id args)
+    %get-map                (serve-doc eyre-id %'map.json')
+    %get-follows            (serve-follows eyre-id)
+    %get-log                (serve-log eyre-id)
     %post-sphere-decline    (serve-sphere-decline eyre-id jon)
     %post-sphere-leave      (serve-sphere-leave eyre-id jon)
     %post-leave             (serve-leave eyre-id jon)
@@ -4535,6 +4538,31 @@
   =/  hide=(set @t)  (sensitive-of:orr policy)
   =/  private=(set @t)  (silt (strings:orr ?:(?=([%a *] pv) p.pv ~)))
   (send-json eyre-id 200 (sphere-preview:orr all sphere acts hide private now))
+::  +serve-follows: the pages followed, each as stored with its name,
+::  by name; none when there are none
+::
+++  serve-follows
+  |=  eyre-id=@ta
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ;<  vw=view:nexus  bind:m  (peek:io (rv 1 /follows) ~)
+  =/  names=(list @ta)
+    ?.  ?=([%ball *] vw)  ~
+    ?~  fil.ball.vw  ~
+    (sort (turn ~(tap by contents.u.fil.ball.vw) head) aor)
+  =|  acc=(list json)
+  |-
+  ?~  names  (send-json eyre-id 200 (pairs:enjs:format ~[['follows' a+(flop acc)]]))
+  ;<  doc=json  bind:m  (follow-doc 1 i.names)
+  $(names t.names, acc [(set-key:orr doc 'name' s+i.names) acc])
+::  +serve-log: the write log as stored, the last 500 writes
+::
+++  serve-log
+  |=  eyre-id=@ta
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ;<  log=json  bind:m  (read-json (rf 1 /tr %log))
+  (send-json eyre-id 200 ?:(?=([%a *] log) log [%a ~]))
 ::  +serve-sphere-decline: an offered sphere we do not want leaves the
 ::  inbox; nothing is told to the ship that offered it
 ::
@@ -5224,7 +5252,6 @@
   (pure:m (mole |.(;;(json (sang-noun:tarball sang.u.vw)))))
 ::  +follow-mark: a followed sphere's place, last read and error, and
 ::  when it is set, what the run brought so far
-::
 ::
 ++  follow-mark
   |=  [key=@t seq=@ud err=@t got=(unit [facts=@ud corrections=@ud tasks=@ud])]
