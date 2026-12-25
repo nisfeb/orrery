@@ -3063,8 +3063,10 @@ check('an action the owner files and moves is signed owner throughout', mine.get
 
 # ---- the journal and the world (version 116): each brief and review kept by day; the digest an agent reads as a session starts ----
 WORLDRUN = time.strftime('%H%M%S')
+#  an earlier part of the run left a brief: wait for this wake's own
+b0 = dictish(curl('GET', API + '/brief/last')[1])
 curl('POST', API + '/brief/wake')
-bl = gate.wait('the brief is written', lambda: (lambda d: d if d.get('day') else None)(dictish(curl('GET', API + '/brief/last')[1])), 90) or {}
+bl = gate.wait('the brief is written', lambda: (lambda d: d if d.get('day') and d.get('at') != b0.get('at') else None)(dictish(curl('GET', API + '/brief/last')[1])), 90) or {}
 code, days = curl('GET', API + '/briefs')
 check('the day\'s brief is kept by day', code == 200 and bl.get('day') in listish(dictish(days).get('days')), (code, days, bl.get('day')))
 code, kept = curl('GET', API + '/briefs/' + str(bl.get('day')))
