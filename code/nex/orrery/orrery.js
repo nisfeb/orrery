@@ -78,14 +78,19 @@
     var v = b && b.attrs && b.attrs[name];
     return v && !Array.isArray(v) && typeof v.value === 'string' ? v.value : '';
   }
+  // a bare date is a whole day here, not a midnight in UTC
+  function isBare(t) { return /^\d{4}-\d\d-\d\d$/.test(String(t)); }
+  function localDay(t) { var d = new Date(t); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+  function past(t, now) { return isBare(t) ? t <= localDay(now) : t <= now; }
   function phase(b, now) {
     var st = timeOf(b, 'status');
     if (st === 'closed' || st === 'cancelled') return st;
     var end = timeOf(b, 'ended') || timeOf(b, 'ends');
     var start = timeOf(b, 'started') || timeOf(b, 'starts');
     now = now || new Date().toISOString();
-    if (end && end <= now) return 'over';
-    if (start && start <= now) return 'under way';
+    // a bare end date is over once that day has passed, unless it says it has already ended
+    if (end && (isBare(end) && !timeOf(b, 'ended') ? localDay(now) > end : past(end, now))) return 'over';
+    if (start && past(start, now)) return 'under way';
     if (start) return 'upcoming';
     return st || 'open';
   }
@@ -1559,7 +1564,7 @@
 
   // ---- Today ----
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
-  function clock(t) { var d = new Date(t); return isNaN(d.getTime()) ? '' : pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
+  function clock(t) { var d = new Date(t); return isBare(t) || isNaN(d.getTime()) ? '' : pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
   var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   function textOfAttr(b, name, byId) {
@@ -1577,6 +1582,7 @@
       '<span class="e"><span class="pill' + (wait ? ' w' : ' a') + '">' + esc(wait ? 'Waiting' : ph) + '</span></span></a>';
   }
   function sameDay(t, now) {
+    if (isBare(t)) return t === localDay(now);
     var d = new Date(t), n = new Date(now);
     return !isNaN(d.getTime()) && d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
   }
@@ -1661,7 +1667,7 @@
     if (stops.length) {
       right += card('Today', '<div class="rows">' + stops.slice(0, 8).map(function (b) {
         var at = timeOf(b, 'starts') || timeOf(b, 'started');
-        return '<a class="row" href="#body/' + esc(b.id) + '"><span class="dot ' + (at < nowIso ? 'g' : 'a') + '"></span><span class="m"><b>' + esc(clock(at) + ' ' + (b.name || b.id)) + '</b></span></a>';
+        return '<a class="row" href="#body/' + esc(b.id) + '"><span class="dot ' + (past(at, nowIso) ? 'g' : 'a') + '"></span><span class="m"><b>' + esc((clock(at) || 'All day') + ' ' + (b.name || b.id)) + '</b></span></a>';
       }).join('') + '</div>', { icon: 'clock' });
     }
     var wdoc = settings.weather_doc || {};
@@ -1790,6 +1796,15 @@
       return named.indexOf(id) >= 0 || (!named.length && id === 'sphere/home');
     });
   }
+  // filed by a ship, not by the owner or a reader. The twin row and a looked-up point are this ship's own bookkeeping
+  function shTheirs(attr, by) { return attr === 'twin' || String(by || '').charAt(0) === '~' || (attr === 'geo' && by === 'ship'); }
+  // what came from the host alone: filed in this sphere and no other, with every fact filed by a ship
+  function shCame(state, id) {
+    return shMembers(state, id).filter(function (b) {
+      return b.id !== 'person/me' && sphereRefs(b).every(function (x) { return x === id; }) &&
+        Object.keys(b.attrs || {}).every(function (a) { return rowsAt(b, a).every(function (r) { return shTheirs(a, r.by); }); });
+    });
+  }
   function shOpenSituations(state, id) {
     var byId = index(state);
     return ((state && state.bodies) || []).filter(function (b) {
@@ -1830,12 +1845,13 @@
   function shShareErr(m) {
     return m.ok ? '' : '<p class="bad">The ship did not answer about sharing, so who each sphere is shared with is not shown. Reload to try again.</p>';
   }
-  // exactly what Delete takes: the sphere and each thing filed in it, by kind
-  function shGoneWords(name, kids) {
+  // exactly what Delete takes: the sphere and each thing that came from the host alone, by kind, and how many stay
+  function shGoneWords(name, kids, stay) {
     var kinds = {};
     kids.forEach(function (b) { kinds[b.kind] = (kinds[b.kind] || 0) + 1; });
     var list = Object.keys(kinds).sort().map(function (k) { return kinds[k] + ' ' + k + (kinds[k] === 1 ? '' : 's'); });
-    return '<p>This deletes the sphere ' + esc(name) + (kids.length ? ' and the ' + shPlural(kids.length, 'thing') + ' filed in it (' + esc(list.join(', ')) + '), with their facts' : '') + ' from your ship. There is no undo.</p>' +
+    return '<p>This deletes the sphere ' + esc(name) + (kids.length ? ' and the ' + shPlural(kids.length, 'thing') + ' that came from the other ship alone (' + esc(list.join(', ')) + '), with their facts' : '') + ' from your ship. There is no undo.</p>' +
+      (stay ? '<p>' + shPlural(stay, 'thing') + ' in it ' + (stay === 1 ? 'stays, because it holds' : 'stay, because they hold') + ' something of yours or ' + (stay === 1 ? 'is' : 'are') + ' filed in another sphere too.</p>' : '') +
       '<p class="hint">Nothing else is touched. Keep it instead, and it stays as a sphere of your own.</p>';
   }
   // a sphere that came from another ship and has no follow now: its host stopped sharing it.
@@ -1851,7 +1867,7 @@
     var state = m.state, rows = [];
     shDead(m).forEach(function (x) {
       rows.push(shRow('w', esc(x.host ? nameOfShip(x.host, state) : 'The host') + ' stopped sharing ' + esc(x.b.name || x.b.id),
-        'What you already hold stays. Nothing new will come. ' + esc(shPlural(shMembers(state, x.b.id).length, 'thing')) + ' came from it.',
+        'What you already hold stays. Nothing new will come. ' + esc(shPlural(shCame(state, x.b.id).length, 'thing')) + ' came from it.',
         shBtn('Keep it as mine', 's', 'data-sh-gone-keep="' + esc(x.b.id) + '" data-obs="' + esc(x.obs) + '"') + shBtn('Delete it', 's d', 'data-sh-gone-del="' + esc(x.b.id) + '"')));
     });
     m.offers.forEach(function (o) {
@@ -2376,7 +2392,7 @@
     return sphereList(data.state, data.shares, data.now);
   }
 
-  Object.assign(render, { accessWords: accessWords, offerWords: offerWords, whyThere: whyThere, sphereList: sphereList, peopleTable: peopleTable, spherePage: spherePage, acceptStep: acceptStep, shTheirsLine: shTheirsLine, shOthersLine: shOthersLine, privateList: privateList, shTargets: shTargets, shMovePlan: shMovePlan, shAddRows: shAddRows, shSortStep: shSortStep, shFindRows: shFindRows });
+  Object.assign(render, { shCame: shCame, shGoneWords: shGoneWords, sameDay: sameDay, clock: clock, accessWords: accessWords, offerWords: offerWords, whyThere: whyThere, sphereList: sphereList, peopleTable: peopleTable, spherePage: spherePage, acceptStep: acceptStep, shTheirsLine: shTheirsLine, shOthersLine: shOthersLine, privateList: privateList, shTargets: shTargets, shMovePlan: shMovePlan, shAddRows: shAddRows, shSortStep: shSortStep, shFindRows: shFindRows });
 
   // ---- area: world ----
   // small pieces World, Capture and Journal share. Named wc* so no other
@@ -2827,7 +2843,7 @@
     var people = ((st && st.bodies) || []).filter(function (b) { return b.kind === 'person' && b.id !== ((st && st.me) || 'person/me'); })
       .sort(function (a, b) { return String(a.name || a.id).localeCompare(String(b.name || b.id)); });
     return card('Hand orrery some text', '<div class="form" id="dump-form">' +
-      '<textarea class="i" id="dump-text" name="text" rows="10" placeholder="Paste a transcript, a chat log, notes or an email, or drop a .txt, .md or .vtt file"></textarea>' +
+      '<textarea class="i" id="dump-text" name="text" aria-label="Text to read" rows="10" placeholder="Paste a transcript, a chat log, notes or an email, or drop a .txt, .md or .vtt file"></textarea>' +
       '<div class="f2">' + wcField('What it is', wcSelect('kind', [['transcript', 'Meeting transcript'], ['chat-log', 'Chat log'], ['notes', 'Notes'], ['email', 'Email thread']], 'transcript')) +
       wcField('Who is speaking', wcSelect('speaker', [['', 'Not said'], ['the owner', 'Me']].concat(people.map(function (b) { return [b.name || b.id, b.name || b.id]; })), '')) +
       wcField('When it was said', wcInput('said_at', 'datetime-local', '', '')) + wcField('Where it came from', wcInput('source', 'text', '', 'A link, if any')) +
@@ -2996,8 +3012,9 @@
     var sleep = keys.map(function (k) { var h = H[k] && H[k].sleep ? spanHours(H[k].sleep) : 0; return h ? h : null; });
     var desk = keys.map(function (k) { return W[k] && typeof W[k].active_minutes === 'number' ? W[k].active_minutes : null; });
     var avg = function (v) { var p = v.filter(function (x) { return typeof x === 'number'; }); return p.length ? p.reduce(function (a, b) { return a + b; }, 0) / p.length : null; };
+    var had = function (v) { return v.filter(function (x) { return typeof x === 'number'; }).length; };
     var hm = function (mins) { var t = Math.round(mins), r = t % 60; return Math.floor(t / 60) + ' h ' + (r < 10 ? '0' : '') + r; };
-    var chart = function (title, v, big, fmt) { return card(title, '<div class="big">' + (avg(v) === null ? 'None' : big(avg(v))) + '</div><p class="hint" style="margin-bottom:12px">Average a day, last ' + keys.length + ' days</p>' + bars(v, keys, fmt)); };
+    var chart = function (title, v, big, fmt) { return card(title, '<div class="big">' + (avg(v) === null ? 'None' : big(avg(v))) + '</div><p class="hint" style="margin-bottom:12px">' + (had(v) < keys.length ? 'Average of the ' + shPlural(had(v), 'day') + ' with a number' : 'Average a day') + ', last ' + shPlural(keys.length, 'day') + '</p>' + bars(v, keys, fmt)); };
     var workouts = []; hs.forEach(function (x) { (x.workouts || []).forEach(function (w) { workouts.push({ day: x.day, w: w }); }); });
     var recent = keys.slice(-7).reverse();
     return '<div class="g2">' + chart('Steps', steps, function (a) { return Math.round(a).toLocaleString('en-US'); }, function (v) { return v.toLocaleString('en-US') + ' steps'; }) +
@@ -3329,7 +3346,7 @@
   function setPeople(kind, map, more, state) {
     map = obj(map);
     var accounts = personAccounts(map, more);
-    return '<div data-people="' + kind + '"><div class="kick">People</div><input type="hidden" name="people" value="' + esc(JSON.stringify(map)) + '">' +
+    return '<div data-people="' + kind + '"><div class="kick">People</div><input type="hidden" name="people" value="' + esc(JSON.stringify(map)) + '" data-was="' + esc(JSON.stringify(map)) + '">' +
       '<div data-people-rows="1" data-accounts="' + esc(JSON.stringify(more || [])) + '">' + peopleRows(kind, map, accounts, state) + '</div>' +
       '<div class="bar"><input class="i" name="people_add" placeholder="' + (kind === 'chat' ? 'A ship, such as ~sampel-palnet' : 'A Telegram user id') + '" aria-label="Add an account" autocomplete="off">' +
       setBtn('Add one', 'data-person-new="' + kind + '"', 's') + '</div></div>';
@@ -4693,6 +4710,7 @@
         return post('/actions/' + seg(b.dataset.approveRule), { status: 'approved', by: 'page' });
       }).then(function () { say('approved and saved standing rule'); later(); }).catch(oops);
     } else if (b.dataset.dropRule) {
+      if (!confirm('Remove this rule? What it settled for you will ask again.')) return;
       api('/rules/' + seg(b.dataset.dropRule), { method: 'DELETE' }).then(function () { say('rule removed'); fillRules(); }).catch(oops);
     } else if (b.dataset.applyTemplate) {
       var tname = prompt('Name for the new situation:');
@@ -6108,11 +6126,27 @@
       var kn = shNameOfHere(a.shGoneKeep);
       shRun('Keeping ' + kn, post('/retract', { id: a.obs, note: 'the host stopped sharing it; kept as my own', by: 'owner' })).then(function () { shDone('Kept ' + kn + ' as your own sphere.'); }).catch(oops);
     } else if (a.shGoneDel) {
-      var gone = shNameOfHere(a.shGoneDel), kids = shMembers(lastState, a.shGoneDel);
-      shAsk('Delete ' + gone + ' and what came from it?', shGoneWords(gone, kids), 'Delete', true, function () {
+      var gone = shNameOfHere(a.shGoneDel), kids = shCame(lastState, a.shGoneDel), took = 0;
+      var stay = shMembers(lastState, a.shGoneDel).filter(function (x) { return kids.indexOf(x) < 0; });
+      shAsk('Delete ' + gone + ' and what came from it?', shGoneWords(gone, kids, stay.length), 'Delete', true, function () {
         var chain = Promise.resolve();
-        kids.concat([{ id: a.shGoneDel }]).forEach(function (x) { chain = chain.then(function () { return api('/body/' + seg(x.id), { method: 'DELETE' }); }); });
-        shRun('Deleting ' + gone, chain).then(function () { shDrop(); shDone('Deleted ' + gone + ' and ' + shPlural(kids.length, 'thing') + '.'); }).catch(function (e) { shDone(''); oops(e); });
+        // what stays leaves the sphere, so nothing points at one that is gone
+        var letGo = function (x) {
+          return rowsAt(x, 'sphere').filter(function (r) { return refIn(r) === a.shGoneDel; }).reduce(function (c, r) {
+            return c.then(function () { return post('/retract', { id: r.obs, note: 'the sphere was deleted', by: 'owner' }); });
+          }, Promise.resolve());
+        };
+        stay.forEach(function (x) { chain = chain.then(function () { return letGo(x); }); });
+        // the state holds only the winning facts, so each thing's whole history is read before it goes
+        kids.forEach(function (x) {
+          chain = chain.then(function () { return api('/body/' + seg(x.id)); }).then(function (full) {
+            if (!(full.observations || []).every(function (o) { return o.status === 'retracted' || shTheirs(o.attr, o.by); })) return letGo(x);
+            took += 1;
+            return api('/body/' + seg(x.id), { method: 'DELETE' });
+          });
+        });
+        chain = chain.then(function () { return api('/body/' + seg(a.shGoneDel), { method: 'DELETE' }); });
+        shRun('Deleting ' + gone, chain).then(function () { shDrop(); shDone('Deleted ' + gone + ' and ' + shPlural(took, 'thing') + '.'); }).catch(function (e) { shDone(''); oops(e); });
       });
     } else if (a.shAbout) {
       var ab = ((lastState && lastState.bodies) || []).filter(function (x) { return x.id === a.shAbout; })[0] || { id: a.shAbout, name: 'Home', attrs: {} };
@@ -6620,7 +6654,7 @@
   function pickJournal(path, day, set) {
     if (!day) { set(null); redrawKept(); return; }
     say('reading ' + day + '\u2026');
-    api(path + encodeURIComponent(day)).then(function (r) { set(r); dirty = false; say(''); redrawKept(); }).catch(function (er) { say(er.message === 'http 404' ? 'nothing is kept for that day' : er.message, true); });
+    api(path + encodeURIComponent(day)).then(function (r) { set(r); dirty = false; say(''); redrawKept(); }).catch(function (er) { dirty = false; redrawKept(); say(er.message === 'http 404' ? 'nothing is kept for that day' : er.message, true); });
   }
   view.addEventListener('change', function (e) {
     var el = e.target;
@@ -6657,7 +6691,8 @@
       var host = el.id ? null : el.closest('[id]'), was, now;
       if (el.type === 'checkbox' || el.type === 'radio') { now = el.checked; was = el.defaultChecked; }
       else if (el.tagName === 'SELECT') { var dflt = Array.prototype.filter.call(el.options, function (o) { return o.defaultSelected; })[0] || el.options[0]; now = el.value; was = dflt ? dflt.value : ''; }
-      else { now = el.value; was = el.defaultValue; }
+      // a hidden input's defaultValue follows its value, so the drawn one is kept beside it
+      else { now = el.value; was = el.dataset.was !== undefined ? el.dataset.was : el.defaultValue; }
       out.push({ key: el.id ? '#' + el.id : '#' + (host ? host.id : '') + '/' + name, el: el, now: now, was: was });
     });
     var chat = document.getElementById('chat');

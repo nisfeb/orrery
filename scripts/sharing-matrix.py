@@ -70,6 +70,8 @@ check("the host's record drops the peer", bool(wait('the host drops it', lambda:
 check("and the host reads the peer's feed no more", not any(dictish(f).get('role') == 'host' and dictish(f).get('local') == S2
       for f in dictish(hshares().get('sphere_follows')).values()), hshares().get('sphere_follows'))
 check('what the peer holds stays', peer('GET', '/body/' + BOAT)[0] == 200, BOAT)
+twins = dictish(dictish(peer('GET', '/body/' + L2)[1]).get('attrs')).get('twin')
+check('the sphere it left is its own now, with no twin to read as the host having stopped', peer('GET', '/body/' + L2)[0] == 200 and not twins, twins)
 code, d = peer('POST', '/sphere-leave', {'host': HOSTNAME, 'sphere': S2})
 check('leaving it again is a 404', code == 404, (code, d))
 

@@ -15,7 +15,7 @@ A body and its observations can be shared with another ship: read mode mirrors w
 
 The Sharing page and each body's Sharing card do everything below through these routes.
 
-- **Leaving.** A ship can leave what it follows. `POST /api/sphere-leave` drops the follow, closes its own feed back to the host, and tells the host (`{"action": "sphere-leave"}`). The host then drops the ship from its record and group, and stops reading its feed. `POST /api/leave` does the same for a body shared alone (`{"action": "leave"}`).
+- **Leaving.** A ship can leave what it follows. `POST /api/sphere-leave` drops the follow, retracts the sphere's twin row (a twin with no follow is how the page knows the host stopped sharing), closes its own feed back to the host, and tells the host (`{"action": "sphere-leave"}`). The host then drops the ship from its record and group, and stops reading its feed. `POST /api/leave` does the same for a body shared alone (`{"action": "leave"}`).
 - **Declining.** `POST /api/sphere-decline` declines a sphere offer; nothing is told to the host.
 - **Assigning.** `POST /api/actions/<id>/assign` sets or clears a proposed action's assignee, through the writer's revise op.
 - **Private rows.** `GET /api/private` lists the ids of the rows kept private. With `?rows=1` it also answers `rows`, each row's `id`, `subject`, `attr` and `value`, for the rows still there.

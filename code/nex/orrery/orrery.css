@@ -409,7 +409,7 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
 .wc .asof select.i { width: auto; min-width: 9rem; max-width: 100%; }
 .wc a.who { display: inline-flex; gap: 6px; align-items: center; font-weight: 600; text-decoration: none; }
 .wc a.who svg { width: 16px; height: 16px; flex: none; color: var(--text-muted); }
-.wc table.explore td .pill { white-space: nowrap; }
+.wc table.explore td .pill { white-space: normal; overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
 .wc .kick .mono { text-transform: none; letter-spacing: 0; margin-left: 6px; }
 .wc .row.done > .m b { text-decoration: line-through; color: var(--text-muted); }
 /* the timeline: a vertical line with a dot for each fact; what was replaced or struck is crossed out */

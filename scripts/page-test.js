@@ -1906,7 +1906,7 @@ const rdH = render.settingsTab('readers', { telegram: { enabled: true, chats: ['
 ok('Telegram is a row for each account: who it is and Change, or Who is this? for an unknown one, escaped, and a way to add one', (() => { const t = rdH.slice(rdH.indexOf('id="telegram"'), rdH.indexOf('id="chat"'));
   return t.includes('<code>1001</code>') && t.includes('<a href="#body/person/lena">Lena &lt;b&gt;Hale&lt;/b&gt;</a>') && t.includes('data-person-edit="1001">Change') && t.includes('<span class="muted">Nobody yet</span>')
     && t.includes('data-person-edit="1002">Who is this?') && t.includes('name="people_add"') && t.includes('data-person-new="telegram"') && !t.includes('<textarea') && !t.includes('<b>Hale</b>'); })());
-ok('the people map keeps its shape in a hidden box the save reads', rdH.includes('<input type="hidden" name="people" value="{&quot;1001&quot;:&quot;person/lena&quot;}">') && rdH.includes('<input type="hidden" name="people" value="{&quot;~sam&quot;:&quot;person/lena&quot;}">')
+ok('the people map keeps its shape in a hidden box the save reads', rdH.includes('<input type="hidden" name="people" value="{&quot;1001&quot;:&quot;person/lena&quot;}" data-was="{&quot;1001&quot;:&quot;person/lena&quot;}">') && rdH.includes('<input type="hidden" name="people" value="{&quot;~sam&quot;:&quot;person/lena&quot;}" data-was="{&quot;~sam&quot;:&quot;person/lena&quot;}">')
   && src.includes("JSON.parse(val('people') || '{}')") && src.includes('function paintPeople()'));
 ok('a reader is Up or Off, and says how many it read today, and of how many', rdH.includes('<span class="pill g">Up</span>') && rdH.includes('<span class="pill">Off</span>') && rdH.includes('12 read today of 200.') && rdH.includes('9 read today.'));
 ok('Chat has chips that open its DMs, channels and people, and a DM with a person with that ship needs no row', (() => { const c = rdH.slice(rdH.indexOf('id="chat"'), rdH.indexOf('id="mail"'));
@@ -2019,15 +2019,22 @@ ok('Browsing tells the last pass as one line, and gives each page its plan after
 
 // ---- round 2: Sharing ----
 const deadSt = { bodies: [{ id: 'sphere/garden-1', kind: 'sphere', name: 'Garden <i>club</i>', attrs: { twin: { value: { ship: '~pri', id: 'sphere/garden' }, obs: '9-z', at: '2026-12-01T00:00:00Z' } } },
-  { id: 'person/priya', kind: 'person', name: 'Priya', ship: '~pri', attrs: { sphere: { value: { ref: 'sphere/garden-1' }, obs: '1-a' } } }, { id: 'thing/pot', kind: 'thing', name: 'Pot', attrs: { sphere: { value: { ref: 'sphere/garden-1' }, obs: '1-b' } } }] };
+  { id: 'person/priya', kind: 'person', name: 'Priya', ship: '~pri', attrs: { sphere: { value: { ref: 'sphere/garden-1' }, obs: '1-a', by: '~pri' } } }, { id: 'thing/pot', kind: 'thing', name: 'Pot', attrs: { sphere: { value: { ref: 'sphere/garden-1' }, obs: '1-b', by: '~pri' }, geo: { value: '1,2', by: 'ship' } } }] };
+const gRow = (by, ref) => ({ value: { ref: ref || 'sphere/garden-1' }, by: by });
+const cameSt = { bodies: deadSt.bodies.concat([
+  { id: 'person/me', kind: 'person', attrs: { sphere: gRow('~pri') } },
+  { id: 'person/ann', kind: 'person', attrs: { sphere: gRow('~pri'), phone: { value: '1', by: 'owner' } } },
+  { id: 'person/bo', kind: 'person', attrs: { sphere: gRow('~pri'), mood: { value: 'x', by: 'reconcile' } } },
+  { id: 'thing/car', kind: 'thing', attrs: { sphere: [gRow('~pri'), gRow('~pri', 'sphere/home')] } },
+  { id: 'thing/mine', kind: 'thing', attrs: { sphere: gRow('owner') } }]) };
 const deadSh = { sphere_shares: {}, sphere_offers: {}, offer_answers: {}, situation_shares: {}, shares: {}, offers: {}, accepted: {}, sphere_follows: {} };
 const deadH = render.sphereList(deadSt, deadSh, NOWS);
 ok('a sphere whose host stopped sharing is offered Keep or Delete under Needs you, with what came from it counted', deadH.includes('Priya stopped sharing Garden &lt;i&gt;club&lt;/i&gt;') && deadH.includes('What you already hold stays. Nothing new will come. 2 things came from it.')
   && deadH.includes('data-sh-gone-keep="sphere/garden-1" data-obs="9-z">Keep it as mine') && deadH.includes('data-sh-gone-del="sphere/garden-1">Delete it') && deadH.includes('class="card acc" id="sh-needs"'));
 const liveSh = { ...deadSh, sphere_follows: { '~pri|sphere/garden': { role: 'peer', host: '~pri', sphere: 'sphere/garden', local: 'sphere/garden-1', mode: 'read', last: '', error: '', pending: [] } } };
 ok('a followed sphere, or one with no answer from the ship, is not called stopped', !render.sphereList(deadSt, liveSh, NOWS).includes('stopped sharing') && !render.sphereList(deadSt, {}, NOWS).includes('stopped sharing') && !render.sphereList(shS, shAll, NOWS).includes('stopped sharing'));
-ok('Keep takes the twin row back and Delete asks first, naming the sphere, its things by kind, and that there is no undo', src.includes("post('/retract', { id: a.obs") && /shAsk\('Delete ' \+ gone \+ ' and what came from it\?', shGoneWords\(gone, kids\)/.test(src)
-  && src.includes("kids.concat([{ id: a.shGoneDel }])") && src.includes('This deletes the sphere ') && src.includes('There is no undo.'));
+ok('Keep takes the twin row back and Delete asks first, naming the sphere, its things by kind, and that there is no undo', src.includes("post('/retract', { id: a.obs") && /shAsk\('Delete ' \+ gone \+ ' and what came from it\?', shGoneWords\(gone, kids, stay\.length\)/.test(src)
+  && src.includes("if (!(full.observations || []).every(") && src.includes('This deletes the sphere ') && src.includes('There is no undo.'));
 ok('Needs you is empty and plain with nothing to do, and accented when it has something', !render.sphereList({ bodies: [] }, deadSh, NOWS).includes('class="card acc"') && render.sphereList({ bodies: [] }, deadSh, NOWS).includes('Nothing waits for you.') && listH.includes('class="card acc" id="sh-needs"'));
 const mg = render.spherePage('sphere/work', 'manage', { bodies: [{ id: 'sphere/work', kind: 'sphere', name: 'Work <b>x</b>', attrs: { summary: { value: 'Taxes and the "office"', obs: '2-b' } } }] }, shAll, { policy: { peer_push: 'all' } });
 ok('Manage shows Name and What it is for as fields with Save, escaped, and the change-push switch as the policy says', mg.includes('<label class="f">Name<input class="i" name="sh-name" maxlength="60" value="Work &lt;b&gt;x&lt;/b&gt;">') && mg.includes('name="sh-summary" maxlength="200" value="Taxes and the &quot;office&quot;"')
@@ -2049,4 +2056,19 @@ const jhs = {}, jws = {}; const todayIso = new Date().toISOString().slice(0, 10)
 const jbd = render.journalTab('body', { health_days: jhs, work_days: jws }, NOW);
 ok('the charts run from the first day, as 11 Dec, to Today, and the table says so far for today', jbd.includes('<span>11 Dec</span><span>Today</span>') && jbd.includes('aria-label="11 Dec: 8,000 steps"') && jbd.includes('so far</td>') && /Run, 32 min<\/b><div>[A-Z][a-z]+day 06:40/.test(jbd));
 ok('the bars are the mockup\'s: a baseline, 22 px at most, no fade', /\.wc \.bars \{[^}]*gap: 2px[^}]*border-bottom/.test(css) && /\.wc \.bar-i i \{[^}]*min\(22px, 100%\)/.test(css) && !/\.wc \.bar-i i \{[^}]*opacity/.test(css));
+
+// ---- the page review ----
+ok('Delete takes only what the other ship alone filed: never me, nor a body with a fact of yours or in another sphere', render.shCame(cameSt, 'sphere/garden-1').map((b) => b.id).join() === 'person/priya,thing/pot');
+const gw = render.shGoneWords('Garden', render.shCame(cameSt, 'sphere/garden-1'), 5);
+ok('the Delete question counts what goes and what stays', gw.includes('the 2 things that came from the other ship alone (1 person, 1 thing)') && gw.includes('5 things in it stay, because they hold something of yours'));
+const locDay = (off) => { const d = new Date(); d.setDate(d.getDate() + off); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const sitOn = (attrs) => ({ id: 'situation/s', kind: 'situation', name: 'Fair', attrs: Object.fromEntries(Object.entries(attrs).map(([k, v]) => [k, { value: v }])) });
+ok('a bare date is a whole local day: under way today, over the day after it ends', render.phase(sitOn({ starts: locDay(0) })) === 'under way' && render.phase(sitOn({ starts: locDay(1) })) === 'upcoming'
+  && render.phase(sitOn({ starts: locDay(-1), ends: locDay(0) })) === 'under way' && render.phase(sitOn({ ends: locDay(-1) })) === 'over' && render.phase(sitOn({ ended: locDay(0) })) === 'over');
+ok('a bare date matches its own local day and has no clock time', render.sameDay(locDay(0), new Date()) && !render.sameDay(locDay(1), new Date()) && !render.sameDay(locDay(-1), new Date()) && render.clock(locDay(0)) === '' && render.clock(new Date().toISOString()) !== '');
+ok('the people map keeps what was drawn beside its value, so a draft of it is noticed', /name="people" value="[^>]*data-was="/.test(src) && src.includes('el.dataset.was !== undefined'));
+ok('the text box has a name, and removing a rule asks first', src.includes('aria-label="Text to read"') && src.includes("if (!confirm('Remove this rule?"));
+ok('a long id wraps in the explorer table', /\.wc table\.explore td \.pill \{[^}]*overflow-wrap: anywhere/.test(css));
+const jgap = render.journalTab('body', { health_days: { '2026-12-11': { day: '2026-12-11', steps: 8000 }, '2026-12-12': { day: '2026-12-12' } }, work_days: {} }, NOW);
+ok('an average says how many days had a number when some had none', jgap.includes('Average of the 1 day with a number, last 2 days') && jbd.includes('Average a day, last 2 days'));
 console.log('ALL OK (' + n + ' checks)');

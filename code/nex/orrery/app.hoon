@@ -4632,6 +4632,10 @@
   =/  row=(unit json)  (~(get by fl) key)
   ?~  row  (send-err eyre-id 404 'not following that sphere')
   =/  local=@t  (gs:orr u.row 'local')
+  ::  the twin goes too: a twin with no follow says the host stopped
+  ::  sharing, and this is the owner's own doing
+  ;<  all=(list loaded:orr)  bind:m  (load-bodies 1)
+  ;<  ~  bind:m  (end-twins all u.host sphere 'the owner left the sphere')
   ;<  ~  bind:m  (over:io (rf 1 / %'sphere-follows.json') [[/ %json] [%o (~(del by fl) key)]])
   ;<  ~  bind:m
     ?~  (parse-bid:orr local)  (pure:(fiber:fiber:nexus ,~) ~)
@@ -4823,6 +4827,27 @@
   ;<  told=?  bind:m
     (remote-poke-wait u.shp [%& orrery-instance %'shares.sig'] (pairs:enjs:format ~[['action' s+'sphere-revoke'] ['sphere' s+sphere]]))
   (send-json eyre-id 200 (pairs:enjs:format ~[['ok' b+&] ['told' b+told]]))
+::  +end-twins: retract every live twin of a ship's sphere
+::
+++  end-twins
+  |=  [all=(list loaded:orr) host=@p sphere=@t why=@t]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  =/  stale=(list json)
+    %-  zing
+    %+  turn  all
+    |=  l=loaded:orr
+    %+  murn  rows.l
+    |=  r=row:orr
+    ?.  ?&  =('twin' attr.obs.r)  !retracted.obs.r
+            =((scot %p host) (gs:orr value.obs.r 'ship'))  =(sphere (gs:orr value.obs.r 'id'))
+        ==
+      ~
+    `(pairs:enjs:format ~[['op' s+'retract'] ['id' s+id.r] ['note' s+why] ['by' s+'share']])
+  |-  ^-  form:m
+  ?~  stale  (pure:m ~)
+  ;<  ~  bind:m  (poke-writer 1 i.stale)
+  $(stale t.stale)
 ::  +serve-sphere-accept: an offered sphere becomes ours to follow: it
 ::  lands on a new sphere body of ours, never one we hold, so the host
 ::  cannot pick which of ours its feed files into or, in edit mode, which
@@ -4851,23 +4876,7 @@
     (rap 3 'sphere/' (end [3 (sub max-slug:orr 5)] slug.u.spk) '-' (crip ((x-co:co 4) (end [3 2] eny))) ~)
   =/  lpk  (parse-bid:orr local)
   ?.  &(?=(^ lpk) ?=(~ (loaded-of:orr all local)))  (send-err eyre-id 409 'the new sphere id is taken; accept again')
-  =/  stale=(list json)
-    %-  zing
-    %+  turn  all
-    |=  l=loaded:orr
-    %+  murn  rows.l
-    |=  r=row:orr
-    ?.  ?&  =('twin' attr.obs.r)  !retracted.obs.r
-            =((scot %p u.host) (gs:orr value.obs.r 'ship'))  =(sphere (gs:orr value.obs.r 'id'))
-        ==
-      ~
-    `(pairs:enjs:format ~[['op' s+'retract'] ['id' s+id.r] ['note' s+'the sphere was accepted again'] ['by' s+'share']])
-  ;<  ~  bind:m
-    =/  n  (fiber:fiber:nexus ,~)
-    |-  ^-  form:n
-    ?~  stale  (pure:n ~)
-    ;<  ~  bind:n  (poke-writer 1 i.stale)
-    $(stale t.stale)
+  ;<  ~  bind:m  (end-twins all u.host sphere 'the sphere was accepted again')
   ;<  ~  bind:m
     %+  poke-writer  1
     %-  pairs:enjs:format
