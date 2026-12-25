@@ -183,7 +183,6 @@ input:not([type=checkbox], [type=radio], [type=range]), select, textarea { backg
 .btn.d { color: var(--red); }
 .btn.q { border-color: transparent; background: none; color: var(--text-secondary); }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
-button.lnk { border: 0; background: none; padding: 0; margin: 0; color: var(--accent); font-weight: 560; }
 .pill.a { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-border); }
 .pill.g { color: var(--green); background: var(--green-soft); border-color: var(--green-border); }
 .pill.w { color: var(--amber); background: var(--amber-soft); border-color: var(--amber-border); }

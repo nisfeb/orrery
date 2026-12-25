@@ -44,8 +44,20 @@ const inbox = [
 
 let n = 0;
 function ok(label, cond, detail) { n += 1; assert.ok(cond, label + (detail === undefined ? '' : '   ' + JSON.stringify(detail))); console.log('  ok   ' + label); }
+// every Settings tab in one string, from the parts the route answers with
+const settingsHtml = (schema, policy, generator, generator_last, reconcile_last, telegram, telegram_last, exec_last, chat, chat_last, dms, channels, calendar_last, mail, mail_last, brief_last, read, read_last, reasons, tally, corrections, travel, travel_last, w) => {
+  w = w || {};
+  const d = { schema, policy, generator, generator_last, reconcile_last, telegram, telegram_last, exec_last, chat, chat_last, chat_lists: { dms, channels }, calendar_last, mail, mail_last, brief_last, read, read_last, reasons, tally, corrections, travel, travel_last,
+    review_last: w.review, health_days: w.healthDays, health_last: w.health, work_last: w.work, nudge_last: w.nudge, rhythm: w.rhythm, outdoors: w.outdoors, weather_last: w.weather, parks_last: w.parks, search: w.search, search_last: w.searchLast,
+    armillary: w.armillary, browsing: w.browsing, browsing_last: w.browsingLast, browsing_interests: w.browsingInterests };
+  return ['assistant', 'rules', 'readers', 'day', 'around', 'jobs', 'backup', 'advanced'].map((t) => render.settingsTab(t, d, w.owners)).join('');
+};
+const SETT = (d, owners) => ['assistant', 'rules', 'readers', 'day', 'around', 'jobs', 'backup', 'advanced'].map((t) => render.settingsTab(t, d, owners || null)).join('');
+const bodyHtml = (v, st) => render.thingPage('', v, st);
+const sharingHtml = (state, shares, loc, clients, policy, priv) => ['spheres', 'single', 'matches', 'location', 'ships', 'keys', 'pushes', 'private'].map((t) => render.sharingTab(t, { state, shares, loc, clients, policy, priv })).join('')
+  + ['home', 'sail'].map((x) => ['people', 'now', 'leave'].map((t) => render.spherePage('sphere/' + x, t, state, shares, {})).join('')).join('');
 
-const bodies = render.bodies(state);
+const bodies = render.worldTab('graph', { state: state });
 ok('the bodies view is a graph with a pane and a finder, the pane naming the colours', bodies.includes('<canvas id="graph"') && bodies.includes('id="graph-pane"') && bodies.includes('id="graph-find"') && bodies.includes('id="graph-past"') && bodies.includes('data-kind="situation"')
   && bodies.includes('class="legend"'));
 const g = render.graphOf(state, false), gp = render.graphOf(state, true);
@@ -71,7 +83,7 @@ ok('a situation phase comes from its times, not a stored guess', render.phase({ 
   && render.phase({ attrs: { status: { value: 'closed' }, ends: { value: '2099-01-01T00:00:00Z' } } }, '2026-09-18T12:00:00Z') === 'closed'
   && render.phase({ attrs: {} }, '2026-09-18T12:00:00Z') === 'open');
 
-const body = render.body(view);
+const body = bodyHtml(view);
 ok('the body view names the body', body.includes('the Subaru') && body.includes('thing/subaru'));
 ok('a ref value is a link to that body', body.includes('href="#body/place/johns-machine-shop"'));
 ok('the timeline shows every row with its status', body.includes('superseded') && body.includes('retracted') && body.includes('Route 9'));
@@ -79,15 +91,13 @@ ok('only a live row gets a retract button', (body.match(/data-retract="/g) || []
 ok('a source pointer is shown', body.includes('talon-dm') && body.includes('m3'));
 ok('the retraction note is shown', body.includes('wrong car'));
 ok('involved and actions are listed', body.includes('situation/2026-09-16-breakdown') && body.includes('Call the shop'));
-const bodyWithState = render.body(Object.assign({}, view, { involved: ['situation/2026-09-16-breakdown', 'situation/2026-09-20-dinner'] }), state);
-ok('involved situations are the same cards as the bodies page: named, with phase, id as subtext, soonest first',
-  bodyWithState.includes('<h2>Involved in</h2><div class="bodies"><a href="#body/situation/2026-09-20-dinner">Dinner at eight <span class="muted">upcoming, 2099-09-20 23:00:00</span><span class="id">situation/2026-09-20-dinner</span></a>')
-  && bodyWithState.includes('>breakdown <span class="muted">open</span><span class="id">situation/2026-09-16-breakdown</span></a></div>')
-  && !bodyWithState.includes('</a>, <a'));
-ok('without the state the involved cards are named by id, never a run of links', body.includes('<div class="bodies"><a href="#body/situation/2026-09-16-breakdown">situation/2026-09-16-breakdown') && !body.includes('</a>, <a'));
-const sitView = render.body({ id: 'situation/2026-12-05-meeting', kind: 'situation', name: 'Parent meeting', aliases: [], ship: null, attrs: { starts: { value: '2099-12-05T19:00:00Z', at: '2026-09-18T00:00:00Z', by: 'talon', source: { kind: 'talon-dm', id: 'm1' }, obs: '9-a' }, ends: { value: '2099-12-05T20:00:00Z', at: '2026-09-18T00:00:00Z', by: 'talon', source: { kind: 'talon-dm', id: 'm1' }, obs: '9-b' } }, involved: [], actions: [], observations: [] });
-ok('a situation view says upcoming with its schedule', sitView.includes('<p class="phase">upcoming') && sitView.includes('starts ') && sitView.includes('ends ') && !sitView.includes('ended '));
-ok('a situation view links to lattice\'s map, a thing view does not', sitView.includes('<a href="/apps/lattice/app?name=orrery/map">Map</a>') && !body.includes('orrery/map'));
+const bodyWithState = bodyHtml(Object.assign({}, view, { involved: ['situation/2026-09-16-breakdown', 'situation/2026-09-20-dinner'] }), state);
+ok('involved situations are named, with phase and start, soonest first',
+  bodyWithState.includes('<b>Dinner at eight</b><div>Involved in, upcoming 2099-09-20 23:00:00</div>') && bodyWithState.includes('<b>breakdown</b><div>Involved in, open</div>')
+  && bodyWithState.indexOf('<b>Dinner at eight</b>') < bodyWithState.indexOf('<b>breakdown</b>') && !bodyWithState.includes('</a>, <a'));
+ok('without the state an involved situation is named by its id', body.includes('href="#body/situation/2026-09-16-breakdown"') && body.includes('<b>situation/2026-09-16-breakdown</b><div>Involved in</div>') && !body.includes('</a>, <a'));
+const sitView = bodyHtml({ id: 'situation/2026-12-05-meeting', kind: 'situation', name: 'Parent meeting', aliases: [], ship: null, attrs: { starts: { value: '2099-12-05T19:00:00Z', at: '2026-09-18T00:00:00Z', by: 'talon', source: { kind: 'talon-dm', id: 'm1' }, obs: '9-a' }, ends: { value: '2099-12-05T20:00:00Z', at: '2026-09-18T00:00:00Z', by: 'talon', source: { kind: 'talon-dm', id: 'm1' }, obs: '9-b' } }, involved: [], actions: [], observations: [] });
+ok('a situation view says upcoming with its schedule', sitView.includes('<span class="pill">upcoming</span>') && sitView.includes('>starts</td>') && sitView.includes('>ends</td>') && !sitView.includes('ended '));
 
 const inboxHtml = render.inbox(inbox);
 ok('a proposed action offers approve and dismiss', inboxHtml.includes('data-move="p1:approved"') && inboxHtml.includes('data-move="p1:dismissed"') && !inboxHtml.includes('data-move="p1:done"'));
@@ -118,7 +128,7 @@ ok('no due, no high toggle', !lateHtml.includes('data-priority="u1"'));
 ok('priority and snooze are not shown again among the payload fields', !/<span class="muted">(priority|snooze_until)<\/span>/.test(lateHtml));
 ok('nothing late, no Late card', !render.inbox([plainLate, snoozed], null, NOW).includes('<h2>Late</h2>'));
 // chat lists the reader held that are now empty are flagged (version 111)
-const chatAt = (chat, seen) => render.settings({ kinds: {} }, {}, {}, {}, {}, {}, {}, {}, chat, { lists_seen: seen }, [], []);
+const chatAt = (chat, seen) => settingsHtml({ kinds: {} }, {}, {}, {}, {}, {}, {}, {}, chat, { lists_seen: seen }, [], []);
 ok('emptied chat lists are flagged with what they held', chatAt({ dms: [], channels: [] }, { dms: 2, channels: 1, at: '2026-10-10T00:00:00Z' })
   .includes('Your DM and channel lists are empty, but on 2026-10-'), chatAt({ dms: [], channels: [] }, { dms: 2, channels: 1, at: '2026-10-10T00:00:00Z' }).slice(0, 300));
 ok('lists that hold something, or were never kept, are not flagged', !chatAt({ dms: ['~zod'], channels: [] }, { dms: 2, channels: 1 }).includes('lists are empty')
@@ -139,7 +149,7 @@ const kindsHtml = render.inbox([
 ]);
 ok('only a proposed task, calendar event or message gets a refine box', kindsHtml.includes('data-refine="t1"') && kindsHtml.includes('data-refine="e1"') && !kindsHtml.includes('data-refine="n1"') && !kindsHtml.includes('data-refine="m1"') && kindsHtml.includes('data-move="n1:approved"'));
 
-const settings = render.settings({ kinds: { person: { attrs: ['status'] } } }, { auto: ['task'], push: 'proposed', retention_days: 365, sensitive: ['health'] });
+const settings = settingsHtml({ kinds: { person: { attrs: ['status'] } } }, { auto: ['task'], push: 'proposed', retention_days: 365, sensitive: ['health'] });
 ok('the schema is editable JSON', settings.includes('id="schema"') && settings.includes('&quot;person&quot;'));
 ok('the policy is editable JSON', settings.includes('id="policy"') && settings.includes('&quot;health&quot;'));
 
@@ -160,12 +170,12 @@ const mintedHtml = render.keys(keyRows, { kinds: {} }, { id: 'n3w', name: 'phone
 ok('a minted token is shown once, escaped, with copy and dismiss', mintedHtml.includes('<code id="token">n3w.s3cr3t&lt;x&gt;</code>') && mintedHtml.includes('data-copy="token"') && mintedHtml.includes('data-dismiss-token'));
 ok('every table has a head row and labels each cell with its column, for the stacked phone layout',
   body.includes('<table><thead><tr><th scope="col">attribute</th>') && body.includes('<td data-label="value"><a href="#body/place/johns-machine-shop"')
-  && body.includes('<td data-label="at">2026-09-17 02:10:00</td>') && body.includes('<td data-label="">' + '<button class="danger" data-retract="3-c"')
+  && body.includes('<td data-label="at">2026-09-17 02:10:00</td>') && body.includes('<td data-label="">' + '<button class="btn s d" data-retract="3-c"')
   && (body.match(/<td(?![^>]*data-label=)/g) || []).length === 0 && (keysHtml.match(/<td(?![^>]*data-label=)/g) || []).length === 0);
 ok('an empty key list says so and the form falls back to the five action kinds', render.keys([], { kinds: {} }).includes('No keys yet') && render.keys([], {}).includes('name="actions" value="calendar"'));
 const hostile = render.inbox([{ id: 'h1', kind: 'task', title: 'Call <b>the</b> shop', status: 'proposed', proposed: '2026-09-17T02:10:00Z', by: '<i>who</i>', about: [], history: [] }]);
 ok('titles and actors are escaped in the inbox', !hostile.includes('<b>the</b>') && hostile.includes('&lt;b&gt;the&lt;/b&gt;') && hostile.includes('&lt;i&gt;who&lt;/i&gt;'));
-const hostileBody = render.body(Object.assign({}, view, { observations: [Object.assign({}, view.observations[2], { note: 'wrong <script>car</script>', by: '<x>' })] }));
+const hostileBody = bodyHtml(Object.assign({}, view, { observations: [Object.assign({}, view.observations[2], { note: 'wrong <script>car</script>', by: '<x>' })] }));
 ok('notes and actors are escaped on the timeline', !hostileBody.includes('<script>') && hostileBody.includes('&lt;script&gt;car&lt;/script&gt;') && hostileBody.includes('&lt;x&gt;'));
 ok('esc handles the five characters', render.esc('<&>"\'') === '&lt;&amp;&gt;&quot;&#39;');
 ok('fmtValue renders strings, refs and objects', render.fmtValue('x') === 'x' && render.fmtValue({ ref: 'a/b' }).includes('#body/a/b') && render.fmtValue({ n: 1 }) === '{&quot;n&quot;:1}');
@@ -220,9 +230,9 @@ ok('another kind, its low-confidence value marked', xt({ kind: 'person' }).inclu
 const parts = render.partsCard(xRec, xVerdicts);
 ok('the parts: each one\'s last record in numbers and notes, and a reader\'s days by outcome',
   parts.includes('<strong>generator</strong>') && parts.includes('filed 3') && parts.includes('1 note') && parts.includes('2026-10-29: 12 items (12 stranger)'));
-const xHtml = render.explore(xState, xActs, xRec, xVerdicts, XNOW);
-ok('the explorer is the cards in order', xHtml.indexOf('Needs a look') < xHtml.indexOf('What the ship knows') && xHtml.indexOf('What the ship knows') < xHtml.indexOf('Facts, where') && xHtml.indexOf('Facts, where') < xHtml.indexOf('The parts')
-  && xHtml.includes('data-explore-kind="situation" class="on"') && xHtml.includes('data-explore="find"'));
+const xHtml = render.worldTab('everything', { state: xState }) + render.worldTab('facts', { state: xState }) + render.worldTab('look', { state: xState, acts: xActs, ex: { records: xRec, verdicts: xVerdicts } }, XNOW);
+ok('each part of the old explorer has its tab', xHtml.includes('What the ship knows') && xHtml.includes('Facts, where they came from') && xHtml.includes('<h2>Needs a look')
+  && xHtml.includes('data-explore-kind="situation"') && xHtml.includes('data-explore="find"') && xHtml.includes('<h2>The parts'));
 const fAns = { total: 150, offset: 0, limit: 100, by_source: { mail: { live: 2, retracted: 1, struck: 1 }, user: { live: 6 } }, by: { mail: 4, owner: 6 },
   rows: [{ id: 'r1', subject: 'person/kid', name: 'Kid', kind: 'person', attr: 'school', value: 'Elm', status: 'retracted', source: { kind: 'mail', id: 'm1' }, by: 'mail', conf: 90, seen: '2026-10-29T10:00:00Z' }] };
 const fHtml = render.factsRows(fAns, xState);
@@ -234,37 +244,36 @@ ok('before any is asked for, the card says how', render.factsRows(null, xState).
 ok('seg encodes each segment and keeps the slash', render.seg('situation/2026-09-16 breakdown') === 'situation/2026-09-16%20breakdown');
 const gen = { enabled: true, url: 'https://openrouter.ai/api/v1', model: 'moonshotai/kimi-k3', api_key_set: true, reasoning: { effort: 'high' }, max_tokens: 32000, max_actions: 5, timezone: '', cooldown_minutes: 60, max_daily: 24, max_urgent: 5 };
 const genLast = { at: '2026-09-19T01:07:41Z', filed: 3, dropped: 1, skipped: false, notes: ['model note: the trip is stale'], usage: { cost: 0.0229, prompt_tokens: 6621, completion_tokens: 1404 }, seconds: 17, error: null, calls_today: 4, urgent_today: 1, month: '2026-09', spend_month_micro: 1234567 };
-const genSettings = render.settings({ kinds: {} }, { auto: [] }, gen, genLast);
-ok('the generator card shows the settings and says a key is set', genSettings.includes('<h2>Generator</h2>') && genSettings.includes('name="model" value="moonshotai/kimi-k3"') && genSettings.includes('a key is set'));
+const genSettings = settingsHtml({ kinds: {} }, { auto: [] }, gen, genLast);
+ok('the generator card shows the settings and says a key is set', genSettings.includes('id="generator"') && genSettings.includes('name="model" value="moonshotai/kimi-k3"') && genSettings.includes('A key is set. Leave blank to keep it'));
 ok('the generator card offers a run and a save', genSettings.includes('data-generate="1"') && genSettings.includes('data-save-generator="1"'));
-ok('the last pass is summarised', genSettings.includes('3 filed, 1 dropped') && genSettings.includes('$0.0229') && genSettings.includes('the trip is stale') && genSettings.includes('Model calls today: 4 (1 urgent)') && genSettings.includes('This month: $1.23'));
+ok('the last pass is summarised', genSettings.includes('3 filed, 1 dropped') && genSettings.includes('$0.0229') && genSettings.includes('the trip is stale') && genSettings.includes('<span class="n">4</span>Passes today (1 urgent)') && genSettings.includes('<span class="n">$1.23</span>This month'));
 ok('the limits are on the card', genSettings.includes('name="cooldown_minutes" value="60"') && genSettings.includes('name="max_daily" value="24"') && genSettings.includes('name="max_urgent" value="5"'));
-const travelSettings = render.settings({ kinds: {} }, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], { enabled: true, token_set: true, lead_min: 10, buffer_min: 5, position_at: '2026-10-04T20:00:00Z' }, { next: { name: 'Parent meeting', starts: '2026-10-04T21:00:00Z', minutes: 32, leave_by: '2026-10-04T20:23:00Z' }, notes: ['told the owner to leave for Parent meeting'] });
+const travelSettings = settingsHtml({ kinds: {} }, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], { enabled: true, token_set: true, lead_min: 10, buffer_min: 5, position_at: '2026-10-04T20:00:00Z' }, { next: { name: 'Parent meeting', starts: '2026-10-04T21:00:00Z', minutes: 32, leave_by: '2026-10-04T20:23:00Z' }, notes: ['told the owner to leave for Parent meeting'] });
 ok('the time-to-leave card offers the token without showing one, says when the phone last spoke, and the next plan',
-  travelSettings.includes('<h2>Time to leave</h2>') && travelSettings.includes('name="token" type="password" placeholder="a token is set; leave blank to keep it"')
+  travelSettings.includes('<h2>Time to leave</h2>') && /name="token" type="password" placeholder="A token is set[^"]*"/.test(travelSettings)
   && travelSettings.includes('Your phone last said where you are') && travelSettings.includes('Next: Parent meeting') && travelSettings.includes('32 min with traffic')
   && travelSettings.includes('data-save-travel="1"'));
-const whySettings = render.settings({ kinds: {} }, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], { enabled: true, token_set: true },
+const whySettings = settingsHtml({ kinds: {} }, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], { enabled: true, token_set: true },
   { next: { name: 'Chess', starts: '2026-10-05T21:00:00Z', leave_by: '2026-10-05T20:20:00Z', minutes: 31, typical_minutes: 19, via: 'I 95 South', incident: 'Crash on I-95 S', learned_min: 4 } });
 ok('the next plan says why: the usual time, the roads, an incident, and what arrivals there taught (version 73)',
   whySettings.includes('31 min with traffic (19 usual) via I 95 South') && whySettings.includes('On the way: Crash on I-95 S') && whySettings.includes('Your arrivals there add 4 min to park.'));
-const calmSettings = render.settings({ kinds: {} }, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], { enabled: true },
+const calmSettings = settingsHtml({ kinds: {} }, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], { enabled: true },
   { next: { name: 'Chess', starts: '2026-10-05T21:00:00Z', leave_by: '2026-10-05T20:20:00Z', minutes: 20, typical_minutes: 19, via: '', incident: '', learned_min: 0 } });
 ok('a drive near its usual time says no usual, no roads, no incident and nothing learned', calmSettings.includes('20 min with traffic, leave by') && !calmSettings.includes('usual') && !calmSettings.includes('On the way') && !calmSettings.includes('arrivals there'));
-const mapSettings = render.settings({ kinds: {} }, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, { day: '2026-10-06', at: '2026-10-06T11:00:00Z', sent: true, tags: {}, notes: [], map: 'pin-l-1+d9534f(-89.5,39.6)' });
-ok('the brief card shows the stops on a map when the brief had any', mapSettings.includes('<img class="brief-map"') && mapSettings.includes('/apps/orrery/api/brief/map?at=2026-10-06T11%3A00%3A00Z') && !whySettings.includes('brief-map'));
-const weekSettings = render.settings({ kinds: {} }, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {},
+ok('the brief shows its stops on a map when it had any', render.journalTab('day', { brief_last: { day: '2026-10-06', at: '2026-10-06T11:00:00Z', sent: true, tags: {}, notes: [], map: 'pin-l-1+d9534f(-89.5,39.6)' } }).includes('/apps/orrery/api/brief/map?at=2026-10-06T11%3A00%3A00Z') && !whySettings.includes('brief-map'));
+const weekSettings = settingsHtml({ kinds: {} }, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {},
   { review: { at: '2026-10-11T22:00:00Z', sent: true, text: 'Your week, Sunday 2026-10-11\n\nWork\nMon 9 h' }, healthDays: 9, health: { day: '2026-10-10', steps: 4210, workouts: [{}] }, work: { day: '2026-10-11', active_minutes: 545 },
     nudge: { day: '2026-10-11', sent: [{ at: '2026-10-11T19:05:00Z', kind: 'desk', title: '1 h 35 min at the desk' }] },
     rhythm: { quiet_from: '22:00', quiet_to: '07:00', family_from: '', family_to: '', evening_from: '18:00', evening_to: '21:00', weekend_from: '09:00', weekend_to: '12:00', per_window: 2, young_age: 0, young_share: 100, review_at: '20:00', brief: true, brief_at: '06:30', week_review: false } });
-ok('the week card says what came in, how far the baseline is, and shows the last review (version 74)',
-  weekSettings.includes('<h2>The week</h2>') && weekSettings.includes('Health: 9 days kept; the baseline needs 14.') && weekSettings.includes('4210 steps, 1 workout')
-  && weekSettings.includes('9 h 5 min at the computer') && weekSettings.includes('data-review-wake="1"') && weekSettings.includes('Your week, Sunday 2026-10-11')
-  && weekSettings.includes('Nudges on 2026-10-11: 1 of 3. Last: 1 h 35 min at the desk')
+ok('the week card says what came in, how far the baseline is, and the nudges (version 74)',
+  weekSettings.includes('9 days kept. The baseline needs 14.') && weekSettings.includes('4210 steps, 1 workout')
+  && weekSettings.includes('9 h 5 min at the computer') && weekSettings.includes('data-review-wake="1"')
+  && weekSettings.includes('On 2026-10-11: 1 of 3. Last: 1 h 35 min at the desk')
   && weekSettings.includes('name="quiet_from" value="22:00"') && weekSettings.includes('name="family_from" value=""') && weekSettings.includes('data-save-rhythm="1"') && weekSettings.includes('name="review_at" value="20:00"')
   // the brief's own time beside its switch (version 140)
   && weekSettings.includes('name="brief" checked') && weekSettings.includes('name="brief_at" value="06:30"') && !weekSettings.includes('name="week_review" checked'));
-const outSettings = render.settings({ kinds: {} }, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {},
+const outSettings = settingsHtml({ kinds: {} }, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {},
   { outdoors: { weather: true, pota: true, pota_location: 'US-GT', pota_radius_km: 30 }, weather: { forecast_at: '2026-10-06T18:00:00Z', alerts: 1, note: '' }, parks: { at: '2026-10-06T18:01:00Z', near: 4, added: 2, note: '' } });
 ok('the outdoors form shows the settings, the forecast and the parks (version 76)',
   outSettings.includes('name="weather" checked') && outSettings.includes('name="pota" checked') && outSettings.includes('name="pota_location" value="US-GT"') && outSettings.includes('name="pota_radius_km" value="30"')
@@ -276,24 +285,25 @@ const sphState = { bodies: [
     { id: 'activity/ballet', kind: 'activity', name: 'Ballet', attrs: { sphere: { value: { ref: 'sphere/home' }, by: 'owner' } } },
     { id: 'thing/car', kind: 'thing', name: 'Car', attrs: {} }],
   actions: [{ id: 'a1', kind: 'fact', status: 'proposed', title: 'File invoice under the-llc', payload: { attr: 'sphere', value: { ref: 'sphere/the-llc' } } }] };
-const sph = render.spheres(sphState);
+const sph = render.sphereList(sphState, {}, Date.now()) + render.spherePage('sphere/home', 'contents', sphState, {}, {}) + render.spherePage('sphere/the-llc', 'contents', sphState, {}, {});
 ok('the spheres page lists home first (made when the ship has none), what each holds and who filed it, and what waits (version 84)',
-  sph.indexOf('<h2>Home</h2>') < sph.indexOf('<h2>The llc</h2>') && sph.includes('Ballet</a> <span class="muted">activity &middot; filed by owner')
-  && sph.includes('And 1 more under no sphere.') && sph.includes('<p>client work</p>') && sph.includes('href="#body/situation/client-dinner">Client dinner')
-  && sph.includes('1 waiting for you</a>: File invoice under the-llc'));
+  sph.indexOf('<h2>Home</h2>') < sph.indexOf('<h2>The llc</h2>') && sph.includes('>Ballet</a>') && /Ballet<\/a>.*?Here because">[^<]*[Yy]ou/.test(sph)
+  && sph.includes('Filed nowhere: 1 thing') && sph.includes('client work') && sph.includes('href="#body/situation/client-dinner">Client dinner')
+  && sph.includes('File invoice under the-llc'));
 const future = new Date(Date.now() + 86400000).toISOString(), past = new Date(Date.now() - 86400000).toISOString();
-const sph2 = render.spheres({ bodies: [
+const sph2 = { bodies: [
     { id: 'sphere/llc', kind: 'sphere', name: 'LLC', attrs: {} },
     { id: 'person/kid', kind: 'person', name: 'Kid', attrs: { sphere: { value: { ref: 'sphere/llc' }, by: 'owner' } } },
     { id: 'place/office', kind: 'place', name: 'Office', attrs: { sphere: { value: { ref: 'sphere/llc' }, by: 'owner' } } },
     { id: 'situation/recital', kind: 'situation', name: 'Recital', attrs: { participants: [{ value: { ref: 'person/kid' } }], starts: { value: future } } },
     { id: 'situation/old-play', kind: 'situation', name: 'Old play', attrs: { participants: [{ value: { ref: 'person/kid' } }], ends: { value: past } } },
-    { id: 'situation/chores', kind: 'situation', name: 'Chores', attrs: {} }], actions: [] });
-const card = function (html, name) { return html.split('<div class="card">').filter(function (c) { return c.indexOf('<h2>' + name + '</h2>') === 0; })[0] || ''; };
-const llc = card(sph2, 'LLC'), home2 = card(sph2, 'Home');
-ok('a sphere leads with its open situations, one filed nowhere taken from the person it names, and folds the rest under its counts (version 131)',
-  llc.includes('>Recital') && !llc.includes('Old play') && llc.indexOf('Recital') < llc.indexOf('<details>') && llc.includes('1 person, 1 place filed here')
-  && home2.includes('>Chores') && !home2.includes('Recital'));
+    { id: 'situation/chores', kind: 'situation', name: 'Chores', attrs: {} }], actions: [] };
+const card = function (html, name) { return html.split('<section class="card').filter(function (c) { return c.includes('<h2>' + name + '</h2>'); })[0] || ''; };
+const list2 = render.sphereList(sph2, {}, Date.now()), llc = render.spherePage('sphere/llc', 'contents', sph2, {}, {}), home2 = render.spherePage('sphere/home', 'contents', sph2, {}, {});
+ok('a sphere counts its open situations, one filed nowhere taken from the person it names (version 131)',
+  card(list2, 'LLC').includes('1 open situation') && card(list2, 'Home').includes('1 open situation')
+  && llc.includes('Open situations about what is here') && llc.includes('>Recital</a>') && llc.includes('shared with Home, not with this sphere') && !llc.includes('Old play')
+  && home2.includes('>Chores</a>') && !home2.includes('Open situations about what is here'));
 const pg = render.graphOf({ me: 'person/me', bodies: [
   { id: 'person/kid', kind: 'person', name: 'Kid', attrs: { school: { value: { ref: 'place/school' } } } },
   { id: 'place/school', kind: 'place', name: 'School', attrs: {} },
@@ -324,26 +334,28 @@ const shShares = {
   shares: { 'thing/boat': { '~zod': 'read' } },
   accepted: { '~nec/person/me': { host: '~nec', id: 'person/me', target: 'person/nec', mode: 'read', last: '', error: '' } },
   situation_shares: { 'situation/party': { 'person/gran': { digest: 'x', via: 'mail' }, 'person/sam': { ship: '~zod' } } } };
-const shHtml = render.sharing(shState, shShares, {}, [], { peer_push: 'all' }, { ids: ['r1', 'r2'] });
+const shareOne = render.shareStep(1, {}, null, null, shState);
+const shHtml = sharingHtml(shState, shShares, {}, [], { peer_push: 'all' }, { ids: ['r1', 'r2'] });
 ok('the sharing page offers what waits: a sphere and a body, each to accept or decline',
-  shHtml.includes('The sphere <strong>Garden</strong> from ~nec') && shHtml.includes('data-accept-sphere="1" data-host="~nec" data-sphere="sphere/garden"')
-  && shHtml.includes('data-decline-sphere="1"') && shHtml.includes('<strong>Kayak</strong>') && shHtml.includes('data-accept-body="1" data-host="~zod" data-id="thing/kayak"'));
+  shHtml.includes('<b>~nec offers you Garden</b>') && shHtml.includes('data-sh-look="1" data-host="~nec" data-sphere="sphere/garden"')
+  && shHtml.includes('data-decline-sphere="1"') && shHtml.includes('<b>Kayak</b>') && shHtml.includes('data-accept-body="1" data-host="~zod" data-id="thing/kayak"'));
 ok('spheres you share, with whom, their edits read, a stop; the feed kept back for a host is not listed as yours',
-  shHtml.includes('data-unshare-sphere="sphere/home" data-ship="~zod"') && shHtml.includes("their edits: last read") && !shHtml.includes('data-unshare-sphere="sphere/sail"')
-  && shHtml.includes('data-share-sphere="1"') && shHtml.includes('class="picker"') && shHtml.includes('<input type="hidden" name="ship" value="">'));
+  shHtml.includes('data-unshare-sphere="sphere/home" data-ship="~zod"') && shHtml.includes('Reads and adds') && !shHtml.includes('data-unshare-sphere="sphere/sail"')
+  && shHtml.includes('data-sh-share-for=""') && shareOne.includes('class="picker"') && shareOne.includes('<input type="hidden" name="ship" value="">'));
 ok('spheres shared with you: from whom, the error, what waits to pair, read now and leave',
-  shHtml.includes('the feed could not be read') && shHtml.includes('1 to pair') && shHtml.includes('data-sphere-leave="1" data-host="~nec" data-sphere="sphere/sail"') && shHtml.includes('data-sync="1"'));
+  shHtml.includes('the feed could not be read') && shHtml.includes('until you answer 1 match') && shHtml.includes('data-sphere-leave="1" data-host="~nec" data-sphere="sphere/sail"') && shHtml.includes('data-sync="1"'));
 ok('bodies shared alone, both ways, situations by how each person is reached, the pushes and the count kept back',
   shHtml.includes('data-unshare-body="thing/boat" data-ship="~zod"') && shHtml.includes('data-leave-body="1" data-host="~nec" data-id="person/me"')
-  && shHtml.includes('invited by email') && shHtml.includes('on their orrery') && shHtml.includes('value="all" checked') && shHtml.includes('2 rows are kept to yourself'));
-const viaSit = render.sharing(shState, Object.assign({}, shShares, { shares: { 'situation/party': { '~zod': 'edit' } } }), {}, [], {}, {});
+  && shHtml.includes('by mail') && shHtml.includes('on their orrery') && shHtml.includes('value="all" checked') && shHtml.includes('2 facts are kept to yourself'));
+const viaSit = sharingHtml(shState, Object.assign({}, shShares, { shares: { 'situation/party': { '~zod': 'edit' } } }), {}, [], {}, {});
 ok("a situation's own share is not stopped from the bodies list: the next pass would share it again",
-  viaSit.includes("through the situation's shared-with") && !viaSit.includes('data-unshare-body="situation/party"'));
-const refused = render.sharing(shState, Object.assign({}, shShares, { offer_answers: {
-  'sphere/home|~zod': { taken: false, why: 'five offers from this ship wait already' }, 'thing/boat|~zod': { taken: true, why: '' } } }), {}, [], {}, {});
+  viaSit.includes('Through the situation. Remove them on its page.') && !viaSit.includes('data-unshare-body="situation/party"'));
+const refused = ['spherePage', 'sharingTab'].map((fn) => { const sh = Object.assign({}, shShares, { offer_answers: {
+  'sphere/home|~zod': { taken: false, why: 'five offers from this ship wait already' }, 'thing/boat|~zod': { taken: true, why: '' } } });
+  return fn === 'spherePage' ? render.spherePage('sphere/home', 'people', shState, sh, {}) : render.sharingTab('single', { state: shState, shares: sh, loc: {}, clients: [], policy: {}, priv: {} }); });
 ok('an offer the other ship refused says why; one it took says nothing (version 126)',
-  refused.includes('their ship refused the offer: five offers from this ship wait already') && (refused.match(/refused the offer/g) || []).length === 1);
-ok('the sphere form chooses nothing by itself, and says what home shares', shHtml.includes('<option value="">choose a sphere</option>') && shHtml.includes('Home (every body filed under none)'));
+  refused[0].includes('Their ship refused the offer: five offers from this ship wait already') && (refused[0].match(/refused the offer/g) || []).length === 1 && !refused[1].includes('refused the offer'));
+ok('the sphere form chooses nothing by itself, and says what home shares', shareOne.includes('<option value="">Choose a sphere</option>') && !shareOne.includes(' selected') && shareOne.includes('Home (everything filed nowhere else)'));
 const sphCard = render.bodySharingCard({ id: 'sphere/home', kind: 'sphere', attrs: {} }, shState, shShares, {});
 ok("a sphere's card shares the whole sphere", sphCard.includes('This sphere is shared with Sam') && sphCard.includes('<input type="hidden" name="sphere" value="sphere/home">'));
 const boatCard = render.bodySharingCard({ id: 'thing/boat', kind: 'thing', attrs: { likes: { value: 'wax', by: 'owner', obs: 'r1' }, note: { value: 'x', by: '~zod', obs: 'r9' } } }, shState, shShares, { ids: ['r1'] });
@@ -384,66 +396,60 @@ ok('the location card says who you share with and until when, who shares with yo
   locHtml.includes('Sharing with Sam until') && locHtml.includes('or until you are home') && locHtml.includes('to about a kilometre') && locHtml.includes('data-loc-stop="~sampel"')
   && locHtml.includes('Lena is sharing: 3 km from home') && locHtml.includes('<option value="~zod">Lena</option>') && locHtml.includes('data-loc-share="1"'));
 ok('with no one to share with, the card says so', render.locationCard({}).includes('No one here has a ship to share with yet.'));
-const weekEmpty = render.settings({ kinds: {} }, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {}, {});
-ok('an empty week card says nothing has come in', weekEmpty.includes('Health: nothing from your phone yet.') && weekEmpty.includes('Work: nothing from your computer yet.') && !weekEmpty.includes('Last review') && weekEmpty.includes('Nudges today: none yet.'));
-const genOff = render.settings({ kinds: {} }, {}, { enabled: false, api_key_set: false, reasoning: { enabled: false } }, {});
-ok('an untouched generator renders off, with no key and reasoning off', genOff.includes('name="enabled">') && genOff.includes('no key set') && genOff.includes('name="effort" value="off"'));
-ok('the schema and policy cards still follow', genSettings.indexOf('<h2>Generator</h2>') < genSettings.indexOf('<h2>schema.json</h2>') && genSettings.includes('id="policy"'));
-const recSettings = render.settings({ kinds: {} }, {}, gen, genLast, { at: '2026-09-20T01:00:00Z', times: 2, activities: ['activity/ballet'], people_made: 1, participants: 3, proposed: 1, merged: 0, retired: 20, pruned: 0 });
-ok('the reconcile card follows the generator with a run button and the last run', recSettings.indexOf('<h2>Generator</h2>') < recSettings.indexOf('<h2>Reconcile</h2>') && recSettings.indexOf('<h2>Reconcile</h2>') < recSettings.indexOf('<h2>schema.json</h2>')
-  && recSettings.includes('data-reconcile="1"') && recSettings.includes('1 activity (activity/ballet)') && recSettings.includes('20 retired'));
-ok('a reconcile that never ran shows the card without a last line', !render.settings({ kinds: {} }, {}, gen, genLast, {}).includes('Last run'));
+const weekEmpty = settingsHtml({ kinds: {} }, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {}, {});
+ok('an empty week card says nothing has come in', weekEmpty.includes('Nothing from your phone yet') && weekEmpty.includes('Nothing from your computer yet') && weekEmpty.includes('Today: none yet'));
+const genOff = settingsHtml({ kinds: {} }, {}, { enabled: false, api_key_set: false, reasoning: { enabled: false } }, {});
+ok('an untouched generator renders off, with no key and reasoning off', genOff.includes('name="enabled">') && genOff.includes('No key is set') && genOff.includes('name="effort" value="off"'));
+const recSettings = settingsHtml({ kinds: {} }, {}, gen, genLast, { at: '2026-09-20T01:00:00Z', times: 2, activities: ['activity/ballet'], people_made: 1, participants: 3, proposed: 1, merged: 0, retired: 20, pruned: 0 });
+ok('the clean-up job has a run button and says what the last run did', recSettings.includes('data-reconcile="1"') && recSettings.includes('activities made: activity/ballet, 1 people made, 3 participants added') && recSettings.includes('20 retired'));
+ok('a clean-up that never ran shows no last run', !settingsHtml({ kinds: {} }, {}, gen, genLast, {}).includes('Last run'));
 const tg = { enabled: true, token_set: true, secret_set: false, api_url: 'https://api.telegram.org', public_url: 'https://ship.example', model: 'deepseek/deepseek-v4-flash', max_tokens: 4000, chats: ['1001'], people: { '1001': 'person/me' }, gate: 30, escalate: 60, max_daily_messages: 500 };
 const tgLast = { at: '2026-09-20T13:00:00Z', update_id: 7, chat: '1001', from: '1001', outcome: 'facts', notes: ['gate: 90, read', 'escalate: 12'], day: '2026-09-20', read_today: 3 };
-const tgSettings = render.settings({ kinds: {} }, {}, gen, genLast, {}, tg, tgLast);
+const tgSettings = settingsHtml({ kinds: {} }, {}, gen, genLast, {}, tg, tgLast);
 const chat = { enabled: true, dms: ['~sampel-palnet'], channels: [], people: { '~sampel-palnet': 'person/sam' }, read_own: false, poll_minutes: 5, backfill_hours: 24, gate: 30, escalate: 60, max_daily_messages: 500, model: 'deepseek/deepseek-v4-flash' };
 const chatLast = { since: '2026-09-21T22:00:00Z', at: '2026-09-22T22:07:08Z', read: 2, filed: 3, strangers: 1, held: 0, read_today: 2, day: '2026-09-22', notes: ['chat changes: null'], down: null };
-const chatSettings = render.settings({ kinds: {} }, {}, gen, genLast, {}, tg, tgLast, {}, chat, chatLast, { items: [{ id: '~sampel-palnet', name: 'Sam' }, { id: '~zod', name: '' }], note: '' }, { items: [], note: 'groups desk not installed' });
+const chatSettings = settingsHtml({ kinds: {} }, {}, gen, genLast, {}, tg, tgLast, {}, chat, chatLast, { items: [{ id: '~sampel-palnet', name: 'Sam' }, { id: '~zod', name: '' }], note: '' }, { items: [], note: 'groups desk not installed' });
 ok('the chat card follows telegram with the picked DM listed by its nickname and a picker for more', chatSettings.indexOf('<h2>Telegram</h2>') < chatSettings.indexOf('<h2>Chat</h2>') && chatSettings.includes('<ul class="picked" data-picked="dms"><li data-id="~sampel-palnet">Sam <small class="muted">~sampel-palnet</small>') && chatSettings.includes('name="dms-find"') && chatSettings.includes('data-picked="channels"><li class="muted" data-empty="1">none picked</li>') && chatSettings.includes('groups desk not installed'));
 ok('the chat card carries the people map, the switches and the buttons', chatSettings.includes('person/sam') && chatSettings.includes('name="read_own"') && chatSettings.includes('data-save-chat="1"') && chatSettings.includes('data-chat-wake="1"'));
-ok('the chat card shows the last pass and its note, and the channel note when there are none', chatSettings.includes('read 2, filed 3, strangers 1') && chatSettings.includes('chat changes: null') && chatSettings.includes('groups desk not installed') && chatSettings.includes('Read today: 2'));
-ok('a chat reader that never ran shows the card without a last line', !render.settings({ kinds: {} }, {}, gen, genLast, {}, tg, tgLast, {}, {}, {}, {}, {}).includes('strangers '));
-const chatDown = render.settings({ kinds: {} }, {}, gen, genLast, {}, tg, tgLast, {}, chat, { at: '2026-09-22T22:07:08Z', since: '2026-09-22T21:00:00Z', down: { at: '2026-09-22T22:07:08Z', notes: ['model: 502'] } }, {}, {});
+ok('the chat card shows the last pass and its note, and the channel note when there are none', chatSettings.includes('Read 2, filed 3, strangers 1') && chatSettings.includes('chat changes: null') && chatSettings.includes('groups desk not installed') && chatSettings.includes('Read today: 2'));
+ok('a chat reader that never ran shows the card without a last line', !settingsHtml({ kinds: {} }, {}, gen, genLast, {}, tg, tgLast, {}, {}, {}, {}, {}).includes('strangers '));
+const chatDown = settingsHtml({ kinds: {} }, {}, gen, genLast, {}, tg, tgLast, {}, chat, { at: '2026-09-22T22:07:08Z', since: '2026-09-22T21:00:00Z', down: { at: '2026-09-22T22:07:08Z', notes: ['model: 502'] } }, {}, {});
 ok('a model down on the chat card is said in red with its note', chatDown.includes('The model could not be read') && chatDown.includes('model: 502'));
-ok('the telegram card follows reconcile and says a token is set and no secret', tgSettings.indexOf('<h2>Reconcile</h2>') < tgSettings.indexOf('<h2>Telegram</h2>') && tgSettings.includes('a token is set') && tgSettings.includes('no secret set'));
+ok('the telegram card says a token is set and no secret', tgSettings.includes('A token is set. Leave blank to keep it') && tgSettings.includes('No secret is set'));
 ok('the card holds chats, people, thresholds and the cap', tgSettings.includes('name="chats" value="1001"') && tgSettings.includes('&quot;1001&quot;: &quot;person/me&quot;') && tgSettings.includes('name="gate" value="30"') && tgSettings.includes('name="max_daily_messages" value="500"'));
 ok('the card asks Telegram what it holds', tgSettings.includes('data-webhook-info="1"') && tgSettings.includes('id="webhook-info"'));
 ok('the card offers save and register', tgSettings.includes('data-save-telegram="1"') && tgSettings.includes('data-webhook="1"'));
 ok('the card offers to make a secret', tgSettings.includes('data-make-secret="1"'));
 ok('the last update is summarised', tgSettings.includes('Last update 7') && tgSettings.includes('facts') && tgSettings.includes('Read today: 3') && tgSettings.includes('gate: 90, read'));
-ok('a kept update is shown with its notes and a wake button', render.settings({ kinds: {} }, {}, gen, genLast, {}, tg, { update_id: 5, at: '2026-09-21T01:00:00Z', outcome: 'facts', down: { update_id: 9, at: '2026-09-21T02:00:00Z', notes: ['model: 404 no endpoints'] } }).includes('Update 9 is waiting since') && render.settings({ kinds: {} }, {}, gen, genLast, {}, tg, { update_id: 5, at: '2026-09-21T01:00:00Z', outcome: 'facts', down: { update_id: 9, at: '2026-09-21T02:00:00Z', notes: ['model: 404 no endpoints'] } }).includes('model: 404 no endpoints') && render.settings({ kinds: {} }, {}, gen, genLast, {}, tg, { down: { update_id: 9, at: '2026-09-21T02:00:00Z', notes: ['model: 404 no endpoints'] } }).includes('data-wake="1"'));
-ok('a reader that never ran shows the card without a last line', !render.settings({ kinds: {} }, {}, gen, genLast, {}, { enabled: false }, {}).includes('Last update'));
+ok('a kept update is shown with its notes and a wake button', settingsHtml({ kinds: {} }, {}, gen, genLast, {}, tg, { update_id: 5, at: '2026-09-21T01:00:00Z', outcome: 'facts', down: { update_id: 9, at: '2026-09-21T02:00:00Z', notes: ['model: 404 no endpoints'] } }).includes('Update 9 is waiting since') && settingsHtml({ kinds: {} }, {}, gen, genLast, {}, tg, { update_id: 5, at: '2026-09-21T01:00:00Z', outcome: 'facts', down: { update_id: 9, at: '2026-09-21T02:00:00Z', notes: ['model: 404 no endpoints'] } }).includes('model: 404 no endpoints') && settingsHtml({ kinds: {} }, {}, gen, genLast, {}, tg, { down: { update_id: 9, at: '2026-09-21T02:00:00Z', notes: ['model: 404 no endpoints'] } }).includes('data-wake="1"'));
+ok('a reader that never ran shows the card without a last line', !settingsHtml({ kinds: {} }, {}, gen, genLast, {}, { enabled: false }, {}).includes('Last update'));
 const execLast = { at: '2026-09-21T06:31:59Z', acted_at: '2026-09-21T06:29:33Z', claimed: 2, sent: 1, placed: 1, failed: [{ id: '1789968868-c90fc464', title: 'Tell <b>Sarah</b> the tow is booked', note: 'person/sarah has no telegram attribute' }], ticked: 0, deleted: 1, moved: 0, closed: 1, adopted: 1, missing: ['auspex'], notes: ['an action waits: the calendar road is refused: veto'] };
-const execSettings = render.settings({ kinds: {} }, {}, gen, genLast, {}, tg, tgLast, execLast);
-ok('the executor card sits between reconcile and telegram with a wake button and no settings', execSettings.indexOf('<h2>Reconcile</h2>') < execSettings.indexOf('<h2>Executor</h2>') && execSettings.indexOf('<h2>Executor</h2>') < execSettings.indexOf('<h2>Telegram</h2>')
-  && execSettings.includes('data-exec-wake="1"') && !execSettings.includes('data-save-executor'));
-ok('the last pass is summarised with its counts, its failures with their notes, the missing desk and the notes', execSettings.includes('Last looked 2026-09-21 06:31:59.') && execSettings.includes('Last acted 2026-09-21 06:29:33: 2 claimed, 1 sent, 1 placed, 0 todos ticked, 1 deleted, 0 moved, 1 tasks closed from the calendar, 1 todos adopted.')
-  && execSettings.includes('failed: Tell &lt;b&gt;Sarah&lt;/b&gt; the tow is booked <span class="muted">person/sarah has no telegram attribute</span>') && !execSettings.includes('<b>Sarah</b>')
+const execSettings = settingsHtml({ kinds: {} }, {}, gen, genLast, {}, tg, tgLast, execLast);
+ok('carrying out is a job with a run button', execSettings.includes('data-exec-wake="1"'));
+ok('the last pass is summarised with its counts, its failures with their notes, the missing desk and the notes', execSettings.includes('<td data-label="Last ran">2026-09-21 06:31:59</td>') && execSettings.includes('2 claimed, 1 sent, 1 placed, 0 todos ticked, 1 deleted, 0 moved, 1 tasks closed from the calendar, 1 todos adopted')
+  && execSettings.includes('Failed: Tell &lt;b&gt;Sarah&lt;/b&gt; the tow is booked <span class="muted">person/sarah has no telegram attribute</span>') && !execSettings.includes('<b>Sarah</b>')
   && execSettings.includes('The auspex desk is not installed') && execSettings.includes('the calendar road is refused: veto'));
-ok('an executor that never ran shows the card without a last line, and one that only looked says nothing was done', !render.settings({ kinds: {} }, {}, gen, genLast, {}, tg, tgLast, {}).includes('Last looked')
-  && render.settings({ kinds: {} }, {}, gen, genLast, {}, tg, tgLast, { at: '2026-09-21T06:31:59Z', acted_at: null, missing: [], notes: [] }).includes('Last looked 2026-09-21 06:31:59. Nothing done yet.'));
+ok('carrying out that only looked says nothing was done', /Carrying out<\/b><\/td><td data-label="Last ran">2026-09-21 06:31:59<\/td><td data-label="What it did"><span>Nothing done yet/.test(
+  settingsHtml({ kinds: {} }, {}, gen, genLast, {}, tg, tgLast, { at: '2026-09-21T06:31:59Z', acted_at: null, missing: [], notes: [] })));
 const calLast = { at: '2026-09-23T14:10:35Z', acted_at: '2026-09-23T14:10:35Z', events: 12, made: 1, rows: 5, cancelled: 0 };
-const calSettings = render.settings({ kinds: {} }, {}, gen, genLast, {}, tg, tgLast, execLast, {}, {}, {}, {}, calLast);
-ok('the executor card says what the calendar events reader did',
-  calSettings.includes('Calendar events read 2026-09-23 14:10:35: 12 on the calendar. Last written 2026-09-23 14:10:35: 1 bodies made, 5 facts, 0 cancelled.')
-  && !execSettings.includes('Calendar events read'));
-const mailSettings = render.settings({ kinds: {} }, {}, gen, genLast, {}, tg, tgLast, execLast, {}, {}, {}, {}, calLast, { enabled: true, poll_minutes: 10, model: 'x/y' },
+const calSettings = settingsHtml({ kinds: {} }, {}, gen, genLast, {}, tg, tgLast, execLast, {}, {}, {}, {}, calLast);
+ok('the calendar job says what it read and wrote', calSettings.includes('12 events on the calendar, 1 bodies made, 5 facts, 0 cancelled'));
+const mailSettings = settingsHtml({ kinds: {} }, {}, gen, genLast, {}, tg, tgLast, execLast, {}, {}, {}, {}, calLast, { enabled: true, poll_minutes: 10, model: 'x/y' },
   { at: '2026-09-23T14:10:35Z', since: '2026-09-23T13:10:35Z', conversations: 2, changed: 3, read: 2, filed: 4, strangers: 1, held: 0, read_today: 2, notes: ['A1: approved'] },
   { day: '2026-09-23', at: '2026-09-23T11:00:05Z', sent: true, tags: { A1: 'x', A2: 'y' }, notes: [] });
 ok('the mail card carries the reader\'s settings and its last pass, and the brief card the last brief made, never mailed (version 130)',
-  mailSettings.includes('<h2>Mail</h2>') && mailSettings.includes('name="enabled" checked') && mailSettings.includes('value="x/y"') && mailSettings.includes('2 threads, 3 messages; read 2, filed 4, strangers 1, held 0. Read today: 2.')
-  && mailSettings.includes('A1: approved') && mailSettings.includes('data-mail-wake="1"') && mailSettings.includes('<h2>Daily brief</h2>') && mailSettings.includes('Last brief for 2026-09-23 at 2026-09-23 11:00:05; 2 actions tagged.') && mailSettings.includes('data-brief-wake="1"') && !mailSettings.includes('Reply with') && !mailSettings.includes('mails you'));
-const readSettings = render.settings({ kinds: {} }, {}, gen, genLast, {}, tg, tgLast, execLast, {}, {}, {}, {}, calLast, {}, {}, {}, { enabled: true, model: 'x/y' }, { at: '2026-09-24T20:00:00Z', read: 1, filed: 4, read_today: 3, notes: ['1790000000000-0xab: The tow'] });
-ok('the read card carries its settings and last read, between mail and the brief', readSettings.includes('<h2>Read</h2>') && readSettings.indexOf('<h2>Mail</h2>') < readSettings.indexOf('<h2>Read</h2>') && readSettings.indexOf('<h2>Read</h2>') < readSettings.indexOf('<h2>Daily brief</h2>')
-  && readSettings.includes('data-save-read="1"') && readSettings.includes('Last read at 2026-09-24 20:00:00: read 1, filed 4. Read today: 3.') && readSettings.includes('1790000000000-0xab: The tow'));
+  mailSettings.includes('<h2>Mail</h2>') && mailSettings.includes('name="enabled" checked') && mailSettings.includes('value="x/y"') && mailSettings.includes('2 threads, 3 messages. Read 2, filed 4, strangers 1, held 0. Read today: 2.')
+  && mailSettings.includes('A1: approved') && mailSettings.includes('data-mail-wake="1"') && mailSettings.includes('<b>Daily brief</b></td><td data-label="Last ran">2026-09-23 11:00:05</td>') && mailSettings.includes('For 2026-09-23, 2 actions tagged') && mailSettings.includes('data-brief-wake="1"') && !mailSettings.includes('Reply with') && !mailSettings.includes('mails you'));
+const readSettings = settingsHtml({ kinds: {} }, {}, gen, genLast, {}, tg, tgLast, execLast, {}, {}, {}, {}, calLast, {}, {}, {}, { enabled: true, model: 'x/y' }, { at: '2026-09-24T20:00:00Z', read: 1, filed: 4, read_today: 3, notes: ['1790000000000-0xab: The tow'] });
+ok('the read card carries its settings and last read', readSettings.includes('data-save-read="1"') && readSettings.includes('Last read at 2026-09-24 20:00:00: read 1, filed 4. Read today: 3.') && readSettings.includes('1790000000000-0xab: The tow'));
 const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'code', 'nex', 'orrery', 'orrery.js'), 'utf8');
 const payloadHtml = render.inbox([{ id: 'a1', kind: 'message', title: 'Wish Sarah happy birthday', status: 'proposed', proposed: '2026-09-20T10:00:00Z', by: 'generator', about: [], payload: { via: 'chat', to: 'person/sarah', text: 'Happy <b>birthday</b>', why: 'it is today' } }], state);
 ok('the inbox shows what an action will do, escaped, the recipient linked, the why on its own line and not among the payload', payloadHtml.includes('class="payload"') && payloadHtml.includes('>via</span> chat') && payloadHtml.includes('Happy &lt;b&gt;birthday&lt;/b&gt;') && !payloadHtml.includes('<b>birthday</b>') && payloadHtml.includes('href="#body/person/sarah"') && (payloadHtml.match(/it is today/g) || []).length === 1 && !/class="payload"[^]*it is today/.test(payloadHtml));
 // the home zone every time is read in: said when set; when not, a warning and the browser's zone offered
-const zonedGen = render.settings({ kinds: {} }, {}, { home_zone: 'America/New_York' }, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {}, {});
-const unzonedGen = render.settings({ kinds: {} }, {}, { home_zone: '' }, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {}, {});
+const zonedGen = settingsHtml({ kinds: {} }, {}, { home_zone: 'America/New_York' }, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {}, {});
+const unzonedGen = settingsHtml({ kinds: {} }, {}, { home_zone: '' }, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {}, {});
 ok('the generator card names the home time zone', zonedGen.includes('Home time zone: America/New_York.') && !zonedGen.includes('No home time zone'));
-ok('with none, it warns that every time is UTC and offers the browser\'s zone', unzonedGen.includes('No home time zone is set, so orrery reads and shows every time in UTC') && (unzonedGen.includes('data-home-zone="') || unzonedGen.includes('PUT /api/generator')));
+ok('with none, it warns that every time is UTC and offers the browser\'s zone', unzonedGen.includes('No home time zone is set, so every time is read and shown in UTC') && (unzonedGen.includes('data-home-zone="') || unzonedGen.includes('PUT /api/generator')));
 const libVersion = parseInt((require('fs').readFileSync(require('path').join(__dirname, '..', 'code', 'lib', 'orrery.hoon'), 'utf8').match(/\n\+\+  version  (\d+)\n/) || [])[1], 10);
 const jsonVersion = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'code', 'version.json'), 'utf8')).version;
 ok('the lib\'s version is the desk\'s', libVersion === jsonVersion, [libVersion, jsonVersion]);
@@ -483,7 +489,7 @@ const tidy = render.tidyCard(tidyState, false);
 ok('the tidy section offers each duplicate a merge and each body with no connection a delete, names escaped',
   tidy.includes('data-merge="person/martyr" data-into="person/lena"') && tidy.includes('data-delete-body="org/lone"') && tidy.includes('Lone &lt;Co&gt;')
   && !tidy.includes('data-delete-body="person/me"') && !tidy.includes('data-delete-body="place/home"') && tidy.includes('1 possible duplicate, 2 with no connection'));
-const prefs = render.prefsCard({ style: 'No em dashes.', preferences: ['Never a todo for attending'] }, [{ reason: 'never a todo for attending', count: 3 }, { reason: 'a refund, not a bill', count: 2 }]);
+const prefs = render.settingsTab('assistant', { schema: { style: 'No em dashes.', preferences: ['Never a todo for attending'] }, reasons: [{ reason: 'never a todo for attending', count: 3 }, { reason: 'a refund, not a bill', count: 2 }] }, null);
 ok('the preferences card holds the style and one preference a line, and offers each reason not kept already',
   prefs.includes('No em dashes.</textarea>') && prefs.includes('Never a todo for attending</textarea>') && prefs.includes('data-prefer="a refund, not a bill"')
   && !prefs.includes('data-prefer="never a todo for attending"') && prefs.includes('2 times'));
@@ -494,7 +500,7 @@ const lat = new Function('typedNote', 'refresh', 'setTimeout',
   'var dirty, awaitMove, awaitGone; ' + laterSrc + '; later({ ok: true, id: "a1" }); var r = [awaitMove, awaitGone]; later(["person/x"]); return r.concat([awaitMove, awaitGone]);')(
   function () { return false; }, function () {}, function () {});
 ok('an answer handed in by .then is not taken for bodies to wait for; a list is', lat[0] === 10 && lat[1] === null && lat[2] === 20 && lat[3][0] === 'person/x');
-const aliased = render.body({ id: 'person/lena', kind: 'person', name: 'Lena', aliases: ['jack<son>'], attrs: {}, observations: [] }, { bodies: [], actions: [] });
+const aliased = bodyHtml({ id: 'person/lena', kind: 'person', name: 'Lena', aliases: ['jack<son>'], attrs: {}, observations: [] }, { bodies: [], actions: [] });
 ok('a body page gives each alias its own remove button, escaped', aliased.includes('data-unalias="jack&lt;son&gt;" data-id="person/lena"') && !aliased.includes('<son>'));
 ok('after the owner\'s own move the refresh looks again each second until the rev moves, ten times at most',
   src.includes("function later(gone) { dirty = typedNote(); awaitGone = Array.isArray(gone) ? gone : null; awaitMove = awaitGone ? 20 : 10; setTimeout(function () { refresh(!dirty); }, 300); }")
@@ -505,11 +511,11 @@ ok('what the owner merged or deleted from the page stays out of the tidy list, w
   !goneTidy.includes('data-merge="person/martyr"') && !goneTidy.includes('data-delete-body="org/lone"'));
 ok('a tidy move shows at once: the button says what is under way, and the row is struck through once the ship takes it',
   src.includes("working(b, 'merging');") && src.includes("settled(b, 'merged'); later([b.dataset.merge]);") && src.includes("function settled(b, what) {"));
-const quality = render.qualityCard([{ by: 'mail', kind: 'task', kept: 3, dismissed: 1, reasoned: 1, waiting: 0, failed: 0 }]);
-ok('the quality card says what each proposer kept of what was decided', quality.includes('>mail<') && quality.includes('75%') && quality.includes('(1 with a reason)') && render.qualityCard([]) === '');
-const struck = render.correctionsCard([{ id: '42', subject: 'person/lena', attr: 'participants', value: 'situation/barcelona', why: 'she was not there', at: '2026-09-27T00:00:00Z', by: 'owner' }]);
+const quality = SETT({ tally: [{ by: 'mail', kind: 'task', kept: 3, dismissed: 1, reasoned: 1, waiting: 0, failed: 0 }] });
+ok('the quality card says what each proposer kept of what was decided', quality.includes('>mail<') && quality.includes('75%') && quality.includes('(1 with a reason)') && !SETT({}).includes('>75%<'));
+const struck = SETT({ corrections: [{ id: '42', subject: 'person/lena', attr: 'participants', value: 'situation/barcelona', why: 'she was not there', at: '2026-09-27T00:00:00Z', by: 'owner' }] });
 ok('the corrections card lists what was struck, with the reason and an undo by id',
-  struck.includes('href="#body/person/lena"') && struck.includes('she was not there') && struck.includes('data-uncorrect="42"') && render.correctionsCard([]) === '');
+  struck.includes('href="#body/person/lena"') && struck.includes('she was not there') && struck.includes('data-uncorrect="42"') && !SETT({}).includes('data-uncorrect'));
 ok('a string or a ref value may be struck as not true; a number or a list may not',
   render.notTrue('person/lena', 'city', 'Paris').includes('data-correct="person/lena" data-attr="city" data-value="Paris"')
   && render.notTrue('person/lena', 'spouse', { ref: 'person/sam' }).includes('data-value="person/sam"')
@@ -525,12 +531,11 @@ ok('the inbox leads with an instruction box and answers a proposed note with one
   && !inboxHtml.includes('data-instruct-text="|p1"'));
 ok('a half-typed instruction holds the refresh like a half-typed refine note',
   src.includes("querySelectorAll('[data-refine-text], [data-instruct-text]')"));
-const withCals = render.settings({ kinds: {} }, { todo_calendar: 'c-lists' }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], []);
-ok('the settings page shows what was struck, after the preferences',
-  render.settings({ kinds: {} }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], [{ id: '1', subject: 'person/a', attr: 'x', value: 'y', why: '', at: '', by: 'owner' }]).includes('Struck as wrong'));
-ok('the executor card lets the owner pick the lists, says todos stay on the ship, and the settings page leads with preferences',
-  withCals.includes('id="todo-cal" data-now="c-lists"') && withCals.includes('id="event-cal" data-now=""') && withCals.includes('Todos stay on your ship')
-  && withCals.indexOf('id="prefs"') < withCals.indexOf('Executor'));
+const withCals = settingsHtml({ kinds: {} }, { todo_calendar: 'c-lists' }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], []);
+ok('the settings page shows what was struck',
+  settingsHtml({ kinds: {} }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], [{ id: '1', subject: 'person/a', attr: 'x', value: 'y', why: '', at: '', by: 'owner' }]).includes('What you struck as wrong'));
+ok('the executor card lets the owner pick the lists, and says todos stay on the ship',
+  withCals.includes('id="todo-cal" data-now="c-lists"') && withCals.includes('id="event-cal" data-now=""') && withCals.includes('Todos stay on your ship'));
 ok('the graph takes mouse, pen and touch as pointers: a pinch zooms and moves it, and nothing is left on window',
   src.includes('canvas.onpointerdown = function (ev) {') && src.includes('zoomAbout(pinch.zoom * spread(t) / pinch.d, pinch.mid.x, pinch.mid.y, pinch.zoom, pinch.px, pinch.py);')
   && !src.includes('window.onmouse') && !src.includes('window.ontouch') && src.includes("bd = touchy ? 24 : 12"));
@@ -566,7 +571,7 @@ ok('an open situation is a node in the relationship diagram, with a line to each
   !!people.byId['situation/fair'] && people.nodes.some(function (n) { return n.id === 'situation/fair'; })
   && said('person/me', 'situation/fair') === 'participants' && said('person/lin', 'situation/fair') === 'participants' && people.edges.length === 5);
 ok('a participant\'s line to a situation says participants once, not involved beside it', inv.edges.length === 1 && inv.edges[0].attr === 'participants');
-const bar = render.bodies({ bodies: [], actions: [] });
+const bar = render.worldTab('graph', { state: { bodies: [], actions: [] } });
 ok('each kind has a box in its colour, every one on but activities',
   ['person', 'place', 'thing', 'org', 'situation', 'note'].every(function (k) { return bar.includes('data-kind="' + k + '" checked>'); })
   && bar.includes('data-kind="activity">') && !bar.includes('data-kind="activity" checked') && bar.includes('<i class="dot" style="background:#ef4444"></i>situation'));
@@ -605,7 +610,7 @@ ok('a refine keeps the page-wide dirty flag on submit and fetches the revised ro
   && !src.slice(src.indexOf("b.dataset.refine) {"), src.indexOf("post('/actions/' + seg(rid) + '/refine'")).includes('dirty = false'));
 // following Armillary (version 96): the card lists each setting, offers
 // a way back for one picked by hand, and is absent without Armillary
-const armWeek = (a) => render.settings({ kinds: {} }, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {}, { armillary: a });
+const armWeek = (a) => settingsHtml({ kinds: {} }, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {}, { armillary: a });
 const armOn = armWeek({ offered: true, rev: 3, mode: 'lease', settings: {
   generator: { following: true, applied: true, model: 'g/1' }, mail: { following: false, applied: true, model: 'mine/1' } } });
 ok('the Armillary card names the vendor\'s model and offers the way back for a hand pick',
@@ -613,23 +618,23 @@ ok('the Armillary card names the vendor\'s model and offers the way back for a h
   && armOn.includes('data-follow-armillary="mail"') && armOn.includes('data-follow-armillary=""'));
 // the generator's model and its address and key follow apart (version 106)
 const armSplit = armWeek({ offered: true, mode: 'lease', rev: 1, settings: { generator: { following: false, own_key: false, applied: true, model: 'm/own' }, mail: { following: true, applied: true, model: 'z/1' } } });
-ok('the Armillary card says the generator runs your model on your vendor\'s key', armSplit.includes('Generator: your own model <code>m/own</code>, your vendor\'s address and key <button data-follow-armillary="generator">'));
+ok('the Armillary card says the generator runs your model on your vendor\'s key', armSplit.includes('<b>Generator</b><div>Your own model <code>m/own</code>, your vendor\'s address and key</div>') && armSplit.includes('data-follow-armillary="generator"'));
 ok('a ship whose Armillary offers nothing shows no Armillary card',
   !armWeek({ offered: false }).includes('<h2>Armillary</h2>') && !armWeek(undefined).includes('<h2>Armillary</h2>'));
 // the browsing reader (version 98)
-const brNone = render.browsingCard({ enabled: true, model: '', exclude: ['news.example'], interval_hours: 3 }, {});
-const brSet = render.browsingCard({ enabled: true, model: 'zdr/one', exclude: [], interval_hours: 3 },
-  { pass_at: '2026-10-09T12:00:00Z', unread: 12, tied: 3, sent: 3, filed: 2, trimmed: 4, notes: ['gate: worth reading'] });
+const brNone = SETT({ browsing: { enabled: true, model: '', exclude: ['news.example'], interval_hours: 3 } });
+const brSet = SETT({ browsing: { enabled: true, model: 'zdr/one', exclude: [], interval_hours: 3 },
+  browsing_last: { pass_at: '2026-10-09T12:00:00Z', unread: 12, tied: 3, sent: 3, filed: 2, trimmed: 4, notes: ['gate: worth reading'] } });
 ok('with no model the browsing card says pages wait, and lists the sites the owner left out',
-  brNone.includes('No ZDR model yet') && brNone.includes('news.example') && brNone.includes('data-save-browsing="1"') && brNone.includes('data-browsing-wake="1"'));
+  brNone.includes('No zero-retention model yet') && brNone.includes('news.example') && brNone.includes('data-save-browsing="1"') && brNone.includes('data-browsing-wake="1"'));
 ok('with a model the card says what the last pass did',
-  !brSet.includes('No ZDR model yet') && brSet.includes('12 new pages, 3 tied to something, 3 read by the model, 2 filed, 4 old texts trimmed') && brSet.includes('gate: worth reading'));
-ok('the card says what the owner has been into lately', render.browsingCard({ model: 'zdr/one' }, {}, { at: '2026-10-12T00:00:00Z', topics: [{ topic: 'woodworking', pages: 9 }, { topic: 'a <b>trip</b>', pages: 2 }] })
-  .includes('Lately you have been into woodworking, a &lt;b&gt;trip&lt;/b&gt;') && !render.browsingCard({ model: 'zdr/one' }, {}, {}).includes('Lately'));
-ok('the settings view carries the browsing card', render.settings({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {},
+  !brSet.includes('No zero-retention model yet') && brSet.includes('12 new pages, 3 tied to something, 3 read by the model, 2 filed, 4 old texts trimmed') && brSet.includes('gate: worth reading'));
+ok('the card says what the owner has been into lately', SETT({ browsing: { model: 'zdr/one' }, browsing_interests: { at: '2026-10-12T00:00:00Z', topics: [{ topic: 'woodworking', pages: 9 }, { topic: 'a <b>trip</b>', pages: 2 }] } })
+  .includes('Lately you have been into woodworking, a &lt;b&gt;trip&lt;/b&gt;') && !SETT({ browsing: { model: 'zdr/one' } }).includes('Lately'));
+ok('the settings view carries the browsing card', settingsHtml({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {},
   { browsing: { enabled: true, model: '' }, browsingLast: {} }).includes('<h2>Browsing</h2>'));
 // backup & transfer (export/import)
-const trSettings = render.settings({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {}, {});
+const trSettings = settingsHtml({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {}, {});
 ok('the settings view carries the backup & transfer card with export and import controls',
   trSettings.includes('id="transfer"') && trSettings.includes('data-export="1"')
   && trSettings.includes('type="file" name="bundle"') && trSettings.includes('data-import-check="1"'));
@@ -674,11 +679,11 @@ const srHtml = render.searchCard({
 ok('searchCard renders body and action matches and explorer includes search box',
   srHtml.includes('#body/person/alice') && srHtml.includes('(employer)')
   && srHtml.includes('Call Acme') && xHtml.includes('id="explore-search"'));
-const rulesHtml = render.rulesCard({ rules: [{ id: 'r-1', effect: 'approve', kind: 'calendar', sphere: 'sphere/work', until: 'when-closed', situation: 'situation/trip' }] });
+const rulesHtml = render.setRules({ rules: [{ id: 'r-1', effect: 'approve', kind: 'calendar', sphere: 'sphere/work', until: 'when-closed', situation: 'situation/trip' }] });
 ok('rulesCard renders standing rules, inbox offers always allow, and settings offers pause toggle',
-  rulesHtml.includes('kind=calendar, sphere=sphere/work') && rulesHtml.includes('data-drop-rule="r-1"')
+  rulesHtml.includes('Calendar events in sphere/work') && rulesHtml.includes('Until situation/trip closes') && rulesHtml.includes('data-drop-rule="r-1"')
   && inboxHtml.includes('data-approve-rule="')
-  && render.settings({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {}, { rhythm: { paused: true } }).includes('resume proactive work'));
+  && settingsHtml({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {}, { rhythm: { paused: true } }).includes('data-pause-toggle="0">Resume</button>'));
 const prepHtml = render.prepCard({
   participants: [{ id: 'person/alice', name: 'Alice', relationship: 'colleague' }],
   owe_them: [{ title: 'review deck' }],
@@ -691,10 +696,10 @@ const radarHtml = render.radarCard({
 ok('prepCard and radarCard render dossier and radar alerts',
   prepHtml.includes('Prep dossier') && prepHtml.includes('review deck')
   && radarHtml.includes('overdue waiting-on') && radarHtml.includes('upcoming renewal'));
-const tmplHtml = render.templatesCard({ trip: { name: 'Trip', steps: [{ title: 'Book' }, { title: 'Pack' }] } });
+const tmplHtml = render.setTemplates({ trip: { name: 'Trip', steps: [{ title: 'Book' }, { title: 'Pack' }] } });
 const waitInbox = render.inbox([{ id: 'w1', kind: 'task', title: 'Pack bags', status: 'waiting', proposed: '', by: 'owner', about: [], payload: { depends_on: 'step-1' }, history: [] }]);
 ok('templatesCard renders templates and inbox shows waiting prerequisite',
-  tmplHtml.includes('Trip') && tmplHtml.includes('(2 steps)') && tmplHtml.includes('data-apply-template="trip"')
+  tmplHtml.includes('Trip') && tmplHtml.includes('2 steps') && tmplHtml.includes('data-apply-template="trip"')
   && waitInbox.includes('waiting on step-1'));
 const msgInbox = render.inbox([{ id: 'm1', kind: 'message', title: 'Ping', status: 'proposed', proposed: '', by: 'agent', about: ['person/alice'], payload: { to: 'person/alice', channel: 'telegram' }, history: [] }]);
 ok('always-allow includes message channel, confirms before saving, and settings rule/pause updates avoid refresh(true)',
@@ -704,7 +709,7 @@ ok('always-allow includes message channel, confirms before saving, and settings 
   && src.includes("api('/rules/' + seg(b.dataset.dropRule), { method: 'DELETE' }).then(function () { say('rule removed'); fillRules(); })")
   && src.includes("prompt('Start date or time (YYYY-MM-DD, optional):')")
   && !src.slice(src.indexOf('b.dataset.pauseToggle !== undefined'), src.indexOf('b.dataset.move')).includes('refresh(true)'));
-const reinsHtml = render.reinsCard({
+const reinsHtml = render.setReins({
   available: true,
   config: { enabled: true, fallback_openrouter: true, host: '~nec', agent: 'claude-code', model: 'claude-sonnet-5-5', account: '' },
   hosts: [{ ship: '~nec', harness: 'up', agents: ['claude-code', 'hermes'] }],
@@ -713,7 +718,7 @@ const reinsHtml = render.reinsCard({
 ok('reinsCard renders host status, active target, config inputs, save and test controls',
   reinsHtml.includes('Reins (subscriptions)') && reinsHtml.includes('~nec [up] (claude-code, hermes)')
   && reinsHtml.includes('data-save-reins="1"') && reinsHtml.includes('data-test-reins="1"'));
-const dumpHtml = render.dumpView([
+const dumpHtml = render.captureTab('dump', { dumps: [
   {
     id: 'd-ask', status: 'needs_target', kind: 'transcript', title: 'Q4 <Sync>', created: '2026-12-14T15:00:00Z',
     text_len: 1200, preview: 'Alice: we need the deck', summary: 'Discussed Q4 deck.',
@@ -730,19 +735,19 @@ const dumpHtml = render.dumpView([
     id: 'd-err', status: 'error', kind: 'notes', title: 'Failed Dump', created: '2026-12-14T13:00:00Z',
     error: 'model answered 503',
   },
-], { bodies: [{ id: 'situation/launch', kind: 'situation', name: 'Q4 Launch' }, { id: 'sphere/work', kind: 'sphere', name: 'Work' }] });
+], state: { bodies: [{ id: 'situation/launch', kind: 'situation', name: 'Q4 Launch' }, { id: 'sphere/work', kind: 'sphere', name: 'Work' }] } });
 ok('dumpView renders paste box, clarification candidates, create-new form, and recent filed dumps',
   dumpHtml.includes('id="dump-text"') && dumpHtml.includes('data-dump-send="1"')
   && dumpHtml.includes('Needs your input (1)') && dumpHtml.includes('Q4 &lt;Sync&gt;')
   && dumpHtml.includes('data-dump-assign-id="d-ask"') && dumpHtml.includes('data-dump-create-id="d-ask"')
   && dumpHtml.includes('(new situation)') && /3 facts, 1 action(?!s)/.test(dumpHtml));
-const dumpUnmatched = render.dumpView([
+const dumpUnmatched = render.captureTab('dump', { dumps: [
   {
     id: 'd-sp', status: 'needs_target', kind: 'notes', title: 'Hobby', created: '2026-12-14T15:00:00Z',
     text_len: 500, preview: 'notes', summary: 's', question: 'Where?',
     suggested_new: { name: 'Boat', sphere: 'sphere/boating' },
   },
-], { bodies: [{ id: 'situation/launch', kind: 'situation', name: 'Q4 Launch' }] });
+], state: { bodies: [{ id: 'situation/launch', kind: 'situation', name: 'Q4 Launch' }] } });
 ok('dumpView guards picker placeholder, unmatched sphere, truncation notice, retry button, poll focus, and byte clipping',
   dumpHtml.includes('<option value="">Pick a body\u2026</option>')
   && dumpHtml.includes('clipped to 28 KB for extraction')
@@ -800,7 +805,7 @@ ok('ownerBanner distinguishes permission wait, unreachable error, and version mi
 const delKeys = render.keys([{ id: 'k1', name: 'Talon', by: 'talon', scope: { kinds: ['person'], actions: [], write: true }, made: '2026-12-15T00:00:00Z' }], { kinds: { person: {} } }, null, coDelegate);
 ok('delegate mode disables key mint/revoke and backup export/import in UI',
   !delKeys.includes('data-mint="1"') && !delKeys.includes('data-revoke="k1"') && delKeys.includes('~zod')
-  && !render.transferCard(coDelegate).includes('data-export="1"') && render.transferCard(coDelegate).includes('~zod'));
+  && !SETT({}, coDelegate).includes('data-export="1"') && SETT({}, coDelegate).includes('run only on the main ship, <code>~zod</code>'));
 ok('calendar picker uses proxied /calendar/calendars route instead of local calendar desk',
   src.includes("fetch(API + '/calendar/calendars'"));
 
@@ -872,14 +877,11 @@ ok('a late answer for another tab is dropped', !render.isCurrent('world/graph', 
 ok('an opened tab is drawn from its last answer until rev moves', (() => { const c = render.tabCache; c.put('a', 5, 'x');
   const same = c.get('a', 5) === 'x', moved = c.get('a', 6) === undefined; c.put('b', 1, 'y'); c.drop('b'); return same && moved && c.get('b', 1) === undefined; })());
 ok('a silent main ship turns writes off', !render.mayWrite(coErr) && render.mayWrite(coDelegate) && !render.mayWrite(coPerm) && render.mayWrite(null) && render.mayWrite(coPrimary));
-const writeBtns = '<p><button data-x="1">save</button></p>';
-ok('mainOnly turns a control off and names the main ship', (() => { const h = render.mainOnly(coDelegate, writeBtns); return h.includes('disabled') && h.includes('~zod') && h.includes('<button'); })());
-ok('mainOnly leaves the main ship alone', render.mainOnly(coPrimary, writeBtns) === writeBtns && render.mainOnly(null, writeBtns) === writeBtns);
 
 // ---- frame: every ship route has a place on the page ----
 const shipRoutes = [...lib.matchAll(/&\(=\('(\w+)' meth\)\s+\?=\(\[%api ([^\]]*?)\s*~\] suffix\)\)/g)]
   .map((m) => m[1] + ' /' + m[2].trim().split(/\s+/).map((s) => s === '@' ? '@' : s.replace(/^%/, '')).join('/'));
-// one row per route: text the script must hold, or { skip: why }, or { stage: n } for a screen built later.
+// one row per route: text the script must hold, or { skip: why }.
 // One block per area, so a lane edits only its own rows.
 const COVER = {};
 // ---- COVER: today and inbox ----
@@ -1074,11 +1076,15 @@ Object.assign(COVER, {
   'GET /reins/work/last': { skip: 'its answer comes inside GET /settings' },
   'GET /calendar/calendars': "'/calendar/calendars'",
 });
+const classes = (sheet) => [...new Set([...sheet.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\{[^{}]*\}/g, '{}').matchAll(/\.(-?[a-zA-Z_][\w-]*)/g)].map((m) => m[1]))];
+const unusedCss = classes(css).filter((c) => !new RegExp('(?<![\\w-])' + c + '(?![\\w-])').test(src + html));
+ok('no unused styles', unusedCss.length === 0, unusedCss);
 ok('the route list was read', shipRoutes.length === 177, shipRoutes.length);
 ok('every ship route has a row', shipRoutes.filter((r) => !COVER[r]).length === 0, shipRoutes.filter((r) => !COVER[r]));
 ok('no row for a route that is gone', Object.keys(COVER).filter((r) => !shipRoutes.includes(r)).length === 0, Object.keys(COVER).filter((r) => !shipRoutes.includes(r)));
 ok('each covered route is used', Object.entries(COVER).filter(([, v]) => typeof v === 'string' && !src.includes(v)).length === 0, Object.entries(COVER).filter(([, v]) => typeof v === 'string' && !src.includes(v)).map(([k]) => k));
-ok('each row is a text, a skip with a reason, or a stage', Object.values(COVER).every((v) => typeof v === 'string' || (v && (v.skip || Number.isInteger(v.stage)))));
+ok('no route is left for later', Object.values(COVER).every((v) => typeof v === 'string' || (v && typeof v.skip === 'string')));
+ok('every skipped route has a reason', Object.values(COVER).every((v) => typeof v === 'string' || v.skip.length > 10));
 
 // ---- checks: today and inbox ----
 const snz = { ...inbox[0], id: 's1', payload: { snooze_until: '2099-01-01T00:00:00Z' } };
@@ -1593,32 +1599,30 @@ ok('Advanced holds the schema, the policy and the log, and the page reads the lo
   && render.needs('settings', 'advanced').join() === '/settings' && src.includes("api('/log')"));
 
 // every name and data attribute the old screen drew is still drawn, in one of the groups
-const oldSet = (d, ow) => { const l = d.chat_lists || {};
-  return render.settings(d.schema, d.policy, d.generator, d.generator_last, d.reconcile_last, d.telegram, d.telegram_last, d.exec_last, d.chat, d.chat_last, l.dms, l.channels, d.calendar_last, d.mail, d.mail_last, d.brief_last, d.read, d.read_last, d.reasons, d.tally, d.corrections, d.travel, d.travel_last,
-    { owners: ow, review: d.review_last, healthDays: d.health_days, health: d.health_last, work: d.work_last, nudge: d.nudge_last, rhythm: d.rhythm, outdoors: d.outdoors, weather: d.weather_last, parks: d.parks_last, search: d.search, searchLast: d.search_last, armillary: d.armillary, browsing: d.browsing, browsingLast: d.browsing_last, browsingInterests: d.browsing_interests }); };
 const setTmpls = { trip: { name: 'Trip', steps: [{ title: 'Book' }, { title: 'Pack' }] } };
 const setReins = { available: true, config: { enabled: true, fallback_openrouter: true, host: '~zod', agent: 'claude', model: 'm', account: 'a' }, hosts: [{ ship: '~zod', harness: 'claude', agents: ['claude'] }], active_target: { host: '~zod', agent: 'claude' } };
 const importSample = { bodies: 3, observations: 4, actions: 1, docs: 2, existing_bodies: 5, existing_actions: 1, from_ship: '~zod', version: 160 };
-const oldAll = oldSet(setDoc, null) + render.templatesCard(setTmpls) + render.reinsCard(setReins) + render.importPreview(importSample, 'a.jam');
+// what the old settings screen drew for this fixture, kept from the last page that had it
+const OLD = {'a': ['data-apply-template', 'data-brief-wake', 'data-browsing-wake', 'data-chat-wake', 'data-drop-rule', 'data-drop-template', 'data-empty', 'data-exec-wake', 'data-export', 'data-follow-armillary', 'data-generate', 'data-home-zone', 'data-id', 'data-import-apply', 'data-import-cancel', 'data-import-check', 'data-label', 'data-mail-wake', 'data-make-secret', 'data-matches', 'data-now', 'data-pause-toggle', 'data-picked', 'data-prefer', 'data-read-wake', 'data-reconcile', 'data-review-wake', 'data-save', 'data-save-browsing', 'data-save-cals', 'data-save-chat', 'data-save-generator', 'data-save-mail', 'data-save-outdoors', 'data-save-prefs', 'data-save-read', 'data-save-reins', 'data-save-rhythm', 'data-save-search', 'data-save-telegram', 'data-save-travel', 'data-test-reins', 'data-travel-wake', 'data-uncorrect', 'data-unpick', 'data-wake', 'data-webhook', 'data-webhook-info', 'id=browsing', 'id=chat', 'id=event-cal', 'id=generator', 'id=import-preview', 'id=mail', 'id=outdoors', 'id=pause-status', 'id=policy', 'id=pref-list', 'id=pref-style', 'id=prefs', 'id=read', 'id=reins-card', 'id=reins-slot', 'id=reins-test-out', 'id=rhythm', 'id=rules-card', 'id=rules-slot', 'id=schema', 'id=search', 'id=telegram', 'id=templates-card', 'id=templates-slot', 'id=todo-cal', 'id=transfer', 'id=travel', 'id=webhook-info', 'name=account', 'name=agent', 'name=api_key', 'name=backfill_hours', 'name=brief', 'name=brief_at', 'name=buffer_min', 'name=bundle', 'name=chats', 'name=cooldown_minutes', 'name=dms-find', 'name=effort', 'name=enabled', 'name=escalate', 'name=evening_from', 'name=evening_to', 'name=exclude', 'name=fallback_openrouter', 'name=family_from', 'name=family_to', 'name=gate', 'name=host', 'name=interval_hours', 'name=lead_min', 'name=max_actions', 'name=max_daily', 'name=max_daily_messages', 'name=max_tokens', 'name=max_urgent', 'name=model', 'name=monthly_cap', 'name=people', 'name=per_window', 'name=poll_minutes', 'name=pota', 'name=pota_location', 'name=pota_radius_km', 'name=public_url', 'name=quiet_from', 'name=quiet_to', 'name=read_own', 'name=review_at', 'name=secret', 'name=send_dms', 'name=token', 'name=url', 'name=weather', 'name=week_review', 'name=weekend_from', 'name=weekend_to', 'name=young_age', 'name=young_share'], 'n': {'reins-card': ['enabled', 'fallback_openrouter', 'host', 'agent', 'model', 'account'], 'generator': ['enabled', 'url', 'model', 'api_key', 'effort', 'max_tokens', 'max_actions', 'cooldown_minutes', 'max_daily', 'max_urgent'], 'travel': ['enabled', 'token', 'lead_min', 'buffer_min'], 'rhythm': ['quiet_from', 'quiet_to', 'family_from', 'family_to', 'evening_from', 'evening_to', 'weekend_from', 'weekend_to', 'per_window', 'young_age', 'young_share', 'review_at', 'brief', 'brief_at', 'week_review'], 'outdoors': ['weather', 'pota', 'pota_location', 'pota_radius_km'], 'search': ['enabled', 'api_key', 'monthly_cap'], 'telegram': ['enabled', 'token', 'secret', 'public_url', 'model', 'chats', 'people', 'gate', 'escalate', 'max_daily_messages'], 'chat': ['enabled', 'dms-find', 'people', 'read_own', 'send_dms', 'poll_minutes', 'backfill_hours', 'gate', 'escalate', 'max_daily_messages', 'model'], 'mail': ['enabled', 'poll_minutes', 'backfill_hours', 'gate', 'escalate', 'max_daily_messages', 'model'], 'read': ['enabled', 'gate', 'escalate', 'max_daily_messages', 'model'], 'browsing': ['enabled', 'interval_hours', 'model', 'exclude'], 'transfer': ['bundle']}};
 const newAll = setTabs.map((t) => render.settingsTab(t, setDoc, null)).join('') + render.setTemplates(setTmpls) + render.setReins(setReins) + render.setRules(setDoc.policy) + render.importPreview(importSample, 'a.jam');
 const attrsOf = (h) => [...new Set([...h.matchAll(/\s(name|data-[a-z-]+|id)="?([^"\s>]*)/g)].map((m) => m[1] === 'name' || m[1] === 'id' ? m[1] + '=' + m[2] : m[1]))].sort();
 // each of these is named and has a reason; nothing else may go missing
 const SET_GONE = {};
-const lostAttrs = attrsOf(oldAll).filter((a) => !attrsOf(newAll).includes(a) && !SET_GONE[a]);
+const lostAttrs = OLD.a.filter((a) => !attrsOf(newAll).includes(a) && !SET_GONE[a]);
 ok('every name and data attribute of the old settings screen is drawn in the groups', lostAttrs.length === 0, lostAttrs);
 ok('every name on the skip list has a reason', Object.values(SET_GONE).every((r) => r.length > 10));
 // inside each form, every field the old one held is still there, so a save never loses one
 const FORMS_IN = ['generator', 'telegram', 'chat', 'mail', 'read', 'browsing', 'travel', 'rhythm', 'outdoors', 'search', 'reins-card', 'transfer'];
 const namesBy = (h) => { const out = {}; const marks = [...h.matchAll(new RegExp('\\sid="(' + FORMS_IN.join('|') + ')"', 'g'))];
   marks.forEach((m, i) => { const seg = h.slice(m.index, i + 1 < marks.length ? marks[i + 1].index : h.length); out[m[1]] = out[m[1]] || new Set(); [...seg.matchAll(/\sname="([^"]+)"/g)].forEach((x) => out[m[1]].add(x[1])); }); return out; };
-const oldNames = namesBy(oldAll), newNames = namesBy(newAll);
+const oldNames = OLD.n, newNames = namesBy(newAll);
 const lostNames = Object.keys(oldNames).flatMap((f) => [...oldNames[f]].filter((n) => !(newNames[f] && newNames[f].has(n))).map((n) => f + '/' + n));
 ok('each form keeps every field it had', lostNames.length === 0 && Object.keys(oldNames).length === FORMS_IN.length, lostNames);
 // every button the groups draw has a handler on the page
 const ownData = [...new Set([...newAll.matchAll(/\s(data-[a-z-]+)=/g)].map((m) => m[1]))].filter((a) => !['data-settings-tab', 'data-label', 'data-was-dms', 'data-was-channels', 'data-id', 'data-empty', 'data-picked', 'data-matches', 'data-search', 'data-now'].includes(a));
 const camel = (a) => a.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
 ok('every data attribute the groups draw is read by the page', ownData.every((a) => src.includes('dataset.' + camel(a))), ownData.filter((a) => !src.includes('dataset.' + camel(a))));
-ok('the old screen drew a lot, so the check means something', attrsOf(oldAll).length > 120, attrsOf(oldAll).length);
+ok('the old screen drew a lot, so the check means something', OLD.a.length > 120, OLD.a.length);
 
 // one form to a group: a save only ever sends what is on the screen
 const idsIn = (h) => [...h.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
@@ -1652,7 +1656,6 @@ ok('the rules and templates come into their slots and may be empty', render.setR
 ok('getting around holds the drive, the weather and the lookups', (() => { const h = render.settingsTab('around', setDoc, null);
   return ['travel', 'outdoors', 'search'].every((id) => h.includes('id="' + id + '"')) && h.includes('data-save-travel="1"') && h.includes('data-save-outdoors="1"') && h.includes('data-save-search="1"') && h.includes('A key is set. Leave blank to keep it') && h.includes('Next: Parent meeting'); })());
 ok('ship text is escaped in every group', setTabs.every((t) => { const h = render.settingsTab(t, { generator_last: { at: '2026-09-19T01:07:41Z', notes: ['<img src=x>'] }, telegram_last: { at: '2026-09-19T01:07:41Z', outcome: '<u>' }, corrections: [{ id: '1', subject: '<s>', attr: 'a', value: 'v' }] }, null); return !h.includes('<img src=x>') && !h.includes('<u>') && !h.includes('<s>'); }));
-ok('the cards the Journal may still call keep their signatures', ['function briefCard(last) {', 'function weekCard(w) {', 'function readCard(c, last) {', 'function browsingCard(c, last, interests) {'].every((t) => src.includes(t)));
 
 // text typed in one group survives opening another, and a refresh
 const drew1 = [{ key: '#generator/model', now: 'b', was: 'a' }, { key: '#generator/url', now: 'u', was: 'u' }, { key: '#telegram/enabled', now: true, was: false }];

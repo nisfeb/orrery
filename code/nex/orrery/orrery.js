@@ -87,19 +87,24 @@
   // most open actions, then by name; never in id order and never a run of
   // bare ids. Without the state each card is named by its id. With a
   // limit, the first that many and a count of the rest.
-  function situationCards(ids, state, limit) {
-    var byId = index(state);
+  function startOf(b) { return timeOf(b, 'started') || timeOf(b, 'starts'); }
+  function pendingOf(state) {
     var pending = Object.create(null);
     ((state && state.actions) || []).forEach(function (a) { (a.about || []).forEach(function (id) { pending[id] = (pending[id] || 0) + 1; }); });
-    function startOf(b) { return timeOf(b, 'started') || timeOf(b, 'starts'); }
-    var open = (ids || []).map(function (id) { return byId[id] || { id: id, name: id, attrs: {} }; });
-    open.sort(function (a, b) {
+    return pending;
+  }
+  function soonest(ids, state) {
+    var byId = index(state), pending = pendingOf(state);
+    return (ids || []).map(function (id) { return byId[id] || { id: id, name: id, attrs: {} }; }).sort(function (a, b) {
       var sa = startOf(a), sb = startOf(b);
       if (sa !== sb) { if (!sa) return 1; if (!sb) return -1; return sa < sb ? -1 : 1; }
       var na = pending[a.id] || 0, nb = pending[b.id] || 0;
       if (na !== nb) return nb - na;
       return (a.name || a.id).toLowerCase() < (b.name || b.id).toLowerCase() ? -1 : 1;
     });
+  }
+  function situationCards(ids, state, limit) {
+    var open = soonest(ids, state), pending = pendingOf(state);
     var more = limit && open.length > limit ? open.length - limit : 0;
     if (more) open = open.slice(0, limit);
     var out = '<div class="bodies">';
@@ -208,21 +213,6 @@
   // what a line says, read from its first end: a situation's participants
   // are each a participant
   function edgeWord(attr) { return attr === 'participants' ? 'participant' : attr; }
-  function bodies(state, gone) {
-    var n = (state.bodies || []).length;
-    var out = '<h1>Bodies <span class="muted">' + n + '</span></h1>' +
-      '<div class="graph-bar"><input id="graph-find" placeholder="find a body by name" aria-label="find a body">' +
-      Object.keys(KIND_COLORS).map(function (k) {
-        return '<label class="box"><input type="checkbox" data-kind="' + k + '"' + (DEFAULT_HIDDEN[k] ? '' : ' checked') + '> <i class="dot" style="background:' + KIND_COLORS[k] + '"></i>' + esc(k) + '</label>';
-      }).join('') +
-      '<label class="box"><input type="checkbox" id="graph-past"> past situations</label>' +
-      '<span class="muted">tap a body to centre on it; drag to move, pinch or wheel to zoom</span>' +
-      '<span class="muted" id="graph-alone"></span></div>' +
-      '<div class="graph"><canvas id="graph" aria-label="the bodies and their connections"></canvas>' +
-      '<aside id="graph-pane" class="card">' + emptyPane() + '</aside></div>' + tidyCard(state, false, gone);
-    if (!n) out += '<p class="muted">Nothing observed yet.</p>';
-    return out;
-  }
   // bodies that look like one: two of a kind that share a ship (the one
   // whose own ship it is counts most) or a name, a situation's name on
   // the same day only (one title recurs: two ballets are two ballets).
@@ -350,63 +340,6 @@
     var who = ((state && state.bodies) || []).filter(function (b) { return b.ship === by; })[0];
     return '<span class="peer" title="from ' + esc(by) + '">' + esc(who ? who.name || who.id : by) + '</span>';
   }
-  function body(v, state) {
-    var out = '<h1>' + esc(v.name || v.id) + ' <span class="muted">' + esc(v.id) + '</span></h1>';
-    if (v.kind === 'situation') {
-      var ph = phase(v), start = timeOf(v, 'started') || timeOf(v, 'starts'), end = timeOf(v, 'ended') || timeOf(v, 'ends');
-      out += '<p class="phase">' + esc(ph) +
-        (start ? ' <span class="muted">' + (timeOf(v, 'started') ? 'started ' : 'starts ') + fmtTime(start) + '</span>' : '') +
-        (end ? ' <span class="muted">' + (timeOf(v, 'ended') ? 'ended ' : 'ends ') + fmtTime(end) + '</span>' : '') + '</p>';
-    }
-    // the map lattice mirrors from map.json (version 151)
-    out += '<p class="muted">' + esc(v.kind) + (v.ship ? ' &middot; ' + esc(v.ship) : '') +
-      (v.kind === 'place' || v.kind === 'situation' ? ' &middot; <a href="/apps/lattice/app?name=orrery/map">Map</a>' : '') +
-      (v.aliases && v.aliases.length ? ' &middot; also ' + v.aliases.map(function (a) {
-        return '<span class="alias">' + esc(a) + '<button class="small" data-unalias="' + esc(a) + '" data-id="' + esc(v.id) + '" aria-label="remove the alias ' + esc(a) + '">&times;</button></span>';
-      }).join(' ') : '') + '</p>';
-    out += instructBox(v.id, '', 'Tell the ship what is wrong or what to do about ' + (v.name || v.id));
-    var attrs = Object.keys(v.attrs || {}).sort();
-    out += '<div class="card"><h2>Now</h2>';
-    if (!attrs.length) out += '<p class="muted">No current attributes.</p>';
-    else {
-      out += thead(['attribute', 'value', 'since', 'by', 'source']);
-      attrs.forEach(function (a) {
-        var rows = v.attrs[a];
-        (Array.isArray(rows) ? rows : [rows]).forEach(function (r) {
-          if (!r) return;
-          out += '<tr>' + cell('attribute', esc(a)) + cell('value', fmtValue(r.value) + notTrue(v.id, a, r.value)) + cell('since', fmtTime(r.at)) +
-            cell('by', byWho(r.by, state)) + cell('source', source(r.source)) + '</tr>';
-        });
-      });
-      out += '</tbody></table>';
-    }
-    out += '</div>';
-    if (v.kind === 'situation' && phase(v) !== 'closed' && phase(v) !== 'cancelled') {
-      out += '<div id="body-prep" data-id="' + esc(v.id) + '"></div>';
-    }
-    if (v.involved && v.involved.length) out += '<div class="card"><h2>Involved in</h2>' + situationCards(v.involved, state) + '</div>';
-    out += '<div class="card" id="body-sharing" data-id="' + esc(v.id) + '"><h2>Sharing</h2><p class="muted">Loading who this is shared with.</p></div>';
-    if (v.actions && v.actions.length) {
-      out += '<div class="card"><h2>Open actions</h2><ul class="actions">';
-      var named = index(state);
-      v.actions.forEach(function (a) { out += '<li>' + badge(a.status) + ' ' + namedText(a.title, named) + ' <span class="muted">' + esc(a.kind) + '</span></li>'; });
-      out += '</ul></div>';
-    }
-    out += '<div class="card"><h2>Timeline</h2>';
-    if (!v.observations || !v.observations.length) out += '<p class="muted">No observations.</p>';
-    else {
-      out += thead(['at', 'attribute', 'value', 'status', 'by', 'source', '']);
-      v.observations.forEach(function (o) {
-        out += '<tr class="' + esc(o.status) + '">' + cell('at', fmtTime(o.at)) + cell('attribute', esc(o.attr)) + cell('value', fmtValue(o.value)) +
-          cell('status', badge(o.status) + (o.note ? ' <span class="muted">' + esc(o.note) + '</span>' : '')) +
-          cell('by', esc(o.by || '')) + cell('source', source(o.source)) +
-          cell('', o.status === 'live' ? '<button class="danger" data-retract="' + esc(o.id) + '">retract</button>' : '') + '</tr>';
-      });
-      out += '</tbody></table>';
-    }
-    out += '</div>';
-    return out;
-  }
 
   // a value struck as wrong goes from every source and the writer
   // refuses it after; a correction names a string or a ref, nothing else
@@ -519,146 +452,11 @@
       inboxList(actions, state, filter, now, opts);
   }
 
-  // the generator card: every setting but the key, which is written and
-  // never read back; a run-now button; what the last pass did
   // following Armillary (version 96): which settings run on the AI this
   // ship's Armillary vendor gives it, and a way back for each the owner
   // picked by hand. Nothing shows on a ship without Armillary.
   var ARM_NAMES = { generator: 'Generator', mail: 'Mail reader', chat: 'Chat reader', telegram: 'Telegram reader', read: 'Read channel', search: 'Place lookups', browsing: 'Browsing reader' };
-  function armillaryCard(a) {
-    if (!a || !a.offered) return '';
-    var st = a.settings || {}, own = 0;
-    var rows = Object.keys(ARM_NAMES).map(function (k) {
-      var x = st[k] || {};
-      var what = k === 'search' ? 'search through your vendor' : (x.model ? '<code>' + esc(x.model) + '</code>' : 'nothing yet');
-      // the generator's model and its address and key follow apart (version 106)
-      if (k === 'generator' && (x.following === false || x.own_key)) {
-        own++;
-        return '<li>' + ARM_NAMES[k] + ': ' + (x.following === false ? 'your own model' : 'your vendor\'s model') + (x.model ? ' <code>' + esc(x.model) + '</code>' : '') +
-          ', ' + (x.own_key ? 'your own address and key' : 'your vendor\'s address and key') + ' <button data-follow-armillary="generator">use your vendor\'s</button></li>';
-      }
-      if (x.following === false) own++;
-      return '<li>' + ARM_NAMES[k] + ': ' + (x.following === false
-        ? 'your own pick <button data-follow-armillary="' + esc(k) + '">use your vendor\'s</button>'
-        : (x.applied ? 'your vendor\'s, ' + what : 'your vendor\'s, once it offers one')) + '</li>';
-    }).join('');
-    return '<div class="card"><h2>Armillary</h2><p class="muted">Your Armillary vendor runs your AI (revision ' + esc(a.rev || 0) + ', ' + esc(a.mode || '') + ' mode). Changing a setting\'s model below makes that model your own; the generator keeps your vendor\'s address and key until you give your own.</p>' +
-      '<ul>' + rows + '</ul>' +
-      (own ? '<p><button data-follow-armillary="">Use Armillary AI defaults for everything</button></p>' : '') + '</div>';
-  }
-  function generatorCard(g, last) {
-    g = g || {}; last = last || {};
-    var effort = g.reasoning && g.reasoning.enabled === false ? 'off' : (g.reasoning && g.reasoning.effort) || '';
-    // the home zone every time is read in: without one, all of them are
-    // UTC, and an all-day event or a late evening lands on the wrong day
-    var zone = '';
-    try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
-    var home = g.home_zone === undefined ? '' : (g.home_zone
-      ? '<p class="muted">Home time zone: ' + esc(g.home_zone) + '.</p>'
-      : '<p class="bad">No home time zone is set, so orrery reads and shows every time in UTC: an all-day event or a late evening can land on the wrong day. ' +
-        (zone ? '<button data-home-zone="' + esc(zone) + '">use ' + esc(zone) + '</button>' : 'Set one with PUT /api/generator {"timezone": "America/New_York"}.') + '</p>');
-    var out = '<div class="card"><h2>Generator</h2>' + home + '<div id="generator">' +
-      '<p><label class="box"><input type="checkbox" name="enabled"' + (g.enabled ? ' checked' : '') + '> on: a pass runs when the state changes</label></p>' +
-      '<p><label class="field">API base <input name="url" value="' + esc(g.url || '') + '" placeholder="https://openrouter.ai/api/v1"></label> ' +
-      '<label class="field">model <input name="model" value="' + esc(g.model || '') + '" placeholder="moonshotai/kimi-k3"></label></p>' +
-      '<p><label class="field">API key <input name="api_key" type="password" placeholder="' + (g.api_key_set ? 'a key is set; leave blank to keep it' : 'no key set') + '"></label> ' +
-      '<label class="field">reasoning effort <input name="effort" value="' + esc(effort) + '" placeholder="high, medium, low, or off"></label></p>' +
-      '<p><label class="field">max tokens <input name="max_tokens" value="' + esc(g.max_tokens || '') + '"></label> ' +
-      '<label class="field">max actions <input name="max_actions" value="' + esc(g.max_actions || '') + '"></label></p>' +
-      '<p><label class="field">minutes between model calls <input name="cooldown_minutes" value="' + esc(g.cooldown_minutes != null ? g.cooldown_minutes : '') + '"></label> ' +
-      '<label class="field">calls per day at most <input name="max_daily" value="' + esc(g.max_daily != null ? g.max_daily : '') + '"></label> ' +
-      '<label class="field">urgent passes per day <input name="max_urgent" value="' + esc(g.max_urgent != null ? g.max_urgent : '') + '"></label></p>' +
-      '<p><button data-save-generator="1">save generator</button><button data-generate="1">run a pass now</button></p></div>';
-    if (last.at) {
-      var u = last.usage || {};
-      var calls = last.calls_today != null ? ' Model calls today: ' + last.calls_today + (last.urgent_today ? ' (' + last.urgent_today + ' urgent)' : '') + '.' : '';
-      if (last.spend_month_micro != null) calls += ' This month: $' + (last.spend_month_micro / 1e6).toFixed(2) + '.';
-      out += '<p class="muted">Last pass ' + fmtTime(last.at) + ': ' + (last.skipped ? 'skipped' :
-        (last.error ? 'failed: ' + esc(last.error) : (last.filed || 0) + ' filed, ' + (last.dropped || 0) + ' dropped' +
-        (u.cost != null ? ', $' + Number(u.cost).toFixed(4) : '') + (last.seconds != null ? ', ' + last.seconds + ' s' : ''))) + calls + '</p>';
-      (last.notes || []).forEach(function (n) { out += '<p class="muted">' + esc(n) + '</p>'; });
-    }
-    return out + '</div>';
-  }
-  // the reconcile card: what the last run of the on-ship passes did, and
-  // a run-now button; the settings themselves live in policy.reconcile
-  function reconcileCard(last) {
-    last = last || {};
-    var out = '<div class="card"><h2>Reconcile</h2><p class="muted">Twice a day the ship turns repeated situations into activities, ' +
-      'reads people out of titles, proposes merges of bodies that name one person, runs the merges you approved, ' +
-      'moves future facts to the schedule and closes what is over. Settings: <code>reconcile</code> in policy.json ' +
-      '(min_occurrences, stale_days, prune_days).</p><p><button data-reconcile="1">run now</button></p>';
-    if (last.at) {
-      var acts = last.activities || [];
-      out += '<p class="muted">Last run ' + fmtTime(last.at) + ': ' + (last.times || 0) + ' time rows fixed, ' +
-        acts.length + ' activit' + (acts.length === 1 ? 'y' : 'ies') + (acts.length ? ' (' + esc(acts.join(', ')) + ')' : '') + ', ' +
-        (last.people_made || 0) + ' people made, ' + (last.participants || 0) + ' participants added, ' +
-        (last.proposed || 0) + ' merges proposed, ' + (last.merged || 0) + ' merged, ' +
-        (last.retired || 0) + ' retired, ' + (last.pruned || 0) + ' pruned.</p>';
-    }
-    return out + '</div>';
-  }
-  // the executor card: what the ship's last pass did (messages sent,
-  // events and todos placed, the todo list kept in step), the failures
-  // with their notes, the desks link could not find, and a wake button;
-  // there are no settings, since the executor uses the reader's token and
-  // the desks the owner consented to on the permits page
-  function executorCard(last, cal, policy) {
-    last = last || {}; cal = cal || {}; policy = policy || {};
-    var out = '<div class="card"><h2>Executor</h2><p class="muted">The ship carries out approved actions itself: a message via telegram through the bot, ' +
-      'via mail through auspex to the person\'s ship, a calendar action onto the calendar, a task into its todo list; and it keeps the todo list and the tasks ' +
-      'in step both ways. A message via chat is left for the client that sends chat.</p><p><button data-exec-wake="1">wake the executor</button></p>' +
-      // which of the calendar's lists they land in; filled from the
-      // calendar once the page is drawn
-      '<p><label class="field">todos go to <select id="todo-cal" data-now="' + esc(policy.todo_calendar || '') + '"><option value="">the calendar\'s default</option></select></label> ' +
-      '<label class="field">calendar events go to <select id="event-cal" data-now="' + esc(policy.event_calendar || '') + '"><option value="">the calendar\'s default</option></select></label> ' +
-      '<button data-save-cals="1">save</button></p><p class="muted">Todos stay on your ship: Google Calendar and most CalDAV servers (iCloud among them) do not show them.</p>';
-    if (last.at) {
-      out += '<p class="muted">Last looked ' + fmtTime(last.at) + '.' + (last.acted_at ? ' Last acted ' + fmtTime(last.acted_at) + ': ' +
-        (last.claimed || 0) + ' claimed, ' + (last.sent || 0) + ' sent, ' + (last.placed || 0) + ' placed, ' +
-        (last.ticked || 0) + ' todos ticked, ' + (last.deleted || 0) + ' deleted, ' + (last.moved || 0) + ' moved, ' +
-        (last.closed || 0) + ' tasks closed from the calendar, ' + (last.adopted || 0) + ' todos adopted.' : ' Nothing done yet.') + '</p>';
-      (last.failed || []).forEach(function (f) { out += '<p class="bad">failed: ' + esc(f.title || f.id || '') + ' <span class="muted">' + esc(f.note || '') + '</span></p>'; });
-      (last.missing || []).forEach(function (d) { out += '<p class="bad">The ' + esc(d) + ' desk is not installed: what it would carry out stays approved for another executor.</p>'; });
-      (last.notes || []).forEach(function (n) { out += '<p class="muted">' + esc(n) + '</p>'; });
-    }
-    if (cal.at) {
-      out += '<p class="muted">Calendar events read ' + fmtTime(cal.at) + ': ' + (cal.events || 0) + ' on the calendar.' + (cal.acted_at ? ' Last written ' + fmtTime(cal.acted_at) + ': ' +
-        (cal.made || 0) + ' bodies made, ' + (cal.rows || 0) + ' facts, ' + (cal.cancelled || 0) + ' cancelled.' : ' Nothing written yet.') + '</p>';
-    }
-    return out + '</div>';
-  }
-  // the telegram card: the reader's settings, the token and secret written
-  // and never read back, the webhook registered from here, the last update
-  function telegramCard(t, last) {
-    t = t || {}; last = last || {};
-    var people = t.people ? JSON.stringify(t.people, null, 2) : '{}';
-    var out = '<div class="card"><h2>Telegram</h2><div id="telegram">' +
-      '<p><label class="box"><input type="checkbox" name="enabled"' + (t.enabled ? ' checked' : '') + '> on: the ship reads the chats below through its webhook</label></p>' +
-      '<p><label class="field">bot token <input name="token" type="password" placeholder="' + (t.token_set ? 'a token is set; leave blank to keep it' : 'no token set') + '"></label> ' +
-      '<label class="field">webhook secret <input name="secret" type="password" placeholder="' + (t.secret_set ? 'a secret is set; leave blank to keep it' : 'no secret set') + '"></label>' +
-      '<button data-make-secret="1" title="fill the secret with 32 random bytes; it is saved with the form">make one</button></p>' +
-      '<p><label class="field">public URL of this ship <input name="public_url" value="' + esc(t.public_url || '') + '" placeholder="https://your.ship"></label> ' +
-      '<label class="field">reader model <input name="model" value="' + esc(t.model || '') + '"></label></p>' +
-      '<p><label class="field">chats (ids, comma separated) <input name="chats" value="' + esc((t.chats || []).join(',')) + '"></label></p>' +
-      '<p><label class="field wide">people (Telegram user id to body id, JSON) <textarea name="people" rows="3">' + esc(people) + '</textarea></label></p>' +
-      '<p><label class="field">gate (hundredths) <input name="gate" value="' + esc(t.gate != null ? t.gate : '') + '"></label> ' +
-      '<label class="field">escalate (hundredths) <input name="escalate" value="' + esc(t.escalate != null ? t.escalate : '') + '"></label> ' +
-      '<label class="field">messages per day at most <input name="max_daily_messages" value="' + esc(t.max_daily_messages != null ? t.max_daily_messages : '') + '"></label></p>' +
-      '<p><button data-save-telegram="1">save telegram</button><button data-webhook="1">register the webhook</button><button data-webhook-info="1">what Telegram holds</button></p><p class="muted" id="webhook-info"></p></div>';
-    if (last.at) {
-      out += '<p class="muted">Last update ' + esc(String(last.update_id)) + ' at ' + fmtTime(last.at) + ' from ' + esc(last.from || '') + ' in ' + esc(last.chat || '') + ': ' + esc(last.outcome || '') + '. Read today: ' + (last.read_today || 0) + '.</p>';
-      (last.notes || []).forEach(function (n) { out += '<p class="muted">' + esc(n) + '</p>'; });
-    }
-    if (last.down && last.down.update_id) {
-      out += '<p class="bad">Update ' + esc(String(last.down.update_id)) + ' is waiting since ' + fmtTime(last.down.at) + ': the model could not be read. It retries every five minutes; fix the model or the key and press wake.</p>';
-      (last.down.notes || []).forEach(function (n) { out += '<p class="muted">' + esc(n) + '</p>'; });
-      out += '<p><button data-wake="1">wake the reader</button></p>';
-    }
-    return out + '</div>';
-  }
-  // the chat card: the Tlon reader's settings, the DMs and channels the
-  // ship holds offered as boxes beside the lists, the people map, the last pass
+  // the DMs and channels the ship holds, offered beside the Tlon reader's lists
   var chatLists = { dms: [], channels: [] };
   function labelOf(item) { return item.name ? esc(item.name) + ' <small class="muted">' + esc(item.id) + '</small>' : esc(item.id); }
   function pickedList(kind, ids) {
@@ -668,12 +466,6 @@
     return '<ul class="picked" data-picked="' + kind + '">' + ids.map(function (id) {
       return '<li data-id="' + esc(id) + '">' + labelOf(known[id] || { id: id }) + ' <button class="small" data-unpick="' + kind + '">remove</button></li>';
     }).join('') + '</ul>';
-  }
-  // the picker: a search box and the matches under it, filtered as the
-  // owner types, by name or id; a click on one adds it to the list
-  function picker(kind, what) {
-    return '<p><label class="field wide">add a ' + what + ' <input name="' + kind + '-find" placeholder="type a name or id to filter" autocomplete="off"></label></p>' +
-      '<ul class="matches" data-matches="' + kind + '"></ul>';
   }
   function matchesHtml(kind, q) {
     q = (q || '').trim().toLowerCase();
@@ -692,252 +484,6 @@
     if (!had || (c.dms && c.dms.length) || (c.channels && c.channels.length)) return '';
     return '<p class="bad">Your DM and channel lists are empty, but on ' + fmtTime(seen.at) + ' they held ' + (seen.dms || 0) + ' DM' + (seen.dms === 1 ? '' : 's') + ' and ' + (seen.channels || 0) + ' channel' + (seen.channels === 1 ? '' : 's') +
       '. Until you pick them again the reader reads every DM and no channel. If you emptied them on purpose, save them empty here and this goes.</p>';
-  }
-  function chatCard(c, last, dms, channels) {
-    c = c || {}; last = last || {}; dms = dms || {}; channels = channels || {};
-    chatLists = { dms: dms.items || [], channels: channels.items || [] };
-    var people = c.people ? JSON.stringify(c.people, null, 2) : '{}';
-    var out = '<div class="card"><h2>Chat</h2><div id="chat">' +
-      '<p><label class="box"><input type="checkbox" name="enabled"' + (c.enabled ? ' checked' : '') + '> on: the ship reads the Tlon DMs and channels below every few minutes</label></p>' +
-      listsGone(c, last.lists_seen) +
-      '<h3>DMs and group DMs <span class="muted">(none picked: every DM)</span></h3>' + pickedList('dms', c.dms || []) + (dms.note ? '<p class="muted">' + esc(dms.note) + '</p>' : picker('dms', 'DM')) +
-      '<h3>Channels</h3>' + pickedList('channels', c.channels || []) + (channels.note ? '<p class="muted">' + esc(channels.note) + '</p>' : picker('channels', 'channel')) +
-      '<p><label class="field wide">people (ship to body id, JSON; a person body with a ship needs no row) <textarea name="people" rows="3">' + esc(people) + '</textarea></label></p>' +
-      '<p><label class="box"><input type="checkbox" name="read_own"' + (c.read_own ? ' checked' : '') + '> read my own messages too</label> ' +
-      '<label class="box"><input type="checkbox" name="send_dms"' + (c.send_dms ? ' checked' : '') + '> send approved chat messages as DMs (needs the kernel\'s DM marc; off, the client sends them)</label> ' +
-      '<label class="field">every (minutes) <input name="poll_minutes" value="' + esc(c.poll_minutes != null ? c.poll_minutes : '') + '"></label> ' +
-      '<label class="field">first look back (hours) <input name="backfill_hours" value="' + esc(c.backfill_hours != null ? c.backfill_hours : '') + '"></label></p>' +
-      '<p><label class="field">gate (hundredths) <input name="gate" value="' + esc(c.gate != null ? c.gate : '') + '"></label> ' +
-      '<label class="field">escalate (hundredths) <input name="escalate" value="' + esc(c.escalate != null ? c.escalate : '') + '"></label> ' +
-      '<label class="field">messages per day at most <input name="max_daily_messages" value="' + esc(c.max_daily_messages != null ? c.max_daily_messages : '') + '"></label> ' +
-      '<label class="field">reader model <input name="model" value="' + esc(c.model || '') + '"></label></p>' +
-      '<p><button data-save-chat="1">save chat</button><button data-chat-wake="1">read now</button></p></div>';
-    if (last.at) {
-      out += '<p class="muted">Last pass at ' + fmtTime(last.at) + ', from ' + fmtTime(last.since) + ': ' + (last.conversations || 0) + ' conversations changed' + (last.unpicked ? ' (' + last.unpicked + ' not picked)' : '') + ', ' + (last.changed || 0) + ' messages' + (last.own ? ' (' + last.own + ' of your own left unread)' : '') + '; read ' + (last.read || 0) + ', filed ' + (last.filed || 0) + ', strangers ' + (last.strangers || 0) + ', held ' + (last.held || 0) + '. Read today: ' + (last.read_today || 0) + '.</p>';
-      (last.notes || []).forEach(function (n) { out += '<p class="muted">' + esc(n) + '</p>'; });
-    }
-    if (last.down && last.down.at) {
-      out += '<p class="bad">The model could not be read at ' + fmtTime(last.down.at) + '; the pass stopped there and retries on the next tick. Fix the model or the key and press read now.</p>';
-      (last.down.notes || []).forEach(function (n) { out += '<p class="muted">' + esc(n) + '</p>'; });
-    }
-    return out + '</div>';
-  }
-  // the mail card: the reader's settings and its last pass; the brief
-  // card: the last one made and a button that makes one now
-  function mailCard(c, last) {
-    c = c || {}; last = last || {};
-    var out = '<div class="card"><h2>Mail</h2><div id="mail">' +
-      '<p><label class="box"><input type="checkbox" name="enabled"' + (c.enabled ? ' checked' : '') + '> on: the ship reads the mail auspex holds every few minutes</label></p>' +
-      '<p><label class="field">every (minutes) <input name="poll_minutes" value="' + esc(c.poll_minutes != null ? c.poll_minutes : '') + '"></label> ' +
-      '<label class="field">first look back (hours) <input name="backfill_hours" value="' + esc(c.backfill_hours != null ? c.backfill_hours : '') + '"></label> ' +
-      '<label class="field">gate (hundredths) <input name="gate" value="' + esc(c.gate != null ? c.gate : '') + '"></label> ' +
-      '<label class="field">escalate (hundredths) <input name="escalate" value="' + esc(c.escalate != null ? c.escalate : '') + '"></label> ' +
-      '<label class="field">messages per day at most <input name="max_daily_messages" value="' + esc(c.max_daily_messages != null ? c.max_daily_messages : '') + '"></label> ' +
-      '<label class="field">reader model <input name="model" value="' + esc(c.model || '') + '"></label></p>' +
-      '<p><button data-save-mail="1">save mail</button><button data-mail-wake="1">read now</button></p></div>';
-    if (last.at) {
-      out += '<p class="muted">Last pass at ' + fmtTime(last.at) + ', from ' + fmtTime(last.since) + ': ' + (last.conversations || 0) + ' threads, ' + (last.changed || 0) + ' messages; read ' + (last.read || 0) + ', filed ' + (last.filed || 0) + ', strangers ' + (last.strangers || 0) + ', held ' + (last.held || 0) + '. Read today: ' + (last.read_today || 0) + '.</p>';
-      (last.notes || []).forEach(function (n) { out += '<p class="muted">' + esc(n) + '</p>'; });
-    }
-    if (last.down && last.down.at) {
-      out += '<p class="bad">The model could not be read at ' + fmtTime(last.down.at) + '; the pass stopped there and retries on the next tick.</p>';
-      (last.down.notes || []).forEach(function (n) { out += '<p class="muted">' + esc(n) + '</p>'; });
-    }
-    return out + '</div>';
-  }
-  // the browsing reader (version 98): what the browser extension sends
-  // of what the owner reads, kept on the ship; only pages tied to a plan,
-  // a todo, a person or a place go to a ZDR model. The model follows
-  // Armillary's; with none, pages wait.
-  function browsingCard(c, last, interests) {
-    c = c || {}; last = last || {}; interests = interests || {};
-    var out = '<div class="card"><h2>Browsing</h2><div id="browsing"><p class="muted">The browser extension sends the pages you read. The ship keeps them, ties each to a plan, a todo, a person or a place it knows, and asks a zero-data-retention model only about those. ' +
-      'Banking and medical sites and Claude artifacts are never read; add any other site below.</p>' +
-      '<p><label class="box"><input type="checkbox" name="enabled"' + (c.enabled !== false ? ' checked' : '') + '> on</label> ' +
-      '<label class="field">hours between passes <input name="interval_hours" value="' + esc(c.interval_hours != null ? c.interval_hours : '') + '"></label> ' +
-      '<label class="field">model (ZDR only) <input name="model" value="' + esc(c.model || '') + '"></label></p>' +
-      '<p><label class="field">never read these sites, one per line <textarea name="exclude" class="short" rows="3">' + esc((c.exclude || []).join('\n')) + '</textarea></label></p>' +
-      '<p><button data-save-browsing="1">save browsing</button><button data-browsing-wake="1">read now</button></p></div>';
-    if (!c.model) out += '<p class="bad">No ZDR model yet: your Armillary vendor names one for the browsing reader, or set one above. Until then pages wait on the ship, read by no model.</p>';
-    if (last.pass_at) {
-      out += '<p class="muted">Last pass ' + fmtTime(last.pass_at) + ': ' + (last.unread || 0) + ' new pages, ' + (last.tied || 0) + ' tied to something, ' + (last.sent || 0) + ' read by the model, ' + (last.filed || 0) + ' filed' + (last.trimmed ? ', ' + last.trimmed + ' old texts trimmed' : '') + '.</p>';
-      (last.notes || []).forEach(function (n) { out += '<p class="muted">' + esc(n) + '</p>'; });
-    }
-    var topics = (interests.topics || []).map(function (t) { return t.topic; }).filter(Boolean);
-    if (topics.length) out += '<p>Lately you have been into ' + topics.map(esc).join(', ') + ' <span class="muted">(the week to ' + fmtTime(interests.at) + ')</span>.</p>';
-    return out + '</div>';
-  }
-  function readCard(c, last) {
-    c = c || {}; last = last || {};
-    var out = '<div class="card"><h2>Read</h2><div id="read"><p class="muted">What a client hands the ship to read (a page from the browser extension, a note) goes through the reader like a message: ' +
-      'facts with the page as their source, proposals to approve. A key with write posts it to /api/read.</p>' +
-      '<p><label class="box"><input type="checkbox" name="enabled"' + (c.enabled ? ' checked' : '') + '> on</label> ' +
-      '<label class="field">gate (hundredths) <input name="gate" value="' + esc(c.gate != null ? c.gate : '') + '"></label> ' +
-      '<label class="field">escalate (hundredths) <input name="escalate" value="' + esc(c.escalate != null ? c.escalate : '') + '"></label> ' +
-      '<label class="field">texts per day at most <input name="max_daily_messages" value="' + esc(c.max_daily_messages != null ? c.max_daily_messages : '') + '"></label> ' +
-      '<label class="field">reader model <input name="model" value="' + esc(c.model || '') + '"></label></p>' +
-      '<p><button data-save-read="1">save read</button><button data-read-wake="1">read now</button></p></div>';
-    if (last.at) {
-      out += '<p class="muted">Last read at ' + fmtTime(last.at) + ': read ' + (last.read || 0) + ', filed ' + (last.filed || 0) + '. Read today: ' + (last.read_today || 0) + '.</p>';
-      (last.notes || []).forEach(function (n) { out += '<p class="muted">' + esc(n) + '</p>'; });
-    }
-    if (last.down && last.down.at) {
-      out += '<p class="bad">The model could not be read at ' + fmtTime(last.down.at) + '; the text waits and is tried again in five minutes.</p>';
-      (last.down.notes || []).forEach(function (n) { out += '<p class="muted">' + esc(n) + '</p>'; });
-    }
-    return out + '</div>';
-  }
-  function briefCard(last) {
-    last = last || {};
-    var out = '<div class="card"><h2>Daily brief</h2><p class="muted">When you turn it on under Your day, at the time set there (07:00 unless you set another) the ship writes the day: the calendar, the actions waiting on you under tags, and the analyst\'s few lines. ' +
-      'Your phone\'s assistant reads it to you, and each day\'s brief is kept for your journal. Make one now works either way.</p>' +
-      '<p><button data-brief-wake="1">make one now</button></p>';
-    if (last.at) {
-      out += '<p class="muted">Last brief for ' + esc(last.day || '') + ' at ' + fmtTime(last.at) + '; ' + Object.keys(last.tags || {}).length + ' actions tagged.</p>';
-      (last.notes || []).forEach(function (n) { out += '<p class="muted">' + esc(n) + '</p>'; });
-      // the stops on a map, fetched by the ship from Mapbox as it is shown (version 73)
-      if (last.map) out += '<p><img class="brief-map" alt="Today\'s stops on a map" src="' + API + '/brief/map?at=' + encodeURIComponent(last.at) + '"></p>';
-    }
-    return out + '</div>';
-  }
-  // the owner's style and standing preferences, which every prompt reads,
-  // and the reasons they gave for dismissing, each offered as one
-  function prefsCard(schema, reasons) {
-    schema = schema || {};
-    var prefs = Array.isArray(schema.preferences) ? schema.preferences.filter(function (p) { return typeof p === 'string'; }) : [];
-    var have = Object.create(null);
-    prefs.forEach(function (p) { have[p.trim().toLowerCase()] = true; });
-    var out = '<div class="card" id="prefs"><h2>Style and preferences</h2><p class="muted">Every prompt reads these: how anything written in your voice should read, and what you want proposed and what not.</p>' +
-      '<label class="block">style<textarea class="short" id="pref-style" rows="3" aria-label="style">' + esc(typeof schema.style === 'string' ? schema.style : '') + '</textarea></label>' +
-      '<label class="block">preferences, one a line<textarea class="short" id="pref-list" rows="5" aria-label="preferences">' + esc(prefs.join('\n')) + '</textarea></label>' +
-      '<p><button data-save-prefs="1">save style and preferences</button></p>';
-    var fresh = (reasons || []).filter(function (r) { return r && r.reason && !have[String(r.reason).trim().toLowerCase()]; });
-    if (fresh.length) {
-      out += '<h3>Reasons you gave for dismissing</h3><p class="muted">A reason you give again and again is taste: keep it as a preference and every prompt reads it.</p><ul class="links">' +
-        fresh.map(function (r) {
-          return '<li>' + esc(r.reason) + ' <span class="muted">' + (r.count > 1 ? r.count + ' times' : 'once') + '</span> <button class="small" data-prefer="' + esc(r.reason) + '">keep as a preference</button></li>';
-        }).join('') + '</ul>';
-    }
-    return out + '</div>';
-  }
-  // how each proposer's actions fared, by kind: what the owner kept,
-  // dismissed (and gave a reason for), what waits and what failed
-  function qualityCard(tally) {
-    if (!tally || !tally.length) return '';
-    return '<div class="card"><h2>How proposals fared</h2><table><thead><tr><th>from</th><th>kind</th><th>kept</th><th>dismissed</th><th>waiting</th><th>failed</th><th>kept of decided</th></tr></thead><tbody>' +
-      tally.map(function (t) {
-        var decided = (t.kept || 0) + (t.dismissed || 0);
-        return '<tr><td data-label="from">' + esc(t.by) + '</td><td data-label="kind">' + esc(t.kind) + '</td><td data-label="kept">' + (t.kept || 0) + '</td>' +
-          '<td data-label="dismissed">' + (t.dismissed || 0) + (t.reasoned ? ' <span class="muted">(' + t.reasoned + ' with a reason)</span>' : '') + '</td>' +
-          '<td data-label="waiting">' + (t.waiting || 0) + '</td><td data-label="failed">' + (t.failed || 0) + '</td>' +
-          '<td data-label="kept of decided">' + (decided ? Math.round(100 * (t.kept || 0) / decided) + '%' : '&ndash;') + '</td></tr>';
-      }).join('') + '</tbody></table></div>';
-  }
-  // the facts the owner struck, which the writer refuses and every
-  // prompt is told of; undo lets the value be written again
-  function correctionsCard(cs) {
-    if (!cs || !cs.length) return '';
-    return '<div class="card"><h2>Struck as wrong</h2><p class="muted">The writer refuses these and every prompt is told of them.</p><ul class="links">' +
-      cs.map(function (c) {
-        return '<li><a href="#body/' + esc(c.subject) + '">' + esc(c.subject) + '</a> ' + esc(c.attr) + ' = ' + esc(c.value) +
-          (c.why ? ' <span class="muted">' + esc(c.why) + '</span>' : '') + ' <span class="muted">' + fmtTime(c.at) + '</span>' +
-          ' <button class="small" data-uncorrect="' + esc(c.id) + '">undo</button></li>';
-      }).join('') + '</ul></div>';
-  }
-  // the time-to-leave card (version 69): on or off, the Mapbox token
-  // (never shown back), the lead and the minutes to park, when the phone
-  // last said where the owner is (when, never where), and the last plan
-  function travelCard(t, last) {
-    t = t || {}; last = last || {};
-    var out = '<div class="card"><h2>Time to leave</h2><div id="travel">' +
-      '<p class="muted">The ship tells you when to leave for an appointment you go to, from where your phone last was, with Mapbox\'s live traffic. ' +
-      'Your phone sends its position to the ship; the ship keeps only the latest and sends it to Mapbox with the appointment\'s address.</p>' +
-      '<p><label class="box"><input type="checkbox" name="enabled"' + (t.enabled ? ' checked' : '') + '> on</label></p>' +
-      '<p><label class="field">Mapbox token <input name="token" type="password" placeholder="' + (t.token_set ? 'a token is set; leave blank to keep it' : 'no token set') + '"></label></p>' +
-      '<p><label class="field">minutes of warning <input name="lead_min" value="' + esc(t.lead_min != null ? t.lead_min : '') + '" placeholder="10"></label> ' +
-      '<label class="field">minutes to park and walk in <input name="buffer_min" value="' + esc(t.buffer_min != null ? t.buffer_min : '') + '" placeholder="5"></label></p>' +
-      '<p><button data-save-travel="1">save</button><button data-travel-wake="1">look now</button></p></div>' +
-      '<p class="muted">' + (t.position_at ? 'Your phone last said where you are ' + fmtTime(t.position_at) + '.' : 'Your phone has not said where you are.') + '</p>';
-    var n = last.next;
-    if (n && n.name) {
-      // why the drive is what it is, and what arrivals there taught (version 73)
-      var usual = n.typical_minutes != null && n.minutes >= n.typical_minutes + 3 ? ' (' + n.typical_minutes + ' usual)' : '';
-      out += '<p class="muted">Next: ' + esc(n.name) + ' at ' + fmtTime(n.starts) + ', ' + esc(String(n.minutes)) + ' min with traffic' + esc(usual) +
-        (n.via ? ' via ' + esc(n.via) : '') + ', leave by ' + fmtTime(n.leave_by) + '.' +
-        (n.learned_min ? ' Your arrivals there add ' + esc(String(n.learned_min)) + ' min to park.' : '') + '</p>';
-      if (n.incident) out += '<p class="muted">On the way: ' + esc(n.incident) + '</p>';
-    }
-    (last.notes || []).forEach(function (x) { out += '<p class="muted">' + esc(x) + '</p>'; });
-    return out + '</div>';
-  }
-  // the week (version 74): what the phone and the computer reported, the
-  // baseline's progress, and the last Sunday review with a button to send one
-  function weekCard(w) {
-    w = w || {};
-    var h = w.health || {}, k = w.work || {}, r = w.review || {};
-    var out = '<div class="card"><h2>The week</h2><p class="muted">Your phone sends a day of health (steps, workouts, sleep) and your computer a day of work; ' +
-      'the ship keeps sixty days, never as facts, and when you turn it on under Your day, on Sunday at six it writes up the week for your journal: work, health, time with each child, and the week ahead.</p>';
-    var days = w.healthDays || 0;
-    out += '<p class="muted">' + (days ? 'Health: ' + days + ' day' + (days === 1 ? '' : 's') + ' kept' + (days < 14 ? '; the baseline needs 14' : '') + '.' : 'Health: nothing from your phone yet.') +
-      (h.day ? ' Last, ' + esc(h.day) + ': ' + (h.steps != null ? esc(String(h.steps)) + ' steps' : 'no steps') + ', ' + (h.workouts || []).length + ' workout' + ((h.workouts || []).length === 1 ? '' : 's') + '.' : '') + '</p>';
-    out += '<p class="muted">' + (k.day ? 'Work, ' + esc(k.day) + ': ' + Math.floor((k.active_minutes || 0) / 60) + ' h ' + ((k.active_minutes || 0) % 60) + ' min at the computer.' : 'Work: nothing from your computer yet.') + '</p>';
-    // the day's nudges (version 75): three at most, none from nine at night to seven
-    var sent = (w.nudge && w.nudge.sent) || [];
-    out += '<p class="muted">Nudges ' + (w.nudge && w.nudge.day ? 'on ' + esc(w.nudge.day) + ': ' + sent.length + ' of 3' : 'today: none yet') +
-      (sent.length ? '. Last: ' + esc(sent[sent.length - 1].title || '') + ' (' + fmtTime(sent[sent.length - 1].at) + ')' : '') + '.</p>';
-    // your day (version 75): the times the nudges and the habit slots keep to
-    var rh = w.rhythm || {};
-    var fld = function (name, label, ph) { return '<label class="field">' + label + ' <input name="' + name + '" value="' + esc(rh[name] != null ? String(rh[name]) : '') + '" placeholder="' + ph + '"></label> '; };
-    out += '<div id="rhythm"><p class="muted">Your day: times as HH:MM on your clock. Leave family time blank if you have none.</p>' +
-      '<p>' + fld('quiet_from', 'quiet from', '21:00') + fld('quiet_to', 'to', '07:00') + '</p>' +
-      '<p>' + fld('family_from', 'family time from', '') + fld('family_to', 'to', '') + '</p>' +
-      '<p>' + fld('evening_from', 'habits in the evening from', '18:00') + fld('evening_to', 'to', '21:00') + '</p>' +
-      '<p>' + fld('weekend_from', 'and weekend mornings from', '09:00') + fld('weekend_to', 'to', '12:00') + '</p>' +
-      '<p>' + fld('per_window', 'habits a window', '2') + fld('young_age', 'children under', '0') + fld('young_share', 'get this share of your time, %', '100') + '</p>' +
-      '<p>' + fld('review_at', 'evening review reminder at', 'blank for none') + '</p>' +
-      // off unless turned on, since each one lands in lattice's journal (version 138)
-      '<p><label class="box"><input type="checkbox" name="brief"' + (rh.brief ? ' checked' : '') + '> write the daily brief</label> ' + fld('brief_at', 'at', '07:00') +
-      '<label class="box"><input type="checkbox" name="week_review"' + (rh.week_review ? ' checked' : '') + '> write up the week on Sunday at six</label></p>' +
-      '<p class="muted">Each brief and each week\'s write-up is kept for your journal, which lattice shows under journal/.</p>' +
-      '<p><button data-save-rhythm="1">save your day</button> ' +
-      '<button data-pause-toggle="' + (rh.paused ? '0' : '1') + '">' + (rh.paused ? 'resume proactive work' : 'pause proactive work') + '</button>' +
-      '<span id="pause-status" class="muted">' +
-      (rh.paused ? ' Proactive briefs, nudges and generator passes are paused.' : (rh.paused_until ? ' Paused until ' + fmtTime(rh.paused_until) + '.' : '')) +
-      '</span></p></div>';
-    // outdoors (version 76): the weather from the National Weather Service, and Parks on the Air parks near you
-    var od = w.outdoors || {}, wl = w.weather || {}, pl = w.parks || {};
-    out += '<div id="outdoors"><p class="muted">Outdoors: the weather for home (or your phone\'s last place) adds minutes to the time to leave in rain or storms, and the brief names the days an outing\'s weather comes ' +
-      '(set wind-mph, rain-max, temp-f on the activity). ' + (wl.forecast_at ? 'Forecast ' + fmtTime(wl.forecast_at) + (wl.alerts ? ', ' + wl.alerts + ' alert' + (wl.alerts === 1 ? '' : 's') : '') + '.' : esc(weatherSays(wl.note) || 'No forecast yet.')) +
-      (pl.at ? ' Parks ' + fmtTime(pl.at) + ': ' + (pl.near || 0) + ' near, ' + (pl.added || 0) + ' new' + (pl.note ? ' (' + esc(pl.note) + ')' : '') + '.' : '') + '</p>' +
-      '<p><label class="field"><input type="checkbox" name="weather"' + (od.weather !== false ? ' checked' : '') + '> weather</label> ' +
-      '<label class="field"><input type="checkbox" name="pota"' + (od.pota ? ' checked' : '') + '> POTA parks</label> ' +
-      '<label class="field">location <input name="pota_location" value="' + esc(od.pota_location || '') + '" placeholder="US-CO"></label> ' +
-      '<label class="field">within, km <input name="pota_radius_km" value="' + esc(od.pota_radius_km != null ? String(od.pota_radius_km) : '') + '" placeholder="40"></label></p>' +
-      '<p><button data-save-outdoors="1">save outdoors</button></p></div>';
-    // place lookups (version 87): Brave Search fills in a place's address, phone, hours and website
-    var sc = w.search || {}, sl = w.searchLast || {};
-    out += '<div id="search"><p class="muted">Place lookups: Brave Search fills in what a place is missing (address, phone, hours, website), ten at most twice a day, never over your facts. ' +
-      'Each lookup sends Brave the place\'s name and your home\'s area; never a person. ' + (sl.at ? 'Last ' + fmtTime(sl.at) + ': ' + (sl.looked || 0) + ' looked up, ' + (sl.filled || 0) + ' facts, ' + (sl.used || 0) + ' this month' + (sl.note ? ' (' + esc(sl.note) + ')' : '') + '.' : '') + '</p>' +
-      '<p><label class="field"><input type="checkbox" name="enabled"' + (sc.enabled ? ' checked' : '') + '> on</label> ' +
-      '<label class="field">Brave Search API key <input name="api_key" type="password" placeholder="' + (sc.api_key_set ? 'set; blank keeps it' : 'not set') + '"></label> ' +
-      '<label class="field">a month at most <input name="monthly_cap" value="' + esc(sc.monthly_cap != null ? String(sc.monthly_cap) : '') + '" placeholder="500"></label></p>' +
-      '<p><button data-save-search="1">save place lookups</button></p></div>';
-    out += '<div class="card"><h2>Location</h2><p class="muted">Sharing where you are is on the <a href="#sharing">Sharing</a> page now.</p></div>';
-    out += '<p><button data-review-wake="1">make the review now</button></p>';
-    if (r.at) out += '<p class="muted">Last review ' + fmtTime(r.at) + '.</p><pre class="review">' + esc(r.text || '') + '</pre>';
-    return out + '</div>';
-  }
-  function transferCard(owners) {
-    if (owners && owners.mode === 'delegate') {
-      return '<div class="card" id="transfer"><h2>Backup &amp; transfer</h2>' +
-        '<p class="muted">Export and import run only on the primary ship (<code>' + esc(owners.primary || '') + '</code>).</p></div>';
-    }
-    return '<div class="card" id="transfer"><h2>Backup &amp; transfer</h2>' +
-      '<p class="muted">Export downloads a lossless <code>.jam</code> snapshot of this ship\'s state (bodies, full observation history, actions, settings, keys, journals and browsing), omitting active peer shares. Import replaces this ship\'s state from a snapshot and rewrites <code>person/me</code> to this ship.</p>' +
-      '<p><button data-export="1">export snapshot (.jam)</button></p>' +
-      '<p><input type="file" name="bundle" accept=".jam,application/octet-stream" aria-label="snapshot bundle"> ' +
-      '<button data-import-check="1">inspect bundle</button></p>' +
-      '<div id="import-preview"></div></div>';
   }
   // the co-owner ships: on the main ship the ones paired, the offers it holds and a form to add one;
   // on a co-owner ship who the main ship is. Anything that ends a pairing is asked first, by its handler
@@ -1025,56 +571,6 @@
       '<p>' + esc(parts.join(', ')) + '.</p>' + warn +
       '<p><button class="danger" data-import-apply="1">replace ship state</button>' +
       '<button data-import-cancel="1">cancel</button></p>';
-  }
-  function rulesCard(policy) {
-    var rules = (policy && Array.isArray(policy.rules)) ? policy.rules : [];
-    var out = '<div class="card" id="rules-card"><h2>Standing rules</h2>' +
-      '<p class="muted">Conditional rules that approve or hold proposed actions automatically. Merge and delete always wait for you.</p>';
-    if (!rules.length) return out + '<p class="muted">No standing rules yet. Use "always allow" in the Inbox to create one.</p></div>';
-    return out + '<ul>' + rules.map(function (r) {
-      var conds = ['kind', 'sphere', 'about', 'to', 'channel', 'by'].filter(function (k) { return r[k]; }).map(function (k) { return k + '=' + r[k]; }).join(', ');
-      var end = r.until === 'when-closed' ? ' (until ' + (r.situation || 'closed') + ' closes)' : (r.until ? ' (until ' + fmtTime(r.until) + ')' : '');
-      return '<li>' + badge(r.effect || 'approve') + ' <code>' + esc(conds) + '</code>' + esc(end) +
-        ' <button class="small danger" data-drop-rule="' + esc(r.id || '') + '">remove</button></li>';
-    }).join('') + '</ul></div>';
-  }
-  function templatesCard(tmpls) {
-    tmpls = (tmpls && typeof tmpls === 'object') ? tmpls : {};
-    var ids = Object.keys(tmpls).sort();
-    var out = '<div class="card" id="templates-card"><h2>Templates</h2>' +
-      '<p class="muted">Reusable situation templates with pre-wired attributes and chained checklist steps.</p>';
-    if (!ids.length) return out + '<p class="muted">No templates yet. Add one via <code>PUT /api/templates/&lt;id&gt;</code>.</p></div>';
-    return out + '<ul>' + ids.map(function (id) {
-      var t = tmpls[id] || {};
-      var steps = Array.isArray(t.steps) ? t.steps.length : 0;
-      return '<li><strong>' + esc(t.name || id) + '</strong> <span class="muted">(' + steps + ' step' + (steps === 1 ? '' : 's') + ')</span> ' +
-        '<button class="small" data-apply-template="' + esc(id) + '">start</button> ' +
-        '<button class="small danger" data-drop-template="' + esc(id) + '">delete</button></li>';
-    }).join('') + '</ul></div>';
-  }
-  function reinsCard(r) {
-    if (!r) return '<div class="card" id="reins-card"><h2>Reins (subscriptions)</h2><p class="muted">Checking %reins on this ship\u2026</p></div>';
-    var cfg = r.config || {};
-    var hosts = Array.isArray(r.hosts) ? r.hosts : [];
-    var hostSummary = !r.available
-      ? 'Not installed on this ship.'
-      : (!hosts.length ? 'Installed, no online hosts reported.' : hosts.map(function (h) {
-          var ags = Array.isArray(h.agents) && h.agents.length ? ' (' + h.agents.join(', ') + ')' : '';
-          return h.ship + ' [' + (h.harness || 'unknown') + ']' + ags;
-        }).join('; '));
-    var targetLine = r.active_target
-      ? 'Active target: <code>' + esc(r.active_target.host) + '</code> / <code>' + esc(r.active_target.agent) + '</code>.'
-      : (r.note ? esc(r.note) : '');
-    return '<div class="card" id="reins-card"><h2>Reins (subscriptions)</h2>' +
-      '<p class="muted">Route Orrery AI calls (generator, text dumps, instruct, refine, readers, brief) through your ship\'s <code>%reins</code> harnesses to use your Claude/agent subscriptions instead of OpenRouter credits.</p>' +
-      '<p class="muted">' + esc(hostSummary) + (targetLine ? ' ' + targetLine : '') + '</p>' +
-      '<p><label class="box"><input type="checkbox" name="enabled"' + (cfg.enabled ? ' checked' : '') + '> use Reins for Orrery AI</label> ' +
-      '<label class="box"><input type="checkbox" name="fallback_openrouter"' + (cfg.fallback_openrouter !== false ? ' checked' : '') + '> fall back to OpenRouter / Armillary if offline</label></p>' +
-      '<p><label class="field">host <input name="host" value="' + esc(cfg.host || '') + '" placeholder="auto from dispatch"></label> ' +
-      '<label class="field">agent <input name="agent" value="' + esc(cfg.agent || '') + '" placeholder="auto (claude-code)"></label></p>' +
-      '<p><label class="field">model <input name="model" value="' + esc(cfg.model || '') + '" placeholder="default"></label> ' +
-      '<label class="field">account <input name="account" value="' + esc(cfg.account || '') + '" placeholder="auto"></label></p>' +
-      '<p><button data-save-reins="1">save Reins</button> <button class="small" data-test-reins="1">test Reins</button> <span id="reins-test-out" class="muted"></span></p></div>';
   }
   var DUMP_SAYS = { processing: ['Reading\u2026', 'a'], filed: ['Filed', 'g'], error: ['Not read', 'r'], needs_target: ['Needs you', 'w'] };
   function dumpSays(status) { var w = DUMP_SAYS[status || 'filed']; return w ? wcPill(w[0], w[1]) : wcPill(status); }
@@ -1169,36 +665,6 @@
     }
     return out + '</div>';
   }
-  function dumpView(dumps, state) {
-    var bodies = (state && Array.isArray(state.bodies)) ? state.bodies : [];
-    var sits = bodies.filter(function (b) { return b.kind === 'situation' || b.kind === 'activity'; })
-      .sort(function (a, b) { return String(a.name || a.id).localeCompare(String(b.name || b.id)); });
-    var optHtml = '<option value="">Auto-detect (or create new situation)</option>' + sits.map(function (b) {
-      return '<option value="' + esc(b.id) + '">' + esc((b.name || b.id) + ' (' + b.id + ')') + '</option>';
-    }).join('');
-    return '<h1>Dump text</h1>' +
-      '<div class="card" id="dump-form"><h2>Paste transcript, chat log, or notes</h2>' +
-      '<p class="muted">Drop raw text (up to 256 KB) here. Orrery routes it to the right situation, creates a new one if needed, or prompts you below when it is not sure.</p>' +
-      '<p><label class="field">kind <select name="kind"><option value="transcript">Meeting transcript</option><option value="chat-log">Chat log</option><option value="notes">Notes</option><option value="email">Email thread</option></select></label> ' +
-      '<label class="field">title <input name="title" placeholder="optional"></label> ' +
-      '<label class="field">target <select name="target">' + optHtml + '</select></label></p>' +
-      '<p><textarea id="dump-text" name="text" rows="10" placeholder="Paste text here, or drop a .txt / .md / .vtt file\u2026"></textarea></p>' +
-      '<p><button data-dump-send="1">process text</button> <input type="file" data-dump-file="1" accept=".txt,.md,.vtt,.srt,.log,text/plain" aria-label="load text file"></p></div>' +
-      '<div id="dump-lists">' + dumpLists(dumps, state) + '</div>';
-  }
-  function settings(schema, policy, generator, last, reconcile, telegram, telegramLast, execLast, chat, chatLast, dms, channels, calLast, mail, mailLast, briefLast, read, readLast, reasons, tally, corrections, travel, travelLast, week) {
-    var ow = week && week.owners;
-    var coLink = '<div class="card"><h2>Co-owner ships</h2><p class="muted">' +
-      (ow && ow.mode === 'delegate'
-        ? 'This ship is connected as a co-owner to <code>' + esc(ow.primary || '') + '</code>. '
-        : 'Give other ships you control full owner access to this Orrery. ') +
-      '<a href="#sharing">Manage co-owner ships on Sharing</a>.</p></div>';
-    return '<h1>Settings</h1>' + coLink + prefsCard(schema, reasons) + correctionsCard(corrections) + '<div id="rules-slot">' + rulesCard(policy) + '</div><div id="templates-slot">' + templatesCard(week && week.templates) + '</div><div id="reins-slot">' + reinsCard(week && week.reins) + '</div>' + armillaryCard(week && week.armillary) + generatorCard(generator, last) + qualityCard(tally) + reconcileCard(reconcile) + executorCard(execLast, calLast, policy) + travelCard(travel, travelLast) + weekCard(week) + telegramCard(telegram, telegramLast) + chatCard(chat, chatLast, dms, channels) + mailCard(mail, mailLast) + readCard(read, readLast) + browsingCard(week && week.browsing, week && week.browsingLast, week && week.browsingInterests) + briefCard(briefLast) + transferCard(ow) +
-      '<div class="card"><h2>schema.json</h2><textarea id="schema" aria-label="schema.json">' + esc(JSON.stringify(schema, null, 2)) + '</textarea>' +
-      '<p><button data-save="schema">save schema</button></p></div>' +
-      '<div class="card"><h2>policy.json</h2><textarea id="policy" aria-label="policy.json">' + esc(JSON.stringify(policy, null, 2)) + '</textarea>' +
-      '<p><button data-save="policy">save policy</button></p></div>';
-  }
 
   // a key's scope in words: what it sees, what it may propose, whether it
   // writes, and whether it may file the sensitive attributes it never reads
@@ -1292,51 +758,12 @@
       return n[k] + ' ' + plural(k, n[k]);
     }).join(', ');
   }
-  function spheres(state) {
-    state = state || {};
-    var all = state.bodies || [], byId = {};
-    all.forEach(function (b) { byId[b.id] = b; });
-    var rowsOf = function (b) { var v = b.attrs && b.attrs.sphere; return !v ? [] : Array.isArray(v) ? v : [v]; };
-    var refOf = function (r) { return r && r.value && typeof r.value === 'object' ? String(r.value.ref || '') : ''; };
-    var list = all.filter(function (b) { return b.kind === 'sphere'; });
-    if (!byId['sphere/home']) list.unshift({ id: 'sphere/home', kind: 'sphere', name: 'Home', attrs: {} });
-    list.sort(function (a, b) { return a.id === 'sphere/home' ? -1 : b.id === 'sphere/home' ? 1 : String(a.name).localeCompare(String(b.name)); });
-    var waiting = (state.actions || []).filter(function (a) { return a.kind === 'fact' && a.status === 'proposed' && a.payload && a.payload.attr === 'sphere'; });
-    var unfiled = all.filter(function (b) { return b.kind !== 'sphere' && b.kind !== 'note' && b.id !== 'person/me' && !rowsOf(b).length; }).length;
-    var live = all.filter(function (b) { var p = b.kind === 'situation' && phase(b); return p && p !== 'over' && p !== 'closed' && p !== 'cancelled'; });
-    var out = '<h1>Spheres</h1><p class="muted">The parts of your life. Whatever is filed under none is home\'s. ' +
-      'What a model files under a sphere waits for you in the Inbox until you have confirmed three there.</p>' +
-      '<div id="pairing-card"></div>';
-    list.forEach(function (s) {
-      var members = all.filter(function (b) { return rowsOf(b).some(function (r) { return refOf(r) === s.id; }); });
-      var asks = waiting.filter(function (a) { return a.payload.value && a.payload.value.ref === s.id; });
-      var summary = s.attrs && s.attrs.summary && s.attrs.summary.value;
-      var sits = live.filter(function (b) { return situationSpheres(b, byId).indexOf(s.id) >= 0; }).map(function (b) { return b.id; });
-      var others = members.filter(function (b) { return b.kind !== 'situation'; });
-      out += '<div class="card"><h2>' + esc(s.name || s.id) + '</h2>' + (summary ? '<p>' + esc(summary) + '</p>' : '');
-      if (sits.length) out += situationCards(sits, state, 12);
-      else if (!others.length) out += '<p class="muted">' + (s.id === 'sphere/home' ? 'Nothing filed here by name.' : 'Nothing filed here yet.') + '</p>';
-      else out += '<p class="muted">No open situations.</p>';
-      if (others.length) {
-        out += '<details><summary class="muted">' + esc(kindCounts(others)) + ' filed here</summary><ul>' + others.map(function (b) {
-          var r = rowsOf(b).filter(function (x) { return refOf(x) === s.id; })[0] || {};
-          return '<li><a href="#body/' + esc(b.id) + '">' + esc(b.name || b.id) + '</a> <span class="muted">' + esc(b.kind) + ' &middot; filed by ' + esc(r.by || '') + '</span></li>';
-        }).join('') + '</ul></details>';
-      }
-      if (s.id === 'sphere/home' && unfiled) out += '<p class="muted">And ' + unfiled + ' more under no sphere.</p>';
-      if (asks.length) out += '<p><a href="#inbox">' + asks.length + ' waiting for you</a>: ' + asks.map(function (a) { return namedText(a.title, byId); }).join('; ') + '</p>';
-      out += '<p><a href="#body/' + esc(s.id) + '">share or stop sharing it</a> &middot; <a href="#sharing">all sharing</a></p>';
-      out += '</div>';
-    });
-    return out;
-  }
 
   function seg(id) { return String(id).split('/').map(encodeURIComponent).join('/'); }
 
   // ==== the frame ====
   // The shared pieces every area uses. Each is finished here and one line
-  // says what it is for. The areas below add to their own block and leave
-  // these alone.
+  // says what it is for.
 
   // the seven areas in the order the sidebar and the phone bar show them
   var AREAS = [
@@ -1401,8 +828,8 @@
     explore: ['world', 'everything'], bodies: ['world', 'everything'], dump: ['capture', 'dump'],
     spheres: ['sharing', 'spheres'], sharing: ['sharing', 'spheres'], keys: ['sharing', 'keys'],
   });
-  // route(hash) -> { area, tab, name, id }. name is the old view name, for
-  // the screens not yet redone. An address nobody knows opens Today.
+  // route(hash) -> { area, tab, name, id }. name picks the screen's
+  // requests and drawing; an old address keeps its own. An address nobody knows opens Today.
   function route(hash) {
     var h = String(hash || '').replace(/^#/, '');
     if (h.indexOf('body/') === 0) { var bid = h.slice(5); return { area: 'world', tab: bid.split('/')[0], name: 'body', id: bid }; }
@@ -1471,13 +898,6 @@
   })();
   // mayWrite(owners): false on a co-owner ship whose main ship is silent
   function mayWrite(ow) { return !(ow && ow.mode === 'delegate' && (ow.error || ow.permission_wait)); }
-  // mainOnly(owners, html): on a co-owner ship, turns every control in html
-  // off and says that the main ship does it; the main ship's html is left
-  function mainOnly(ow, h) {
-    if (!ow || ow.mode !== 'delegate') return h;
-    return String(h).replace(/<(button|input|select|textarea)(?=[\s>])/g, '<$1 disabled') +
-      '<p class="muted">Only the main ship <code>' + esc(ow.primary || '') + '</code> can do this.</p>';
-  }
 
   // one block of the raw beacon stream: only its "event:" and "data:"
   // lines carry anything
@@ -1813,30 +1233,21 @@
     if (rn.length) out += '<details class="look"><summary>' + rn.length + ' upcoming renewal' + (rn.length === 1 ? '' : 's') + '</summary><ul>' + rn.map(function (x) { return '<li><a href="#body/' + esc(x.id) + '">' + esc(x.name || x.id) + '</a> <span class="muted">renews ' + esc(x.renews_on || '') + (x.amount ? ' \u00b7 ' + esc(x.amount) : '') + '</span></li>'; }).join('') + '</ul></details>';
     return out + '</div>';
   }
-  function explore(state, acts, rec, verdicts, now, facts) {
-    return '<h1>Explore</h1>' +
-      '<div class="card"><h2>Search</h2>' + searchCard(null, '') + '</div>' +
-      '<div class="card"><h2>Needs a look</h2><div id="look">' + needsLook(state, acts, rec, verdicts, now) + '</div><div id="radar-slot"></div></div>' +
-      '<div class="card"><h2>What the ship knows</h2>' + exploreTable(state, exploreFilter, now) + '</div>' +
-      '<div class="card"><h2>Facts, where they came from</h2>' + factsCard(state, facts, factsFilter) + '</div>' +
-      '<div class="card"><h2>The parts</h2><div id="parts">' + partsCard(rec, verdicts) + '</div></div>';
-  }
 
   var render = {
     phase: phase,
     // the frame
-    AREAS: AREAS, icon: icon, tabs: tabs, tabList: tabList, card: card, dialog: dialog, waitLine: waitLine, keepForm: keepForm, isCurrent: isCurrent, tokenOf: tokenOf, tabCache: tabCache, mayWrite: mayWrite, mainOnly: mainOnly, needs: needs,
-    yesCount: yesCount, explore: explore, searchCard: searchCard, searchResults: searchResults, prepCard: prepCard, radarCard: radarCard, needsLook: needsLook, exploreTable: exploreTable, exploreRows: exploreRows, partsCard: partsCard, exploreFilter: exploreFilter,
+    AREAS: AREAS, icon: icon, tabs: tabs, tabList: tabList, card: card, dialog: dialog, waitLine: waitLine, keepForm: keepForm, isCurrent: isCurrent, tokenOf: tokenOf, tabCache: tabCache, mayWrite: mayWrite, needs: needs,
+    yesCount: yesCount, searchCard: searchCard, searchResults: searchResults, prepCard: prepCard, radarCard: radarCard, needsLook: needsLook, exploreTable: exploreTable, exploreRows: exploreRows, partsCard: partsCard, exploreFilter: exploreFilter,
     factsCard: factsCard, factsRows: factsRows, factsQuery: factsQuery,
-    bodies: bodies, body: body, inbox: inbox, settings: settings, keys: keys, spheres: spheres, locationCard: locationCard, pairingCard: pairingCard, browsingCard: browsingCard, transferCard: transferCard, ownersCard: ownersCard, ownerBanner: ownerBanner, importPreview: importPreview, byWho: byWho, sharing: sharing, bodySharingCard: bodySharingCard, forWhom: forWhom, assignBox: assignBox,
+    inbox: inbox, keys: keys, locationCard: locationCard, pairingCard: pairingCard, ownersCard: ownersCard, ownerBanner: ownerBanner, importPreview: importPreview, byWho: byWho, bodySharingCard: bodySharingCard, forWhom: forWhom, assignBox: assignBox,
     personPicker: personPicker, matchScore: matchScore, pickMatches: pickMatches, pickList: pickList, payloadLine: payloadLine, namedText: namedText, esc: esc, fmtValue: fmtValue,
-    seg: seg, route: route, sseEvent: sseEvent, graphOf: graphOf, nodePane: nodePane, edgePane: edgePane, dupesOf: dupesOf, tidyCard: tidyCard, prefsCard: prefsCard, rulesCard: rulesCard, templatesCard: templatesCard, reinsCard: reinsCard, dumpView: dumpView, dumpLists: dumpLists, dumpOpen: dumpOpen, qualityCard: qualityCard, correctionsCard: correctionsCard, instructBox: instructBox, notTrue: notTrue,
+    seg: seg, route: route, sseEvent: sseEvent, graphOf: graphOf, nodePane: nodePane, edgePane: edgePane, dupesOf: dupesOf, tidyCard: tidyCard, dumpLists: dumpLists, dumpOpen: dumpOpen, instructBox: instructBox, notTrue: notTrue,
   };
   // ==== areas, drawing half ====
-  // One block for each area. The lane that fills an area edits only its own
-  // block: the drawing functions it adds (pure, they take data and return
-  // html), its SCREEN, TABS and NEEDS entries, and its exports. Functions
-  // that were already here stay where they are and are exported above.
+  // One block for each area. A block holds
+  // the area's drawing functions (pure, they take data and return html),
+  // its SCREEN, TABS and NEEDS entries, and its exports.
 
   // ---- area: today and inbox ----
   SCREEN.today = function () { return 'today'; };
@@ -2493,6 +1904,10 @@
       })) + (mem.length > shown.length ? '<p class="hint">And ' + (mem.length - shown.length) + ' more.</p>' : '') +
         '<p class="hint">Private facts, sensitive facts and facts from other ships never cross. See What stays here.</p>');
     }
+    var about = shOpenSituations(m.state, id).filter(function (b) { return mem.indexOf(b) < 0; });
+    if (about.length) out += card('Open situations about what is here', shRows(about.map(function (b) {
+      return shRow('situation', '<a href="#body/' + esc(b.id) + '">' + esc(b.name || b.id) + '</a>', 'Filed nowhere, so it is shared with Home, not with this sphere.', shBtn('Move', 's', 'data-sh-file="' + esc(b.id) + '" data-sphere="sphere/home"'));
+    })));
     if (id === 'sphere/home') {
       var loose = shLoose(m.state);
       if (loose.length) out += card('Filed nowhere: ' + shPlural(loose.length, 'thing'), '<p>They are in Home only because they are filed nowhere, and everyone Home is shared with can see them. File the ones that are not for Home somewhere else.</p>' +
@@ -3077,7 +2492,11 @@
   }
   function thingWho(v, st) {
     var named = index(st), seen = Object.create(null), rows = [];
-    (v.involved || []).forEach(function (id) { if (!seen[id]) { seen[id] = 1; rows.push(wcRow('i:' + (named[id] ? named[id].kind : 'situation'), esc(wcName(st, id)), 'Involved in', '', '#body/' + id)); } });
+    soonest(v.involved, st).forEach(function (b) {
+      if (seen[b.id]) return;
+      seen[b.id] = 1;
+      rows.push(wcRow('i:' + (b.kind || 'situation'), esc(wcName(st, b.id)), 'Involved in' + (named[b.id] ? ', ' + esc(phase(b)) + (startOf(b) ? ' ' + fmtTime(startOf(b)) : '') : ''), '', '#body/' + b.id));
+    });
     Object.keys(v.attrs || {}).sort().forEach(function (a) {
       attrRows(v, a).forEach(function (r) {
         var ref = r.value && typeof r.value === 'object' && typeof r.value.ref === 'string' ? r.value.ref : '';
@@ -3784,8 +3203,8 @@
       (ex.missing || []).map(function (m) { return '<div class="bad">The ' + esc(m) + ' desk is not installed. What it would carry out stays approved for another executor.</div>'; }).join('') + setNotes(ex);
     var lines = [
       ['Proposals', g.at, g.skipped ? 'Skipped' : pass(g, function (l) { return (l.filed || 0) + ' filed, ' + (l.dropped || 0) + ' dropped'; }), 'data-generate="1"', setNotes(g)],
-      ['Clean-up', rc.at, (rc.times || 0) + ' time rows fixed, ' + (rc.proposed || 0) + ' merges proposed, ' + (rc.merged || 0) + ' merged, ' + (rc.retired || 0) + ' retired, ' + (rc.pruned || 0) + ' pruned', 'data-reconcile="1"'],
-      ['Carrying out', ex.at, ex.acted_at ? (ex.claimed || 0) + ' claimed, ' + (ex.sent || 0) + ' sent, ' + (ex.placed || 0) + ' placed, ' + (ex.ticked || 0) + ' todos ticked, ' + (ex.deleted || 0) + ' deleted, ' + (ex.moved || 0) + ' moved' : 'Nothing done yet', 'data-exec-wake="1"', exMore],
+      ['Clean-up', rc.at, (rc.times || 0) + ' time rows fixed, ' + ((rc.activities || []).length ? 'activities made: ' + esc(rc.activities.join(', ')) + ', ' : '') + (rc.people_made || 0) + ' people made, ' + (rc.participants || 0) + ' participants added, ' + (rc.proposed || 0) + ' merges proposed, ' + (rc.merged || 0) + ' merged, ' + (rc.retired || 0) + ' retired, ' + (rc.pruned || 0) + ' pruned', 'data-reconcile="1"'],
+      ['Carrying out', ex.at, ex.acted_at ? (ex.claimed || 0) + ' claimed, ' + (ex.sent || 0) + ' sent, ' + (ex.placed || 0) + ' placed, ' + (ex.ticked || 0) + ' todos ticked, ' + (ex.deleted || 0) + ' deleted, ' + (ex.moved || 0) + ' moved, ' + (ex.closed || 0) + ' tasks closed from the calendar, ' + (ex.adopted || 0) + ' todos adopted' : 'Nothing done yet', 'data-exec-wake="1"', exMore],
       ['Calendar', cal.at, (cal.events || 0) + ' events on the calendar' + (cal.acted_at ? ', ' + (cal.made || 0) + ' bodies made, ' + (cal.rows || 0) + ' facts, ' + (cal.cancelled || 0) + ' cancelled' : ''), ''],
       ['Telegram', tl.at, down(tl) + esc(tl.outcome || '') + (tl.read_today ? '. Read today: ' + tl.read_today : ''), 'data-wake="1"', setNotes(tl)],
       ['Chat', cl.at, down(cl) + (cl.changed || 0) + ' messages, read ' + (cl.read || 0) + ', filed ' + (cl.filed || 0), 'data-chat-wake="1"', setNotes(cl)],
@@ -4345,7 +3764,6 @@
     extrasP = Promise.all([api('/actions?status=all'), api('/explore')]).then(function (d) { extrasP = null; extrasHeld = d; extrasAt = Date.now(); return d; }, function (e) { extrasP = null; throw e; });
     return extrasP;
   }
-  function exploreRec(ex) { return Object.assign({}, ex.records || {}, { trail: ex.trail || {} }); }
   // the facts card's last answer, and a new one asked for on a press
   var factsHeld = null;
   function fetchFacts() {
@@ -4408,7 +3826,7 @@
       // the very answer drawn already needs no drawing again; asked before
       // the answer is kept below, or every answer would look drawn
       var again = seen[v.here] === d && drawn === v.here;
-      var s = v.name === 'body' ? d[1] : (v.name === 'explore' || v.name === 'sharing' || v.name === 'today' || v.name === 'inbox:history') ? d[0] : (v.name === 'bodies' || v.name.indexOf('inbox') === 0 || v.name === 'spheres') ? d : null;
+      var s = v.name === 'body' ? d[1] : (v.name === 'sharing' || v.name === 'today' || v.name === 'inbox:history') ? d[0] : (v.name === 'bodies' || v.name === 'explore' || v.name.indexOf('inbox') === 0 || v.name === 'spheres') ? d : null;
       if (!s) s = stateOfView(v, d);
       if (awaitMove > 0 && s) {
         var still = awaitGone ? (s.bodies || []).some(function (x) { return awaitGone.indexOf(x.id) >= 0; }) : s.rev === before;
@@ -4537,119 +3955,10 @@
       return '<span role="option" data-pick="' + esc(d.v) + '" data-pick-text="' + esc(d.t) + '" class="pick' + (i === 0 ? ' on' : '') + '">' + esc(d.t) + (also ? ' <span class="muted">' + also + '</span>' : '') + '</span>';
     }).join('');
   }
-  function personOptions(people, blank) {
-    return (blank ? '<option value="">' + esc(blank) + '</option>' : '') +
-      people.map(function (p) { return '<option value="' + esc(p.ship || p.id) + '">' + esc(p.name || p.id) + (p.ship ? ' (' + esc(p.ship) + ')' : '') + '</option>'; }).join('');
-  }
   function modeSelect(name) {
     return '<select name="' + name + '"><option value="edit">they can edit</option><option value="read">read only</option></select>';
   }
-  function lastLine(row) {
-    row = row || {};
-    return (row.last ? 'last read ' + fmtTime(row.last) : 'not read yet') + (row.error ? ' &middot; <span class="bad">' + esc(row.error) + '</span>' : '');
-  }
   function obj(x) { return x && typeof x === 'object' && !Array.isArray(x) ? x : {}; }
-  function sharing(state, shares, loc, pairs, policy, priv, owners) {
-    shares = obj(shares);
-    var spheresHere = ((state && state.bodies) || []).filter(function (b) { return b.kind === 'sphere'; });
-    if (!spheresHere.some(function (s) { return s.id === 'sphere/home'; })) spheresHere.unshift({ id: 'sphere/home', name: 'Home' });
-    var people = shipPeople(state);
-    var follows = obj(shares.sphere_follows), sphereShares = obj(shares.sphere_shares);
-    var out = '<h1>Sharing</h1><p class="muted">What you share with other ships, what they share with you, and what you are asked. ' +
-      'A sphere shares every body in it, both ways when they can edit; a body or a situation can be shared alone.</p>' +
-      ownersCard(owners, state);
-    // waiting for you: offers, and matches to pair
-    var sOffers = Object.keys(obj(shares.sphere_offers)).map(function (k) { return obj(shares.sphere_offers[k]); });
-    var bOffers = Object.keys(obj(shares.offers)).map(function (k) { return obj(shares.offers[k]); });
-    out += '<div class="card" id="sharing-waiting"><h2>Waiting for you</h2>';
-    if (!sOffers.length && !bOffers.length && !(pairs || []).length) out += '<p class="muted">Nothing waiting.</p>';
-    if (sOffers.length || bOffers.length) {
-      out += '<ul>' + sOffers.map(function (o) {
-        var at = 'data-host="' + esc(o.host) + '" data-sphere="' + esc(o.sphere) + '"';
-        return '<li>The sphere <strong>' + esc(o.name || o.sphere) + '</strong> from ' + esc(nameOfShip(o.host, state)) + ' <span class="muted">' + (o.mode === 'edit' ? 'you can edit' : 'read only') + ', lands on a new sphere here</span> ' +
-          '<button class="small" data-accept-sphere="1" ' + at + '>accept</button> <button class="small danger" data-decline-sphere="1" ' + at + '>decline</button></li>';
-      }).join('') + bOffers.map(function (o) {
-        var at = 'data-host="' + esc(o.host) + '" data-id="' + esc(o.id) + '"';
-        return '<li><strong>' + esc(o.name || o.id) + '</strong> <span class="muted">' + esc(o.id) + '</span> from ' + esc(nameOfShip(o.host, state)) + ' <span class="muted">' + (o.mode === 'edit' ? 'you can edit' : 'read only') + '</span> ' +
-          '<button class="small" data-accept-body="1" ' + at + '>accept</button> <button class="small danger" data-decline-body="1" ' + at + '>decline</button></li>';
-      }).join('') + '</ul>';
-    }
-    out += '</div>' + pairingCard(pairs);
-    // spheres you share; the feed kept back for a host is part of following
-    var backFor = {};
-    Object.keys(follows).forEach(function (k) { var f = obj(follows[k]); if (f.role === 'peer') backFor[f.local + '|' + f.host] = true; });
-    out += '<div class="card" id="sharing-spheres"><h2>Spheres you share</h2>';
-    var mine = Object.keys(sphereShares).filter(function (s) { return Object.keys(obj(sphereShares[s])).some(function (ship) { return !backFor[s + '|' + ship]; }); });
-    if (!mine.length) out += '<p class="muted">No sphere shared yet.</p>';
-    else out += '<ul>' + mine.map(function (s) {
-      var ships = Object.keys(obj(sphereShares[s])).filter(function (ship) { return !backFor[s + '|' + ship]; });
-      return '<li>' + bodyLink(s, state) + ' with ' + ships.map(function (ship) {
-        var reading = Object.keys(follows).map(function (k) { return obj(follows[k]); }).filter(function (f) { return f.role === 'host' && f.local === s && f.host === ship; })[0];
-        return esc(nameOfShip(ship, state)) + ' <span class="muted">' + (sphereShares[s][ship] === 'edit' ? 'can edit' : 'read only') +
-          (reading ? ' &middot; their edits: ' + lastLine(reading) : '') + refusedText(shares, s, ship) + '</span> <button class="small danger" data-unshare-sphere="' + esc(s) + '" data-ship="' + esc(ship) + '">stop</button>';
-      }).join('; ') + '</li>';
-    }).join('') + '</ul>';
-    if (!people.length) out += '<p class="muted">To share, add a person with their ship: a person body with a ship.</p>';
-    else out += '<div id="share-sphere-form"><p><label class="field">sphere <select name="sphere"><option value="">choose a sphere</option>' + spheresHere.map(function (s) { return '<option value="' + esc(s.id) + '">' + esc(s.name || s.id) + (s.id === 'sphere/home' ? ' (every body filed under none)' : '') + '</option>'; }).join('') + '</select></label> ' +
-      '<label class="field">with ' + personPicker('ship', people, { ships: true }) + '</label> <label class="field">' + modeSelect('mode') + '</label> ' +
-      '<button data-share-sphere="1">share the sphere</button></p>' +
-      '<p class="muted">Sharing Home shares every body filed under no sphere. They are offered it and must accept; what is kept private, and sensitive attributes, stay here.</p></div>';
-    out += '</div>';
-    // spheres shared with you
-    var theirs = Object.keys(follows).map(function (k) { return obj(follows[k]); }).filter(function (f) { return f.role === 'peer'; });
-    out += '<div class="card" id="sharing-followed"><h2>Spheres shared with you</h2>';
-    if (!theirs.length) out += '<p class="muted">None.</p>';
-    else out += '<ul>' + theirs.map(function (f) {
-      var waiting = (f.pending || []).length;
-      return '<li>' + bodyLink(f.local, state) + ' from ' + esc(nameOfShip(f.host, state)) + ' <span class="muted">' + (f.mode === 'edit' ? 'you can edit' : 'read only') + ' &middot; ' + lastLine(f) +
-        (waiting ? ' &middot; ' + waiting + ' to pair' : '') + '</span> <button class="small" data-sync="1">read now</button> ' +
-        '<button class="small danger" data-sphere-leave="1" data-host="' + esc(f.host) + '" data-sphere="' + esc(f.sphere) + '">leave</button></li>';
-    }).join('') + '</ul>';
-    out += '</div>';
-    // bodies, alone
-    var bShares = obj(shares.shares), accepted = obj(shares.accepted);
-    out += '<div class="card" id="sharing-bodies"><h2>Bodies shared alone</h2>';
-    var bIds = Object.keys(bShares).filter(function (id) { return Object.keys(obj(bShares[id])).length; });
-    var acc = Object.keys(accepted).map(function (k) { return obj(accepted[k]); });
-    if (!bIds.length && !acc.length) out += '<p class="muted">None. Share a body from its page.</p>';
-    var viaSit = function (id, ship) { return Object.keys(obj(obj(shares.situation_shares)[id])).some(function (p) { return obj(shares.situation_shares[id][p]).ship === ship; }); };
-    if (bIds.length) out += '<h3>You share</h3><ul>' + bIds.map(function (id) {
-      return '<li>' + bodyLink(id, state) + ' with ' + Object.keys(obj(bShares[id])).map(function (ship) {
-        return esc(nameOfShip(ship, state)) + ' <span class="muted">' + (bShares[id][ship] === 'edit' ? 'can edit' : 'read only') + refusedText(shares, id, ship) + '</span> ' +
-          (viaSit(id, ship) ? '<span class="muted">through the situation\'s shared-with; remove them on its page</span>'
-            : '<button class="small danger" data-unshare-body="' + esc(id) + '" data-ship="' + esc(ship) + '">stop</button>');
-      }).join('; ') + '</li>';
-    }).join('') + '</ul>';
-    if (acc.length) out += '<h3>Shared with you</h3><ul>' + acc.map(function (r) {
-      return '<li>' + bodyLink(r.target || r.id, state) + ' from ' + esc(nameOfShip(r.host, state)) + ' <span class="muted">' + (r.mode === 'edit' ? 'you can edit' : 'read only') + ' &middot; ' + lastLine(r) + '</span> ' +
-        '<button class="small danger" data-leave-body="1" data-host="' + esc(r.host) + '" data-id="' + esc(r.id) + '">leave</button></li>';
-    }).join('') + '</ul>';
-    out += '</div>';
-    // situations, alone
-    var sits = obj(shares.situation_shares);
-    var sitIds = Object.keys(sits);
-    out += '<div class="card" id="sharing-situations"><h2>Situations shared alone</h2>';
-    if (!sitIds.length) out += '<p class="muted">None. Share a situation from its page; it ends a day after the situation does.</p>';
-    else out += '<ul>' + sitIds.map(function (sid) {
-      var who = obj(sits[sid]);
-      return '<li>' + bodyLink(sid, state) + ': ' + Object.keys(who).map(function (p) {
-        var e = obj(who[p]);
-        return bodyLink(p, state) + ' <span class="muted">' + (e.ship ? 'on their orrery' : e.via ? 'invited by ' + esc(e.via === 'mail' ? 'email' : e.via) : esc(e.note || 'not reached')) + '</span>';
-      }).join('; ') + '</li>';
-    }).join('') + '</ul>';
-    out += '</div>';
-    // location, the pushes, private rows
-    out += locationCard(loc);
-    var widen = obj(policy).peer_push === 'all';
-    out += '<div class="card" id="sharing-pushes"><h2>What reaches your phone</h2><p class="muted">Everything shared replicates; this is only what is pushed.</p>' +
-      '<p><label class="box"><input type="radio" name="peer_push" value="asks"' + (widen ? '' : ' checked') + '> only what asks something of me: a task for me, a leg that is now mine</label></p>' +
-      '<p><label class="box"><input type="radio" name="peer_push" value="all"' + (widen ? ' checked' : '') + '> every change</label></p>' +
-      '<p><button data-save-peer-push="1">save</button></p></div>';
-    var n = ((obj(priv).ids) || []).length;
-    out += '<div class="card"><h2>Kept to yourself</h2><p class="muted">' + (n ? n + (n === 1 ? ' row is' : ' rows are') + ' kept to yourself: never in a shared sphere\'s feed.' : 'No row is kept to yourself.') +
-      ' Each body page lets you keep a row to yourself, or share it again.</p></div>';
-    return out;
-  }
   // an offer the other ship refused, and why (version 126); an offer it
   // took, or an orrery too old to answer, says nothing
   function refusedText(shares, ref, ship) {
@@ -5835,8 +5144,7 @@
 
   // ==== areas, app half ====
   // One block for each area, with its DRAW entry (draws a screen from its
-  // answers) and its click handlers. The lane that fills an area edits only
-  // its own block. A click handler listens on view and checks its own
+  // answers) and its click handlers. A click handler listens on view and checks its own
   // data attributes, as the handlers above do.
 
   // ---- area: today and inbox ----
@@ -6393,12 +5701,6 @@
   });
 
   // ---- area: world ----
-  function drawExplore(v, d, show) {
-    var ex = d[2] || {};
-    var drewEx = show(explore(d[0], d[1], exploreRec(ex), ex.verdicts || {}, undefined, factsHeld));
-    if (drewEx) fillRadar();
-    return drewEx;
-  }
   // looking back: the state as of an earlier time, held while World is open
   var worldAsOf = null, mapKind = 'all', mapHeld = null;
   function findState(d) {
@@ -6916,8 +6218,6 @@
       post('/templates/' + seg(tmplEdit.id || templateId(tmplEdit.name, tmplEdit.held)), tmpl, 'PUT').then(function () { closeDialog(); say('template saved'); fillTemplates(); }).catch(function (err) { b.disabled = false; formError(String(err.message || err)); });
     }
   });
-  // clicks: settings
-
   loadOwners().then(function () { refresh(true); });
   api('/dumps').then(updateDumpBadge).catch(function () {});
   stream();
