@@ -3812,7 +3812,7 @@
       if (path === '/actions?status=all') return exploreExtras().then(function (x) { return x[0]; });
       if (path === '/explore') return exploreExtras().then(function (x) { return x[1]; });
       if (path === '/owners') return loadOwners();
-      if (path === '/settings' && v.name === 'today') return todaySettings();
+      if (path === '/settings' && v.name === 'today') return todaySoon();
       var p = api(path);
       return v.name === 'sharing' && SOFT[path] !== undefined ? p.catch(function () { return SOFT[path]; }) : p;
     }
@@ -5169,6 +5169,14 @@
     todayP = api('/settings').then(function (d) { todayP = null; todayHeld = d; todayAt = Date.now(); todayMode = mode; return d; }, function (e) { todayP = null; return todayHeld || {}; });
     return todayP;
   }
+  // Today is drawn from the state at once; the first read of the settings
+  // takes the ship seconds, and its parts are drawn in when it answers
+  function todaySoon() {
+    var had = todayHeld, p = todaySettings();
+    if (had) return p;
+    p.then(function () { if (todayHeld && viewNow().name === 'today') refresh(); });
+    return Promise.resolve({});
+  }
   // the bar: its mode, what was typed, the wait in progress and the last answer
   var barMode = 'find', barText = '', barBusy = null, barResult = null, barTimer = 0, focusBar = false;
   var inboxOpen = Object.create(null);
@@ -5721,7 +5729,7 @@
   // the state the screen shows: the look back, or what this view was drawn from
   function drawnState() { return worldAsOf ? worldAsOf.state : findState(seen[viewNow().here]) || lastState; }
   // the screens of mine that carry the state, so the page's one copy of it follows them
-  var STATE_VIEWS = { wsituations: 1, wgraph: 1, weverything: 1, wwatches: 1, wmap: 1, wfacts: 1, wlook: 1, wtidy: 1, cpages: 1 };
+  var STATE_VIEWS = { wsituations: 1, wgraph: 1, weverything: 1, wwatches: 1, wmap: 1, wfacts: 1, wlook: 1, wtidy: 1, cpages: 1, dump: 1 };
   function stateOfView(v, d) { return STATE_VIEWS[v.name] ? findState(d) : null; }
   // the whole of World: each tab drawn from its answers by worldTab, so the
   // tab on the bar and the screen are always the same

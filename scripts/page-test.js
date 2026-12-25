@@ -1751,4 +1751,10 @@ const btn = (id) => ({ tagName: 'BUTTON', dataset: { shLook: '1', sphere: id } }
 ok('a dialog gives focus back to the same button in a new drawing, or to none', twin(btn('b'), redrawn) === redrawn[2] && twin(btn('c'), redrawn) === undefined
   && src.includes("dlgEl.addEventListener('close'"));
 
+const soon = (held) => { let drew = 0; const f = new Function('todayHeld', 'todaySettings', 'viewNow', 'refresh', src.slice(src.indexOf('function todaySoon()'), src.indexOf("// the bar: its mode, what was typed")) + ' return todaySoon();');
+  const out = f(held, () => ({ then: (g) => { g(); return 'waits'; } }), () => ({ name: 'today' }), () => { drew += 1; }); return [out, drew]; };
+ok('Today does not wait for the settings the first time, and waits for nothing it holds', soon(null)[0] instanceof Promise && soon({ a: 1 })[0].then && soon({ a: 1 })[1] === 0
+  && src.includes("v.name === 'today') return todaySoon();"));
+ok('Capture reads the state once', /STATE_VIEWS = \{[^}]*dump: 1/.test(src));
+
 console.log('ALL OK (' + n + ' checks)');
