@@ -2141,8 +2141,8 @@
     } else {
       out += card('Offered to ' + who, shRows([
         shRow('g', 'Sent', 'The share is saved here.'),
-        result.notified ? shRow('g', 'Arrived on their ship', 'It waits there for ' + esc(who) + '.') : shRow('w', 'Their ship did not answer', 'It is offered again when their ship is back. An older orrery never answers.'),
-        shRow('n', 'Waiting for them to accept', 'You see what they did on the sphere\'s page. A read-only ship may not say.')]) +
+        result.notified ? shRow('g', 'Arrived on their ship', result.refused ? '' : 'It waits there for ' + esc(who) + '.') : shRow('w', 'Their ship did not answer', 'It is offered again when their ship is back. An older orrery never answers.'),
+        result.refused ? shRow('r', 'Their ship refused the offer', esc(result.refused) + '. Offer it again from the sphere\'s page once that is settled.') : shRow('n', 'Waiting for them to accept', 'You see what they did on the sphere\'s page. A read-only ship may not say.')]) +
         '<div class="bar">' + shLink('Open ' + sn, 'p', shHref(form.sphere || '', 'people')) + shBtn('Take the offer back', 'd', 'data-unshare-sphere="' + esc(form.sphere || '') + '" data-ship="' + esc(form.ship || '') + '"') + shLink('All spheres', '', '#sharing/spheres') + '</div>');
     }
     return out + '</div>';
@@ -5490,15 +5490,28 @@
       f.step = 1; f.result = null; shareRedraw();
     } else if (a.shSend) {
       f.step = 3; f.result = null; f.t0 = Date.now(); shareRedraw();
-      var m2 = f.n;
+      var m2 = f.n, ansKey = f.sphere + '|' + f.ship, ansWas = obj(obj(obj(shLast.shares).offer_answers)[ansKey]).at;
       shRun('Offering ' + shareForm().sphereName + ' to ' + shareForm().who, post('/sphere-share', { sphere: f.sphere, ship: f.ship, mode: f.mode })).then(function (r) { return r; }, function (e) { return { error: String(e.message || e) }; }).then(function (r) {
         shDrop();
         if (shareFlow.n !== m2) return;
         shareFlow.result = r && !r.error ? { ok: true, notified: !!r.notified } : { error: (r && r.error) || 'the ship did not say' };
         say(shareFlow.result.error ? shareFlow.result.error : 'Sent.', !!shareFlow.result.error); shareRedraw();
+        if (shareFlow.result.notified) shHearBack(m2, ansKey, ansWas, 6);
       });
     } else return false;
     return true;
+  }
+  // their ship says a moment after the send whether it took the offer or refused it
+  function shHearBack(n, key, was, left) {
+    setTimeout(function () {
+      if (shareFlow.n !== n || !shareFlow.result) return;
+      api('/shares').then(function (s) {
+        var a = obj(obj(s.offer_answers)[key]);
+        if (shareFlow.n !== n || !shareFlow.result) return;
+        if (!a.at || a.at === was) { if (left > 1) shHearBack(n, key, was, left - 1); return; }
+        if (a.taken === false) { shareFlow.result.refused = a.why || 'no reason given'; shareRedraw(); }
+      }, function () {});
+    }, 1500);
   }
   DRAW.sharing = function (v, d, show) {
     if (v.name === 'keys') return show(keys(d[0], d[1], minted, ownerInfo));
