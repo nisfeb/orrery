@@ -254,6 +254,47 @@ textarea.i.i { min-height: 84px; resize: vertical; }
 
 /* ==== area: today and inbox ==== */
 /* ==== area: sharing ==== */
+.sh h1 { margin: 0; }
+.sh h1, .sh h2, .sh h3, .sh p, .sh .row .m { overflow-wrap: anywhere; min-width: 0; }
+.sh .sh-head > div { min-width: 0; }
+.sh .grow { flex: 1; }
+.sh .bar { margin-bottom: .8rem; }
+.sh .sec { margin: 0 0 .6rem; color: var(--text-secondary); }
+.sh .hint { margin: .5rem 0 0; }
+.sh .sh-kick { margin: 1.4rem 0 .6rem; }
+.sh .card > header h2 { margin: 0; font-size: 1rem; text-transform: none; letter-spacing: 0; color: var(--text); }
+.sh .card > header .ic { color: var(--text-muted); }
+.sh .sh-head { margin-bottom: .8rem; }
+.sh .sh-head .kick { margin-bottom: 2px; }
+.sh .sh-tabs { margin: 0 0 1rem; max-width: 100%; }
+.sh .tile .sec { margin: 0; font-size: .8rem; }
+.sh .chips { margin-bottom: 1rem; }
+.sh .rows .row .e .btn { white-space: nowrap; }
+.sh .row .m .bad { color: var(--red); }
+.sh .scroll table { font-size: .9rem; }
+.sh .scroll td > div + div { margin-top: 3px; }
+.sh .tabs a { color: var(--text-secondary); }
+.sh .tabs a[aria-current=page] { color: var(--text); }
+.sh-steps { display: flex; gap: .4rem 1rem; list-style: none; padding: 0; margin: 0 0 .9rem; flex-wrap: wrap; }
+.sh-steps li { display: flex; gap: 6px; align-items: center; color: var(--text-muted); font-size: .85rem; }
+.sh-steps li span { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--border-strong); font: 600 .72rem var(--mono); }
+.sh-steps li[aria-current=step] { color: var(--text); font-weight: 600; }
+.sh-steps li[aria-current=step] span { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.sh .choice { display: flex; gap: 10px; align-items: flex-start; padding: 9px 8px; border: 1px solid var(--border); border-radius: 12px; margin-bottom: 6px; }
+.sh .choice input { margin-top: 4px; }
+.sh .choice b { display: block; }
+.sh .choice small { color: var(--text-secondary); }
+.sh .tog small { margin-top: 2px; }
+.sh .picker { display: block; }
+.sh .picker-q.picker-q { width: 100%; min-width: 0; font-weight: 400; border: 1px solid var(--border-strong); border-radius: 10px; padding: 7px 10px; }
+.sh .uncover { margin-top: .6rem; }
+.sh .g2 { margin-bottom: 1rem; }
+.sh .rows + .form, .sh .rows + .bar, .sh p + .form, .sh .hint + .bar, .sh p + .bar { margin-top: 1rem; }
+@media (max-width: 600px) {
+  .sh .sh-head { flex-wrap: nowrap; }
+  .sh .sh-head .grow { display: none; }
+  .sh .sh-head > .btn:last-child { margin-left: auto; }
+}
 /* ==== area: world ==== */
 /* World, Capture and Journal draw inside .wc, so these small rules touch nothing else */
 .wc .grow { flex: 1; }
