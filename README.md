@@ -637,6 +637,7 @@ Under `/apps/orrery/api`, JSON in and out, times as ISO 8601 UTC. The owner cook
 | `POST /follow` | `{"path", "title"?, "text", "links"?}`: a lattice page the owner sends, with the pages it links; read as the owner's own words through the read channel, and followed where lattice keeps it until its situation is over; answers 202 `{"ok", "path", "status": "queued"}`; owner only |
 | `GET /follow?path=` | the follow of one page as it stands: `status` (`none`, `queued`, `following`, `resolved`, `failed`), `situation`, `title`, `open`, `needs`, `waiting_on`, `outcome`, `note`, `read_at`; owner only |
 | `POST /follow/wake` | the follow fiber looks at every followed page now; owner only |
+| `POST /follow/stop` | `{"path"}`: stop following a page; the follow is removed, its situation and facts stay, and sending the page again follows it afresh; answers `{"ok", "path"}`, 404 for a page not followed; owner only |
 | `GET`, `PUT /read/settings` | the read channel's settings, the mail reader's shape (`enabled`, `gate`, `escalate`, `max_daily_messages`, `model`); owner or a key with `write` |
 | `GET /read/last` | the last text read: the reader's record shape, `notes` naming each text; owner only |
 | `POST /read/wake` | read what waits now; owner only |

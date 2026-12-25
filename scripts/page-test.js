@@ -966,6 +966,7 @@ Object.assign(COVER, {
   'GET /follow': { skip: 'its row is in GET /follows and the situation is read from the state' },
   'POST /position': { skip: "comes from a device" },
   'POST /follow/wake': "'/follow/wake'",
+  'POST /follow/stop': "'/follow/stop'",
   'POST /browsing': { skip: 'the browser extension sends its visits here' },
   'GET /browsing': "'/browsing'",
   'GET /browsing/settings': "'/browsing/settings'",
@@ -1081,7 +1082,7 @@ Object.assign(COVER, {
 const classes = (sheet) => [...new Set([...sheet.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\{[^{}]*\}/g, '{}').matchAll(/\.(-?[a-zA-Z_][\w-]*)/g)].map((m) => m[1]))];
 const unusedCss = classes(css).filter((c) => !new RegExp('(?<![\\w-])' + c + '(?![\\w-])').test(src + html));
 ok('no unused styles', unusedCss.length === 0, unusedCss);
-ok('the route list was read', shipRoutes.length === 177, shipRoutes.length);
+ok('the route list was read', shipRoutes.length === 178, shipRoutes.length);
 ok('every ship route has a row', shipRoutes.filter((r) => !COVER[r]).length === 0, shipRoutes.filter((r) => !COVER[r]));
 ok('no row for a route that is gone', Object.keys(COVER).filter((r) => !shipRoutes.includes(r)).length === 0, Object.keys(COVER).filter((r) => !shipRoutes.includes(r)));
 ok('each covered route is used', Object.entries(COVER).filter(([, v]) => typeof v === 'string' && !src.includes(v)).length === 0, Object.entries(COVER).filter(([, v]) => typeof v === 'string' && !src.includes(v)).map(([k]) => k));
@@ -1132,7 +1133,7 @@ ok('Today shows the late card, the situations, a yes to give, the brief, time to
   .every((x) => todayHtml.includes(x)), todayHtml.length);
 ok('Today leaves out a part with nothing in it', (() => { const h = render.today({ ...state, situations: [], actions: [] }, [], {}, NOW);
   return !h.includes('<h2>Late</h2>') && !h.includes('Time to leave') && !h.includes('<h2>Weather</h2>') && !h.includes('Nudges,') && !h.includes('The latest brief') && !h.includes('<h2>Situations</h2>') && !h.includes('<h2>Waiting for your yes</h2>'); })());
-ok('Today has the bar and the four tiles linking to their screens', todayHtml.includes('data-bar-mode="find"') && todayHtml.includes('data-bar-go="1"') && todayHtml.includes('Ctrl K') && ['#inbox', '#inbox/late', '#world', '#inbox/snoozed'].every((h) => todayHtml.includes('class="tile" href="' + h + '"')));
+ok('Today has the bar and the four tiles linking to their screens', todayHtml.includes('data-bar-mode="find"') && todayHtml.includes('data-bar-go="1"') && todayHtml.includes('Ctrl K') && ['#inbox', '#inbox/late', '#world', '#world/look'].every((h) => todayHtml.includes('class="tile" href="' + h + '"')));
 ok('an empty Today says so', render.today({ bodies: [], situations: [], actions: [] }, [], {}, NOW).includes('Nothing needs you'));
 ok('Today escapes names, the brief and the time to leave', !todayHtml.includes('<b>Subaru</b>') && !todayHtml.includes('<b>practice</b>') && !todayHtml.includes('<i>today</i>') && todayHtml.includes('Swim &lt;b&gt;practice&lt;/b&gt;') && todayHtml.includes('&lt;i&gt;today&lt;/i&gt;'));
 ok('Today lists the stops that start today', (() => { const st = { bodies: [{ id: 'situation/swim', kind: 'situation', name: 'Swim', attrs: { starts: { value: '2026-10-18T22:45:00Z' } } }, { id: 'situation/later', kind: 'situation', name: 'Later', attrs: { starts: { value: '2026-10-20T22:45:00Z' } } }], situations: ['situation/swim', 'situation/later'], actions: [] };
@@ -1516,6 +1517,9 @@ ok('a long name without a space wraps', /\.sh h1[^}]*overflow-wrap: anywhere/.te
   const fl = { follows: [{ name: 'notes-denver', path: 'notes/denver-trip', title: 'Denver <b>notes</b>', status: 'following', situation: 'situation/2026-10-10-denver', read_at: '2026-10-17T08:40:00Z', note: '' }, { name: 'notes-reunion', path: 'notes/reunion', status: 'failed', note: 'the page was deleted' }, { name: 'q', path: 'notes/q', status: 'queued' }, { name: 'r', path: 'notes/r', status: 'resolved', note: 'resolved: fixed' }], state: cState };
   const pg = cd('pages', fl);
   ok('Followed pages list each page with its situation, state and note', pg.includes('notes/denver-trip') && pg.includes('href="#body/situation/2026-10-10-denver"') && pg.includes('Denver trip') && pg.includes('the page was deleted') && pg.includes('Following') && pg.includes('Could not be read') && !pg.includes('<b>notes</b>'));
+  ok('every followed page has a Stop, and a page asks for what its situation still needs', ['notes/denver-trip', 'notes/reunion', 'notes/q', 'notes/r'].every((x) => pg.includes('data-follow-stop="' + x + '"')) && pg.includes('<th scope="col">Still needs</th>')
+    && cd('pages', { follows: [fl.follows[0]], state: { bodies: [{ id: 'situation/2026-10-10-denver', kind: 'situation', name: 'Denver trip', attrs: { needs: { value: 'a <i>rental</i> car' } } }] } }).includes('data-label="Still needs">a &lt;i&gt;rental&lt;/i&gt; car'));
+  ok('Stop posts to the ship and refreshes', src.includes("post('/follow/stop', { path: ds.followStop })"));
   ok('Followed pages offers a look at every page now and how to follow one', pg.includes('data-follow-wake') && /Send to orrery/.test(pg));
   ok('no followed pages says how to add one', /Follow a page/.test(cd('pages', { follows: [] })) && /Follow a page/.test(cd('pages', {})));
   ok('a dump is not deleted without asking', /dumpDrop\) \{\s*if \(!confirm\(/.test(src));
@@ -1763,5 +1767,23 @@ const soon = (held) => { let drew = 0; const f = new Function('todayHeld', 'toda
 ok('Today does not wait for the settings the first time, and waits for nothing it holds', soon(null)[0] instanceof Promise && soon({ a: 1 })[0].then && soon({ a: 1 })[1] === 0
   && src.includes("v.name === 'today') return todaySoon();"));
 ok('Capture reads the state once', /STATE_VIEWS = \{[^}]*dump: 1/.test(src));
+
+// ---- round 2: Today ----
+const ex2 = { ...state, me: 'person/me', bodies: state.bodies.map((b) => (b.id === 'person/me' ? { ...b, name: 'Robin' } : b)) };
+const lookSet = { exec_last: { failed: [{ id: 'x', title: 'Post it', note: 'no channel' }] }, generator_last: { at: '2026-10-18T20:48:00Z', error: 'model said no' } };
+const clean2 = { bodies: [{ id: 'person/me', kind: 'person', name: 'Robin', attrs: {} }], situations: [], actions: [] };
+const t2 = render.today(clean2, [], lookSet, NOW);
+ok('Today greets the owner by the name the ship knows', t2.includes('Good evening, Robin') && !render.today(state, [], {}, NOW).includes('Good evening,'));
+ok('the fourth tile is Need a look, counted by the same rules as that tab, and links to it', /<a class="tile" href="#world\/look"><span class="n">2<\/span><span class="lbl">Need a look/.test(t2) && !t2.includes('href="#inbox/snoozed"')
+  && render.needsLookCount(clean2, [], lookSet, '2026-10-18T21:00:00Z') === 2 && /<span class="n">0<\/span><span class="lbl">Need a look/.test(render.today({ bodies: [], situations: [], actions: [] }, [], {}, NOW)));
+ok('the counted lines are the lines of the tab', (render.needsLook(clean2, [], lookSet, {}, '2026-10-18T21:00:00Z').match(/<details class="look">/g) || []).length === 2);
+const locDoc = { peers: [{ ship: '~lena', name: 'Lena <i>H</i>' }], in: [{ ship: '~lena', name: 'Lena', km_from_home: 4, at: '2026-10-18T20:40:00Z', until: '2099-10-18T18:00:00Z' }], out: [{ ship: '~sam', home: true }] };
+const near = render.today(ex2, [], { location_doc: locDoc }, NOW);
+ok('Near you says who shares where they are, and offers Stop on what you share', near.includes('<h2>Near you</h2>') && near.includes('is sharing where they are') && near.includes('About 4 km from home') && near.includes('You share with ~sam') && near.includes('Until you are home') && near.includes('data-loc-stop="~sam"') && !render.today(ex2, [], {}, NOW).includes('Near you'));
+const wxDoc = { periods: [{ start: '2026-10-18T20:00:00Z', temp: 41, rain: 10, short: 'Rain' }, { start: '2026-10-19T00:00:00Z', temp: 44, rain: 30 }, { start: '2026-10-19T03:00:00Z', temp: 42, rain: 80 }, { start: '2026-10-19T06:00:00Z', temp: 39, rain: 60 }], alerts: [{ headline: 'Wind <b>advisory</b>' }] };
+const wxHtml = render.today(ex2, [], { weather_last: { note: 'x' }, weather_doc: wxDoc }, NOW);
+ok('Today shows the forecast in four columns with its alert, escaped', wxHtml.includes('class="g4" style="text-align:center"') && wxHtml.includes('>Now<') && wxHtml.includes('41\u00b0') && wxHtml.includes('60% rain') && wxHtml.includes('Wind &lt;b&gt;advisory') && !wxHtml.includes('<b>advisory'));
+ok('the page reads the forecast and the shares only when the settings point to them, and keeps them five minutes', src.includes("(d.weather_last || {}).forecast_at ? soft('/weather')") && src.includes("(d.travel || {}).position_at ? soft('/location')") && src.includes('weather_doc: x[0], location_doc: x[1]'));
+ok('the heading chips sit at the end of the bar', /\.grow \{ flex: 1; \}/.test(css) && todayHtml.includes('<span class="grow"></span><div class="chips">'));
 
 console.log('ALL OK (' + n + ' checks)');

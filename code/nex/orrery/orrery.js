@@ -945,7 +945,10 @@
   // what needs a look: each check a line that opens to its items, and a
   // check with nothing to say says nothing. The page alone shows it: it
   // never pushes (the owner's choice, 2026-10-30)
-  function needsLook(state, acts, rec, verdicts, now) {
+  function needsLook(state, acts, rec, verdicts, now) { return needsLookLines(state, acts, rec, verdicts, now).join('') || '<p class="muted">Nothing needs a look.</p>'; }
+  // how many lines that tab would show from what Today holds: the state, the open actions and the settings' records
+  function needsLookCount(state, acts, rec, now) { return needsLookLines(state, acts, rec, {}, now).length; }
+  function needsLookLines(state, acts, rec, verdicts, now) {
     state = state || {}; rec = rec || {}; verdicts = verdicts || {};
     now = now || new Date().toISOString();
     var all = state.bodies || [], byId = index(state), out = [];
@@ -1010,7 +1013,7 @@
     var failed = (rec.exec_last || {}).failed || [];
     if (failed.length) line(failed.length + ' action' + (failed.length === 1 ? '' : 's') + ' the executor could not carry out',
       list(failed.map(function (f) { return '<li>' + namedText(f.title || f.id || '', byId) + ' <span class="muted">' + esc(clip(f.note || '', 160)) + '</span></li>'; })));
-    return out.length ? out.join('') : '<p class="muted">Nothing needs a look.</p>';
+    return out;
   }
 
   // the table, a kind at a time: one row per body, the columns the
@@ -1238,7 +1241,7 @@
     phase: phase,
     // the frame
     AREAS: AREAS, icon: icon, tabs: tabs, tabList: tabList, card: card, dialog: dialog, waitLine: waitLine, keepForm: keepForm, isCurrent: isCurrent, tokenOf: tokenOf, tabCache: tabCache, mayWrite: mayWrite, needs: needs,
-    yesCount: yesCount, searchCard: searchCard, searchResults: searchResults, prepCard: prepCard, radarCard: radarCard, needsLook: needsLook, exploreTable: exploreTable, exploreRows: exploreRows, partsCard: partsCard, exploreFilter: exploreFilter,
+    yesCount: yesCount, searchCard: searchCard, searchResults: searchResults, prepCard: prepCard, radarCard: radarCard, needsLook: needsLook, needsLookCount: needsLookCount, exploreTable: exploreTable, exploreRows: exploreRows, partsCard: partsCard, exploreFilter: exploreFilter,
     factsCard: factsCard, factsRows: factsRows, factsQuery: factsQuery,
     inbox: inbox, keys: keys, locationCard: locationCard, pairingCard: pairingCard, ownersCard: ownersCard, ownerBanner: ownerBanner, importPreview: importPreview, byWho: byWho, bodySharingCard: bodySharingCard, forWhom: forWhom, assignBox: assignBox,
     personPicker: personPicker, matchScore: matchScore, pickMatches: pickMatches, pickList: pickList, payloadLine: payloadLine, namedText: namedText, esc: esc, fmtValue: fmtValue,
@@ -1488,16 +1491,36 @@
     var m = Math.max(0, Math.round(ms / 60000));
     return m < 1 ? 'under a minute' : m === 1 ? 'a minute' : m < 90 ? m + ' minutes' : Math.round(m / 60) + ' hours';
   }
+  // when a location share ends, in words
+  function locWhen(g, now) {
+    var live = g.until && Date.parse(g.until) > now;
+    return g.always ? 'Until stopped' : live ? 'Until ' + clock(g.until) + (g.home ? ' or until you are home' : '') : g.home ? 'Until you are home' : '';
+  }
+  // Near you: who shares where they are with you, and who you share with, from GET /location
+  function nearYou(loc, now) {
+    loc = loc || {};
+    var mine = loc.out || [], theirs = loc.in || [], peers = loc.peers || [];
+    var nameOf = function (ship, name) { var p = peers.filter(function (x) { return x.ship === ship; })[0]; return p && p.name ? p.name : name || ship; };
+    var rows = theirs.map(function (e) {
+      return '<div class="row"><span class="dot g"></span><span class="m"><b>' + esc(nameOf(e.ship, e.name)) + ' is sharing where they are</b><div>' +
+        esc((e.km_from_home != null ? 'About ' + e.km_from_home + ' km from home' : 'Where they are') + (e.until && Date.parse(e.until) > now ? ', until ' + clock(e.until) : '')) + '</div></span></div>';
+    }).concat(mine.map(function (g) {
+      return '<div class="row"><span class="dot a"></span><span class="m"><b>You share with ' + esc(nameOf(g.ship)) + '</b><div>' + esc(locWhen(g, now) || 'For a while') + (g.exact ? '' : ', to about a kilometre') + '</div></span>' +
+        '<span class="e"><button type="button" class="btn s d" data-loc-stop="' + esc(g.ship) + '">Stop</button></span></div>';
+    }));
+    return rows.length ? card('Near you', '<div class="rows">' + rows.join('') + '</div>', { icon: 'place' }) : '';
+  }
   // today(state, actions, settings, now, bar): the first screen. A part with
   // nothing in it is left out, unless every part is empty
   function today(state, actions, settings, now, bar) {
     now = now || Date.now(); settings = settings || {}; actions = actions || []; bar = bar || {};
     var byId = index(state), d = new Date(now), hour = d.getHours(), nowIso = d.toISOString();
-    var me = byId['person/me'] && byId['person/me'].name && byId['person/me'].name !== 'me' ? byId['person/me'].name : '';
+    var meBody = byId[(state && state.me) || 'person/me'] || byId['person/me'], me = meBody && meBody.name && meBody.name !== 'me' ? meBody.name : '';
     var waitingYes = actions.filter(function (a) { return needsYes(a, now); });
     var lateN = actions.filter(function (a) { return lateBy(a, now) > 0; }).length;
     var snoozedN = actions.filter(function (a) { return inFilter(a, 'snoozed', now); }).length;
     var sits = ((state && state.situations) || []).map(function (id) { return byId[id]; }).filter(Boolean);
+    var lookN = needsLookCount(state, actions, settings, nowIso);
     var tile = function (n, label, href) { return '<a class="tile" href="' + href + '"><span class="n">' + n + '</span><span class="lbl">' + label + '</span></a>'; };
     var weather = settings.weather_last || {}, gen = settings.generator_last || {};
     var out = '<div class="bar"><div><div class="kick">' + DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ', ' + clock(now) + '</div><h1 class="hello">' +
@@ -1505,7 +1528,7 @@
       (weather.note && weatherSays(weather.note) === weather.note ? '<span class="pill">' + icon('cloud') + esc(weather.note) + '</span>' : '') +
       (gen.at && !isNaN(Date.parse(gen.at)) ? '<span class="pill">' + icon('spark') + 'Thought ' + esc(ago(now - Date.parse(gen.at))) + ' ago</span>' : '') + '</div></div>' +
       askBar(bar.mode || 'find', bar.busy, bar.result) +
-      '<div class="g4">' + tile(waitingYes.length, 'Waiting for your yes', '#inbox') + tile(lateN, 'Late', '#inbox/late') + tile(sits.length, 'Open situations', '#world') + tile(snoozedN, 'Snoozed', '#inbox/snoozed') + '</div>';
+      '<div class="g4">' + tile(waitingYes.length, 'Waiting for your yes', '#inbox') + tile(lateN, 'Late', '#inbox/late') + tile(sits.length, 'Open situations', '#world') + tile(lookN, 'Need a look', '#world/look') + '</div>';
     var left = '', right = '';
     left += lateCard(actions, byId, now);
     if (sits.length) {
@@ -1539,7 +1562,9 @@
         return '<a class="row" href="#body/' + esc(b.id) + '"><span class="dot ' + (at < nowIso ? 'g' : 'a') + '"></span><span class="m"><b>' + esc(clock(at) + ' ' + (b.name || b.id)) + '</b></span></a>';
       }).join('') + '</div>', { icon: 'clock' });
     }
-    if (weather.note || weather.alerts) {
+    var wdoc = settings.weather_doc || {};
+    if ((wdoc.periods || []).length || (wdoc.alerts || []).length) right += weatherCard(wdoc);
+    else if (weather.note || weather.alerts) {
       right += card('Weather', (weather.note ? '<p>' + esc(weatherSays(weather.note)) + '</p>' : '') + (weather.alerts ? '<p><span class="pill w">Alert</span> ' + esc(String(weather.alerts)) + (weather.alerts === 1 ? ' weather alert is' : ' weather alerts are') + ' in force.</p>' : '') +
         (weather.forecast_at ? '<p class="hint">Forecast from ' + esc(clock(weather.forecast_at)) + '</p>' : ''), { icon: 'cloud' });
     }
@@ -1551,6 +1576,8 @@
         return '<div class="row"><span class="dot g"></span><span class="m"><b>' + esc(clock(s.at) + ' ' + (s.title || '')) + '</b><div>' + (s.pushed === false ? 'Not pushed, the push failed' : 'Pushed') + '</div></span></div>';
       }).join('') + '</div><div class="bar"><button type="button" class="btn s" data-look-nudge="1">Look now</button></div>', { icon: 'spark' });
     }
+    var near = nearYou(settings.location_doc, now);
+    if (near) right += near;
     var recent = ((state && state.bodies) || []).filter(function (b) { return b.id !== 'person/me' && changedAt(b); })
       .sort(function (a, b) { var x = changedAt(a), y = changedAt(b); return x < y ? 1 : x > y ? -1 : 0; }).slice(0, 5);
     if (recent.length) {
@@ -2682,10 +2709,11 @@
   var FOLLOW_STATE = { following: ['Following', 'g'], queued: ['Queued', 'w'], failed: ['Could not be read', 'r'], resolved: ['Resolved', ''] };
   function capturePages(d) {
     var list = Array.isArray(d.follows) ? d.follows : [], byId = index(d.state || {});
-    var table = '<div class="scroll">' + thead(['Page', 'Situation', 'State', 'Note', 'Last read']) + list.map(function (f) {
-      var st = FOLLOW_STATE[f.status] || [String(f.status || ''), ''], sit = f.situation ? '<a href="#body/' + esc(f.situation) + '">' + esc((byId[f.situation] && byId[f.situation].name) || f.situation) + '</a>' : '';
-      return '<tr>' + cell('Page', '<b>' + esc(f.path || f.name || '') + '</b>' + (f.title ? '<div class="muted">' + esc(f.title) + '</div>' : '')) + cell('Situation', sit) + cell('State', wcPill(st[0], st[1])) +
-        cell('Note', esc(clip(f.note || '', 200))) + cell('Last read', f.read_at ? fmtTime(f.read_at) : '') + '</tr>';
+    var table = '<div class="scroll">' + thead(['Page', 'Situation', 'State', 'Still needs', '']) + list.map(function (f) {
+      var st = FOLLOW_STATE[f.status] || [String(f.status || ''), ''], sb = f.situation && byId[f.situation], sit = f.situation ? '<a href="#body/' + esc(f.situation) + '">' + esc((sb && sb.name) || f.situation) + '</a>' : '';
+      return '<tr>' + cell('Page', '<b>' + esc(f.path || f.name || '') + '</b>' + (f.title ? '<div class="muted">' + esc(f.title) + '</div>' : '') + (f.read_at ? '<div class="muted">Read ' + fmtTime(f.read_at) + '</div>' : '')) + cell('Situation', sit) +
+        cell('State', wcPill(st[0], st[1]) + (f.note ? '<div class="muted">' + esc(clip(f.note, 200)) + '</div>' : '')) + cell('Still needs', esc(sb ? textOfAttr(sb, 'needs', byId) : '')) +
+        cell('Stop', wcBtn('Stop', 'data-follow-stop="' + esc(f.path || '') + '"', 's q')) + '</tr>';
     }).join('') + '</tbody></table></div>';
     var hint = '<p class="hint" style="margin-top:8px">Follow a page by sending it from lattice with "Send to orrery". It is read again at every edit.</p>';
     return card('Lattice pages orrery follows', (list.length ? table + '<hr><div class="bar">' + wcBtn('Look at every page now', 'data-follow-wake="1"') + '</div>' : '<div class="empty">' + icon('note') + '<p>No pages are followed. Follow a page from lattice to have orrery read it again whenever it changes.</p></div>') + hint, { icon: 'note' });
@@ -2713,8 +2741,8 @@
     w = w || {};
     var ps = (Array.isArray(w.periods) ? w.periods : []).slice(0, 6), as = Array.isArray(w.alerts) ? w.alerts : [];
     if (!ps.length && !as.length) return card('Weather', '<p class="muted">' + esc(weatherSays(w.note) || 'No forecast yet.') + '</p>', { icon: 'cloud' });
-    return card('Weather', (ps.length ? '<div class="g3" style="text-align:center">' + ps.slice(0, 3).map(function (p) {
-      return '<div><div class="mut xs">' + fmtTime(p.start).slice(5, 16) + '</div><b class="mono">' + esc(String(p.temp)) + '\u00b0</b><div class="xs sec">' + esc(String(p.rain || 0)) + '% rain</div><div class="xs sec">' + esc(clip(p.short || '', 40)) + '</div></div>';
+    return card('Weather', (ps.length ? '<div class="g4" style="text-align:center">' + ps.slice(0, 4).map(function (p, i) {
+      return '<div><div class="mut xs">' + (i === 0 && Date.parse(p.start) <= Date.now() ? 'Now' : fmtTime(p.start).slice(5, 16)) + '</div><b class="mono">' + esc(String(p.temp)) + '\u00b0</b><div class="xs sec">' + esc(String(p.rain || 0)) + '% rain</div><div class="xs sec">' + esc(clip(p.short || '', 40)) + '</div></div>';
     }).join('') + '</div>' : '') + as.map(function (a) { return '<p class="sm">' + wcPill('Alert', 'w') + ' ' + esc(clip(a.headline || a.event || '', 200)) + '</p>'; }).join(''), { icon: 'cloud' });
   }
   function journalDay(d) {
@@ -4498,7 +4526,7 @@
       post('/pairing', { key: b.dataset.pairKey, there: b.dataset.pairThere, same: b.dataset.pairSame === '1' })
         .then(function () { say(b.dataset.pairSame === '1' ? 'paired' : 'kept apart'); fillPairing(); }).catch(oops);
     } else if (b.dataset.locStop) {
-      api('/location/share/' + encodeURIComponent(b.dataset.locStop), { method: 'DELETE' }).then(function () { say('stopped sharing'); fillLocation(); }).catch(oops);
+      api('/location/share/' + encodeURIComponent(b.dataset.locStop), { method: 'DELETE' }).then(function () { say('stopped sharing'); todayAt = 0; fillLocation(); if (viewNow().name === 'today') later(); }).catch(oops);
     } else if (b.dataset.saveSearch) {
       var sv = function (name) { return field('#search', name); };
       var sf = { enabled: !!view.querySelector('#search input[name="enabled"]:checked'), monthly_cap: numOrNull(sv('monthly_cap')) };
@@ -5175,7 +5203,13 @@
     var mode = ownerInfo && ownerInfo.mode || '';
     if (todayHeld && mode === todayMode && Date.now() - todayAt < 300000) return Promise.resolve(todayHeld);
     if (todayP) return todayP;
-    todayP = api('/settings').then(function (d) { todayP = null; todayHeld = d; todayAt = Date.now(); todayMode = mode; return d; }, function (e) { todayP = null; return todayHeld || {}; });
+    // the forecast and the location shares are read only when the settings say there is one, and a failed read leaves that card out
+    todayP = api('/settings').then(function (d) {
+      var soft = function (path) { return api(path).catch(function () { return null; }); };
+      return Promise.all([(d.weather_last || {}).forecast_at ? soft('/weather') : null, (d.travel || {}).position_at ? soft('/location') : null]).then(function (x) {
+        todayP = null; todayHeld = Object.assign({}, d, { weather_doc: x[0], location_doc: x[1] }); todayAt = Date.now(); todayMode = mode; return todayHeld;
+      });
+    }, function (e) { todayP = null; return todayHeld || {}; });
     return todayP;
   }
   // Today is drawn from the state at once; the first read of the settings
@@ -6065,6 +6099,8 @@
       var out = document.getElementById('peek-out');
       if (out) out.innerHTML = '<p class="muted">Counting\u2026</p>';
       api('/chat/peek').then(function (p) { var o = document.getElementById('peek-out'); if (o) o.innerHTML = peekWords(p); }).catch(function (er) { var o = document.getElementById('peek-out'); if (o) o.innerHTML = '<p class="bad">' + esc(er.message) + '</p>'; });
+    } else if (ds.followStop) {
+      post('/follow/stop', { path: ds.followStop }).then(function () { say('stopped following ' + ds.followStop); later(); }).catch(oops);
     } else if (ds.followWake) {
       post('/follow/wake', {}).then(function () { say('looking at every followed page; the list updates in a moment'); setTimeout(function () { refresh(true); }, 8000); }).catch(oops);
     } else if (ds.browsingPlace) {
