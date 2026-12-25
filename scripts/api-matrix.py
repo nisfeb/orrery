@@ -2559,6 +2559,8 @@ check('the repeat is an activity with its cadence, its schedule, an organizer an
       act.get('id') == 'activity/gate-cancel-repeat-%s' % XRUN.lower() and dictish(aattrs.get('cadence')).get('value') == 'weekly' and dictish(aattrs.get('schedule')).get('value') == 'weekly'
       and refs(act, 'organizer') == ['person/me'] and bool(was) and dictish(aattrs.get('next')).get('value') == iso(datetime.fromtimestamp(was[0] / 1000, timezone.utc))
       and dictish(aattrs.get('next')).get('until') == iso(datetime.fromtimestamp(was[0] / 1000, timezone.utc) + timedelta(minutes=60)), aattrs)
+#  the pass writes the rows first and its record last
+until(lambda: dictish(curl('GET', API + '/calendar/last')[1]).get('made', 0) >= 1)
 cal_last = dictish(curl('GET', API + '/calendar/last')[1])
 check('the record counts the events, the bodies made and the rows', cal_last.get('made', 0) >= 1 and cal_last.get('rows', 0) >= 5 and bool(cal_last.get('acted_at')), cal_last)
 owner_only('the calendar record is the owner\'s, even to a writing key', 'GET', '/calendar/last')
