@@ -1149,7 +1149,7 @@
     } else {
       out += rest.map(function (d) {
         var tgtLink = d.target ? '<a href="#body/' + esc(d.target) + '">' + esc((byId[d.target] && byId[d.target].name) || d.target) + '</a>' : '';
-        var counts = d.status === 'filed' ? ' &middot; ' + (d.filed_obs || 0) + ' facts, ' + (d.filed_acts || 0) + ' actions' : '';
+        var counts = d.status === 'filed' ? ' &middot; ' + plural2(d.filed_obs || 0, 'fact', 'facts') + ', ' + plural2(d.filed_acts || 0, 'action', 'actions') : '';
         var truncNote = d.truncated ? ' &middot; <span class="bad">clipped to 28 KB for extraction</span>' : '';
         var retryBtn = d.status === 'error' ? '<button type="button" class="btn s" data-dump-retry="' + esc(d.id) + '">Try again</button>' : '';
         return '<div class="dump-item">' +
@@ -2196,7 +2196,7 @@
   // here does, and the host says the change waits for their answer.
   function offerWords(share, answer, followed) {
     var edit = !!share && share.mode === 'edit', a = answer && typeof answer === 'object' ? answer : null;
-    var held = 'Their ship follows this sphere already. A change of access waits for their answer.';
+    var held = 'Their ship follows this sphere already. A change of access waits for their answer.', less = 'What they add is no longer read here. Their ship shows the old access until they answer.';
     if (a && a.taken === false) return { state: 'Refused', tone: 'r', again: true, note: 'Their ship refused the offer: ' + esc(a.why || 'no reason given') + '.' };
     var said = !!(a && a.taken && a.accepted);
     if (edit) {
@@ -2204,10 +2204,10 @@
       if (said) return { state: 'Waiting on their ship', tone: 'w', again: false, note: held };
       if (a) return { state: 'Waiting on their ship', tone: 'w', again: false, note: 'The offer reached their ship. It waits there for their answer.' };
     } else {
-      if (said && followed) return { state: 'Waiting on their ship', tone: 'w', again: false, note: held };
+      if (said && followed) return { state: 'Waiting on their ship', tone: 'w', again: false, note: less };
       if (said) return { state: 'Accepted', tone: 'g', again: false, note: a.accepted_at ? 'Accepted ' + shDate(a.accepted_at) + '.' : '' };
       if (a) return { state: 'Offered. Their ship has it.', tone: 'w', again: false, note: 'An older orrery does not say when it is accepted, so this stays offered.' };
-      if (followed) return { state: 'Waiting on their ship', tone: 'w', again: false, note: held };
+      if (followed) return { state: 'Waiting on their ship', tone: 'w', again: false, note: less };
     }
     return { state: 'No answer yet', tone: 'w', again: true, note: 'Their ship has not answered. An older orrery never does, so it may still be waiting for them.' };
   }
@@ -4383,7 +4383,7 @@
     var SOFT = { '/shares': {}, '/location': {}, '/pairing': [], '/policy': {}, '/private': [] };
     function load(path) {
       if (path === '/state') {
-        if (v.name === 'body' || v.name === 'dump') return lastState ? Promise.resolve(lastState) : api('/state');
+        if (v.name === 'body') return lastState ? Promise.resolve(lastState) : api('/state');
         if (v.name === 'sharing') return freshState().catch(function () { return lastState; });
         return freshState();
       }
@@ -5410,7 +5410,7 @@
       if (!nm) { say('give the new situation a name', true); return; }
       b.disabled = true;
       post('/dumps/' + seg(cid) + '/assign', { create_new: true, name: nm, sphere: spEl ? spEl.value : '' })
-        .then(function (d) { dirty = false; say('created ' + (d && d.target || nm) + ' and filed'); fillDumps(true); })
+        .then(function (d) { dirty = false; say('Made ' + nm + ' and filed it.'); fillDumps(true); })
         .catch(function (e) { b.disabled = false; oops(e); });
     } else if (b.dataset.dumpRetry) {
       b.disabled = true;

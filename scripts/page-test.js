@@ -735,7 +735,7 @@ ok('dumpView renders paste box, clarification candidates, create-new form, and r
   dumpHtml.includes('id="dump-text"') && dumpHtml.includes('data-dump-send="1"')
   && dumpHtml.includes('Needs your input (1)') && dumpHtml.includes('Q4 &lt;Sync&gt;')
   && dumpHtml.includes('data-dump-assign-id="d-ask"') && dumpHtml.includes('data-dump-create-id="d-ask"')
-  && dumpHtml.includes('(new situation)') && dumpHtml.includes('3 facts, 1 actions'));
+  && dumpHtml.includes('(new situation)') && /3 facts, 1 action(?!s)/.test(dumpHtml));
 const dumpUnmatched = render.dumpView([
   {
     id: 'd-sp', status: 'needs_target', kind: 'notes', title: 'Hobby', created: '2026-12-14T15:00:00Z',
@@ -1210,6 +1210,8 @@ ok('reads and adds is not accepted on the strength of an access change the peer 
   const w = ow({ mode: 'edit' }, { taken: true, accepted: true }, false);
   return w.state === 'Waiting on their ship' && /change of access/.test(w.note); })());
 ok('the downgrade is not claimed either', ow({ mode: 'read' }, { taken: true, accepted: true }, true).state === 'Waiting on their ship');
+ok('less access says it holds already, and what their ship still shows',
+  /no longer read here/.test(ow({ mode: 'read' }, { taken: true, accepted: true }, true).note) && /no longer read here/.test(ow({ mode: 'read' }, null, true).note) && !/no longer/.test(ow({ mode: 'edit' }, { taken: true, accepted: true }, false).note));
 ok('access words', render.accessWords('read') === 'Reads only' && render.accessWords('edit') === 'Reads and adds');
 const listH = render.sphereList(shS, shAll, NOWS);
 ok('what needs you comes first', listH.indexOf('Needs you') > -1 && listH.indexOf('Needs you') < listH.indexOf('Your spheres'));
@@ -1713,6 +1715,13 @@ ok('the menu counts what Today says is waiting for a yes', render.yesCount({ act
 ok('a stamp with parts of a second is told on the reader\'s clock too', !render.fmtValue('2026-12-26T22:03:49.385Z').includes('T'));
 ok('a screen whose first answer fails says so, and does not keep the last screen under its name',
   src.includes("if (drawn !== v.here && isCurrent(v.token, viewNow().token)) show('<p class=\"bad\">This page could not be read. Open it again to try once more.</p>');"));
+
+ok('Capture asks for the world as it is now, so what a text just made has its name',
+  src.includes("if (v.name === 'body') return lastState ? Promise.resolve(lastState) : api('/state');"));
+{
+  const filed = (o, a) => render.captureTab('dump', { dumps: [{ id: 'd', status: 'filed', title: 'T', target: 'situation/x', filed_obs: o, filed_acts: a }], state: { bodies: [] } });
+  ok('one fact and one action are counted as one', filed(1, 1).includes('1 fact, 1 action<') && filed(4, 0).includes('4 facts, 0 actions<'));
+}
 
 // a second function or var of one name silently replaces the first
 const named = {};
