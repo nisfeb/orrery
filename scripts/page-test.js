@@ -893,7 +893,7 @@ Object.assign(COVER, {
 });
 // ---- COVER: sharing ----
 Object.assign(COVER, {
-  'GET /sphere-preview': { stage: 8 },
+  'GET /sphere-preview': "'/sphere-preview?sphere='",
   'POST /share': "'/share'",
   'DELETE /share/@/@/@': "'/share/' +",
   'GET /shares': "'/shares'",
@@ -1183,6 +1183,33 @@ ok('leaving says what stays', (() => { const h = render.spherePage('sphere/their
 ok('a first read still out shows the wait, the seconds and that you can come back', (() => { const h = render.spherePage('sphere/theirs', 'now', shS, shPeer('read', { last: '', seq: 0 }), { seconds: 7 }); return h.includes('7 s') && h.includes('come back'); })());
 ok('a sphere page escapes hostile names', !render.spherePage('sphere/work', 'people', shS, shAll, {}).includes('<i>Okafor') && !render.spherePage('sphere/work', 'contents', shS, shAll, {}).includes('<i>'));
 ok('a co-owner ship may share and stop sharing', render.sphereList(shS, shAll, NOWS).includes('data-sh-new="1"'));
+// ---- sharing: share and accept, step by step ----
+const pv = { members: 4, names_only: 1, facts: 31, tasks: 2, held: { private: 3, sensitive: 2, ship: 5 } };
+const f1 = { sphere: 'sphere/work', ship: '~zod', mode: 'read' };
+ok('step one chooses the sphere, the person and the access, and asks for the check', (() => { const h = render.shareStep(1, f1, null, null, shS);
+  return h.includes('Step 1 of 3') && h.includes('name="sphere"') && h.includes('value="sphere/work" selected') && h.includes('class="picker"') && h.includes('name="mode" value="read" checked') && h.includes('name="mode" value="edit"')
+    && h.includes('Reads only') && h.includes('Reads and adds') && h.includes('data-sh-check="1"') && h.includes('Home (everything filed nowhere else)'); })());
+ok('step one lists the people with a ship first and names those without', (() => { const h = render.shareStep(1, {}, null, null, shS); return h.includes('Gran') && h.includes('no ship'); })());
+ok('no ship, no sphere', !render.canGiveSphere({ ship: null }) && !render.canGiveSphere(null) && render.canGiveSphere({ ship: '~zod' }) && /mail or Telegram/.test(render.shareStep(1, { person: { name: 'Sam', ship: null } })));
+ok('step two shows what crosses and what stays', ['31', '3 private', '2 sensitive', '5 from other ships'].every((t) => render.shareStep(2, f1, pv).includes(t)));
+ok('step two says older values cross', /older values/i.test(render.shareStep(2, f1, pv)));
+ok('step two names the sphere and the person, and the offer button', (() => { const h = render.shareStep(2, Object.assign({ sphereName: 'Work', who: 'Sam <b>' }, f1), pv); return h.includes('Offer Work to Sam &lt;b&gt;') && h.includes('data-sh-send="1"') && h.includes('data-sh-back="1"'); })());
+ok('an empty sphere can still be shared', (() => { const h = render.shareStep(2, f1, { members: 0, names_only: 0, facts: 0, tasks: 0, held: { private: 0, sensitive: 0, ship: 0 } }); return h.includes('Nothing will cross yet') && h.includes('data-sh-send'); })());
+ok('everything private says nothing crosses and still shares', (() => { const h = render.shareStep(2, f1, { members: 2, names_only: 0, facts: 0, tasks: 0, held: { private: 9, sensitive: 0, ship: 0 } }); return h.includes('Nothing will cross yet') && h.includes('9 private') && h.includes('data-sh-send'); })());
+ok('the preview shows a wait with seconds, and offering is not held back', (() => { const h = render.shareStep(2, Object.assign({ seconds: 6 }, f1), null); return h.includes('6 s') && h.includes('role="status"') && h.includes('data-sh-send'); })());
+ok('a preview that failed does not block or pretend', (() => { const h = render.shareStep(2, f1, { error: 'timed out' }); return h.includes('timed out') && h.includes('data-sh-send') && !h.includes('Nothing will cross'); })());
+ok('sent is not accepted', !/accepted/i.test(render.shareStep(3, f1, pv, { ok: true, notified: true })) && /to accept/.test(render.shareStep(3, f1, pv, { ok: true, notified: true })));
+ok('a send that did not reach their ship says so', (() => { const h = render.shareStep(3, f1, pv, { ok: true, notified: false }); return h.includes('did not answer') && !/Arrived on their ship/.test(h); })());
+ok('a send waits with seconds, then can be taken back', render.shareStep(3, Object.assign({ seconds: 3 }, f1), pv, null).includes('3 s') && render.shareStep(3, f1, pv, { ok: true, notified: true }).includes('data-unshare-sphere="sphere/work" data-ship="~zod"'));
+ok('a send that failed says why and tries again', (() => { const h = render.shareStep(3, f1, pv, { error: 'ship: that is this ship' }); return h.includes('that is this ship') && h.includes('data-sh-send'); })());
+const shOffer = { host: '~sam', hostName: 'Sam', sphere: 'sphere/ski', name: 'Ski <b>house</b>', mode: 'edit' };
+ok('the offer step says what lands and what stays, and has accept and decline', (() => { const h = render.acceptStep(1, shOffer, {}, 0);
+  return h.includes('data-accept-sphere="1" data-host="~sam" data-sphere="sphere/ski"') && h.includes('data-decline-sphere="1"') && h.includes('new sphere of yours') && h.includes('private and sensitive facts stay here') && h.includes('add to it') && !h.includes('<b>house'); })());
+ok('a change of access is told as one', render.acceptStep(1, Object.assign({ followed: true, currentName: 'Garden' }, shOffer), {}, 0).includes('change of access'));
+ok('matches wait with seconds and can be left', (() => { const h = render.acceptStep(2, shOffer, { matched: false }, 8); return h.includes('8 s') && h.includes('come back'); })());
+ok('no matches goes on', /No matches/.test(render.acceptStep(2, shOffer, { matched: true, pending: [] }, 8)));
+ok('arrived says what came in and opens it', (() => { const h = render.acceptStep(3, shOffer, { local: 'sphere/ski-1a2b', brought: { facts: 96, corrections: 0, tasks: 2 } }, 0); return h.includes('96 facts') && h.includes('href="#sharing/sphere/sphere/ski-1a2b/now"'); })());
+ok('the steps say which one it is', render.acceptStep(2, shOffer, { matched: false }, 1).includes('aria-current="step"') && render.shareStep(3, f1, pv, null).includes('Step 3 of 3'));
 // ---- checks: world ----
 // ---- checks: capture and journal ----
 // ---- checks: settings ----

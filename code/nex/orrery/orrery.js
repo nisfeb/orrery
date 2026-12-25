@@ -2056,7 +2056,7 @@
   }
   function sphereList(state, shares, now) {
     var m = shModel(state, shares), need = shNeeds(m);
-    var out = '<div class="sh"><div class="bar"><h1>Spheres</h1><span class="grow"></span>' + shBtn('New sphere', '', 'data-sh-new="1"') + shLink('Share a sphere', 'p', '#sharing/share') + '</div>' + shShareErr(m);
+    var out = '<div class="sh"><div class="bar"><h1>Spheres</h1><span class="grow"></span>' + shBtn('New sphere', '', 'data-sh-new="1"') + shBtn('Share a sphere', 'p', 'data-sh-share-for=""') + '</div>' + shShareErr(m);
     out += card('Needs you', need.length ? shRows(need) : '<p class="sec">Nothing waits for you.</p>', { cls: need.length ? 'acc' : '', id: 'sh-needs' });
     out += '<div class="kick sh-kick">Your spheres</div><div class="g2">' + m.own.map(function (s) { return shOwnCard(m, s, now); }).join('') + '</div>';
     if (m.peers.length) out += '<div class="kick sh-kick">Shared with you</div><div class="g2">' + m.peers.map(function (f) { return shFollowCard(m, f); }).join('') + '</div>';
@@ -2326,6 +2326,62 @@
         shBtn('Share it', 's q', 'data-private="' + esc(r.id) + '" data-keep="0"'));
     }));
   }
+  // ---- sharing: giving a sphere, in three steps ----
+  function canGiveSphere(person) { return !!(person && person.ship); }
+  var SHARE_TITLES = ['Who and how', 'Check what they will see', 'Sent'];
+  function shareStep(n, form, preview, result, state) {
+    form = form || {};
+    var sn = form.sphereName || form.sphere || 'the sphere', who = form.who || form.ship || 'them';
+    var out = '<div class="sh">' + shHead('Step ' + n + ' of 3', SHARE_TITLES[n - 1]) + shSteps(n, SHARE_TITLES);
+    if (n === 1) {
+      var m = shModel(state, null), people = ((state && state.bodies) || []).filter(function (b) { return b.kind === 'person' && b.id !== 'person/me'; });
+      people.sort(function (a, b) { return (b.ship ? 1 : 0) - (a.ship ? 1 : 0) || String(a.name || a.id).localeCompare(String(b.name || b.id)); });
+      var shown = people.map(function (p) { return Object.assign({}, p, { name: (p.name || p.id) + (p.ship ? '' : ' (no ship)') }); });
+      var choice = function (v, title, sub) {
+        return '<label class="choice"><input type="radio" name="mode" value="' + v + '"' + ((form.mode === 'edit') === (v === 'edit') ? ' checked' : '') + '><span><b>' + esc(title) + '</b><small>' + esc(sub) + '</small></span></label>';
+      };
+      out += card('Who and how', '<div class="form" id="share-sphere-form"><div class="f2">' +
+        '<label class="f">Sphere<select class="i" name="sphere"><option value="">Choose a sphere</option>' + m.own.map(function (s) {
+          return '<option value="' + esc(s.id) + '"' + (s.id === form.sphere ? ' selected' : '') + '>' + esc(s.name || s.id) + (s.id === 'sphere/home' ? ' (everything filed nowhere else)' : '') + '</option>';
+        }).join('') + '</select></label>' +
+        '<label class="f">With ' + personPicker('ship', shown, { current: form.personId, placeholder: 'Type a name, nickname or ship' }) + '<small>Only people with a ship can be given a sphere.</small></label></div>' +
+        '<div>' + choice('read', 'Reads only', 'They see it. Nothing of theirs comes here.') + choice('edit', 'Reads and adds', 'Their facts, corrections and tasks come here too, each under their name.') + '</div>' +
+        (form.person && !canGiveSphere(form.person) ? '<p class="bad">' + esc(form.person.name || 'That person') + ' has no ship, so a sphere cannot be given. You can still send one situation by mail or Telegram from its page. <a href="#world">Open World</a>.</p>'
+          : '<p class="hint">Someone without a ship cannot be given a sphere. You can still send one situation by mail or Telegram from its page.</p>') +
+        '<div class="bar">' + shBtn('Check what they will see', 'p', 'data-sh-check="1"') + '</div></div>');
+    } else if (n === 2) {
+      var pv = preview, held = pv && pv.held || {};
+      if (!pv) out += card('What ' + who + ' will see', '<div data-poll="0">' + waitLine('Counting what would cross', form.seconds || 0) + '</div><p class="hint">You can offer it without waiting for the count.</p>');
+      else if (pv.error) out += card('What ' + who + ' will see', '<p class="bad">The ship could not count it: ' + esc(pv.error) + '. You can still offer it.</p>');
+      else {
+        var nothing = !pv.facts && !pv.tasks;
+        out += '<div class="g2">' + card('What ' + who + ' will see', '<div class="g3">' + [[pv.members, 'Things'], [pv.facts, 'Facts'], [pv.tasks, 'Open tasks']].map(function (x) {
+          return '<div class="tile"><span class="n">' + esc(String(x[0] || 0)) + '</span><span class="sec">' + esc(x[1]) + '</span></div>';
+        }).join('') + '</div>' + (nothing ? '<p><b>Nothing will cross yet.</b> You can still share it, and what is filed here later crosses then.</p>' : '') +
+          (pv.names_only ? '<p class="hint">' + shPlural(pv.names_only, 'more thing') + (pv.names_only === 1 ? ' crosses' : ' cross') + ' as a name only.</p>' : '') +
+          '<p class="hint">Older values that are not retracted cross too.</p>', { icon: 'share' }) +
+          card('Stays here', shRows([
+            shRow('lock', (held.private || 0) + ' private', 'Facts you kept private.'),
+            shRow('lock', (held.sensitive || 0) + ' sensitive', 'Set in Settings.'),
+            shRow('person', (held.ship || 0) + ' from other ships', 'Facts a ship told you.'),
+            shRow('sphere', 'Your other spheres', esc(who) + ' is not told they exist.')]), { icon: 'lock' }) + '</div>';
+      }
+      out += '<div class="bar">' + shBtn('Offer ' + sn + ' to ' + who, 'p', 'data-sh-send="1"') + shBtn('Back', '', 'data-sh-back="1"') + '</div>';
+    } else if (!result) {
+      out += card('Offering ' + sn + ' to ' + who, '<div data-poll="0">' + waitLine('Sending the offer', form.seconds || 0) + '</div>');
+    } else if (result.error) {
+      out += card('The offer was not sent', '<p class="bad">' + esc(result.error) + '</p><div class="bar">' + shBtn('Try again', 'p', 'data-sh-send="1"') + shBtn('Back', '', 'data-sh-back="1"') + '</div>');
+    } else {
+      out += card('Offered to ' + who, shRows([
+        shRow('g', 'Sent', 'The share is saved here.'),
+        result.notified ? shRow('g', 'Arrived on their ship', 'It waits there for ' + esc(who) + '.') : shRow('w', 'Their ship did not answer', 'It is offered again when their ship is back. An older orrery never answers.'),
+        shRow('n', 'Waiting for them to accept', 'You see what they did on the sphere\'s page. A read-only ship may not say.')]) +
+        '<div class="bar">' + shLink('Open ' + sn, 'p', shHref(form.sphere || '', 'people')) + shBtn('Take the offer back', 'd', 'data-unshare-sphere="' + esc(form.sphere || '') + '" data-ship="' + esc(form.ship || '') + '"') + shLink('All spheres', '', '#sharing/spheres') + '</div>');
+    }
+    return out + '</div>';
+  }
+  Object.assign(render, { shareStep: shareStep, canGiveSphere: canGiveSphere });
+
   Object.assign(render, { accessWords: accessWords, offerWords: offerWords, whyThere: whyThere, sphereList: sphereList, peopleTable: peopleTable, spherePage: spherePage, acceptStep: acceptStep, privateList: privateList });
 
   // ---- area: world ----
@@ -4349,6 +4405,56 @@
     if (ownerInfo && Array.isArray(ownerInfo.offers)) shCount.ships = ownerInfo.offers.length;
     if (JSON.stringify(shCount) !== before) drawChrome(r);
   }
+  // giving a sphere: where the three steps stand, kept while the page redraws
+  var shareFlow = { n: 0, step: 1, sphere: '', personId: '', ship: '', mode: 'read', preview: null, result: null, person: null, t0: 0 };
+  function shareFresh(sphere) { shareFlow = { n: shareFlow.n + 1, step: 1, sphere: sphere || '', personId: '', ship: '', mode: 'read', preview: null, result: null, person: null, t0: 0 }; }
+  function shareForm() {
+    var f = shareFlow, sp = ((lastState && lastState.bodies) || []).filter(function (b) { return b.id === f.sphere; })[0];
+    return { sphere: f.sphere, personId: f.personId, ship: f.ship, mode: f.mode, person: f.person, sphereName: sp ? sp.name : (f.sphere === 'sphere/home' ? 'Home' : f.sphere),
+      who: f.ship ? nameOfShip(f.ship, lastState) : f.person ? f.person.name : '', seconds: f.t0 ? (Date.now() - f.t0) / 1000 : 0 };
+  }
+  function shareHtml() { return shareStep(shareFlow.step, shareForm(), shareFlow.preview, shareFlow.result, lastState); }
+  // a step the person pressed: its fields are read already, so no refresh guard is needed
+  function shPaint(el, html) { el.innerHTML = html; }
+  function shareRedraw() {
+    if (viewNow().r.tab !== 'share') return;
+    shPaint(view, shareHtml()); drawn = viewNow().here; dirty = false; shTicking();
+  }
+  function shareClick(a) {
+    var f = shareFlow;
+    if (a.shShareFor !== undefined) {
+      shareFresh(a.shShareFor);
+      if (location.hash === '#sharing/share') shareRedraw(); else location.hash = '#sharing/share';
+    } else if (a.shCheck) {
+      var root = document.getElementById('share-sphere-form') || view;
+      f.sphere = shField(root, 'sphere'); f.personId = shField(root, 'ship');
+      f.mode = (root.querySelector('input[name="mode"]:checked') || {}).value === 'edit' ? 'edit' : 'read';
+      if (!f.sphere) { say('Choose a sphere first.', true); return; }
+      if (!f.personId) { say('Choose who to share it with: type a name and pick one.', true); return; }
+      var who = ((lastState && lastState.bodies) || []).filter(function (b) { return b.id === f.personId; })[0];
+      f.person = who || null; f.ship = who && who.ship || '';
+      if (!canGiveSphere(who)) { say('That person has no ship.', true); shareRedraw(); return; }
+      f.step = 2; f.preview = null; f.result = null; f.t0 = Date.now();
+      shareRedraw(); say('');
+      var n = f.n;
+      api('/sphere-preview?sphere=' + encodeURIComponent(f.sphere)).then(function (p) { return p; }, function (e) { return { error: String(e.message || e) }; }).then(function (p) {
+        if (shareFlow.n !== n || shareFlow.step !== 2) return;
+        shareFlow.preview = p; shareRedraw();
+      });
+    } else if (a.shBack) {
+      f.step = 1; f.result = null; shareRedraw();
+    } else if (a.shSend) {
+      f.step = 3; f.result = null; f.t0 = Date.now(); shareRedraw();
+      var m2 = f.n;
+      shRun('Offering ' + shareForm().sphereName + ' to ' + shareForm().who, post('/sphere-share', { sphere: f.sphere, ship: f.ship, mode: f.mode })).then(function (r) { return r; }, function (e) { return { error: String(e.message || e) }; }).then(function (r) {
+        shDrop();
+        if (shareFlow.n !== m2) return;
+        shareFlow.result = r && !r.error ? { ok: true, notified: !!r.notified } : { error: (r && r.error) || 'the ship did not say' };
+        say(shareFlow.result.error ? shareFlow.result.error : 'Sent.', !!shareFlow.result.error); shareRedraw();
+      });
+    } else return false;
+    return true;
+  }
   DRAW.sharing = function (v, d, show) {
     if (v.name === 'keys') return show(keys(d[0], d[1], minted, ownerInfo));
     if (v.name === 'spheres') d = [d, shLast.shares];
@@ -4356,6 +4462,7 @@
     if (r.tab === 'location' || r.tab === 'ships' || r.tab === 'pushes' || r.tab === 'private') { /* their own answers, drawn below */ } else { shLast = { state: st, shares: second }; shCounts(r, d); }
     var html;
     if (r.id) html = spherePage(r.id, r.tab, st, second, shExtraFor(r.id, r.tab, d));
+    else if (r.tab === 'share') html = shareHtml();
     else if (r.tab === 'spheres') html = sphereList(st, second, new Date().toISOString());
     else html = sharing(st, second, {}, [], {}, {}, ownerInfo);
     var drew = show(html);
@@ -4388,6 +4495,7 @@
     var b = ev.target.closest && ev.target.closest('button');
     if (!b || !b.closest('.sh')) return;
     var a = b.dataset, handled = true;
+    if (shareClick(a) !== false) { ev.stopPropagation(); ev.preventDefault(); return; }
     if (a.shLook) {
       var offer = obj(obj(shLast.shares).sphere_offers)[a.host + '|' + a.sphere];
       if (!offer) { say('That offer is gone. The page is reading again.', true); refresh(true); }
