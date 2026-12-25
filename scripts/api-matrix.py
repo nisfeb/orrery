@@ -1224,10 +1224,11 @@ for a in curl('GET', API + '/actions?status=open')[1] or []:
 srv = socketserver.TCPServer(('127.0.0.1', STUB_PORT), Stub)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 curl('PUT', API + '/generator', {'url': 'http://127.0.0.1:%d' % STUB_PORT, 'api_key': 'sk-stub', 'reasoning': {'enabled': False}})
-DUMP_SIT = 'situation/gate-dump-' + RUN
-DUMP_WHO = 'person/gate-dump-' + RUN
-DUMP_TITLE = 'Gate dump deck ' + RUN
-observe([{'id': DUMP_SIT, 'name': 'Gate dump launch ' + RUN}, {'id': DUMP_WHO, 'name': 'Gate dump person ' + RUN}], [])
+DRUN = time.strftime('%H%M%S')
+DUMP_SIT = 'situation/gate-dump-' + DRUN
+DUMP_WHO = 'person/gate-dump-' + DRUN
+DUMP_TITLE = 'Gate dump deck ' + DRUN
+observe([{'id': DUMP_SIT, 'name': 'Gate dump launch ' + DRUN}, {'id': DUMP_WHO, 'name': 'Gate dump person ' + DRUN}], [])
 def dump_says(**more):
     #  a plain fact, a protected one (an email waits for a yes) and a task
     return {'choices': [{'message': {'content': json.dumps({
