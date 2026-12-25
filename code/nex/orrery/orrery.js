@@ -24,14 +24,27 @@
   }
   // a fact that is a whole stamp is told on the reader's clock; other text as it is
   function ownClock(s) { return /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?Z$/.test(s) ? fmtTime(s) : s; }
-  // a stamp as the reader's own clock shows it, in local time; the ship
-  // speaks UTC and a stamp it cannot parse is shown as it came
-  function fmtTime(t) {
+  // a stamp in plain words on the reader's own clock: today 14:05, yesterday
+  // 09:10, 21 Dec 14:05, and the year when it is another one. The ship speaks
+  // UTC, a day with no time stays that day, and a stamp it cannot parse is
+  // shown as it came
+  function fmtTime(t, now) {
     if (!t) return '';
-    var d = new Date(String(t));
+    var bare = /^(\d{4})-(\d\d)-(\d\d)$/.exec(String(t)), d = bare ? new Date(+bare[1], bare[2] - 1, +bare[3]) : new Date(String(t));
     if (isNaN(d.getTime())) return esc(String(t).replace('T', ' ').replace('Z', ''));
-    function two(n) { return (n < 10 ? '0' : '') + n; }
-    return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds());
+    now = new Date(now || Date.now());
+    var days = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+    var day = days === 0 ? 'today' : days === -1 ? 'yesterday' : days === 1 ? 'tomorrow' :
+      d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3) + (d.getFullYear() === now.getFullYear() ? '' : ' ' + d.getFullYear());
+    return day + (bare ? '' : ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()));
+  }
+  // when something happened, for a column or a line of its own: 12 min ago, 2 h ago, Yesterday, 21 Dec
+  function when(t, now) {
+    var ms = (now || Date.now()) - Date.parse(t);
+    if (!t || isNaN(ms)) return fmtTime(t, now);
+    if (ms >= 0 && ms < 86400000 && !/^\d{4}-\d\d-\d\d$/.test(t)) return ms < 60000 ? 'Just now' : ms < 3600000 ? Math.floor(ms / 60000) + ' min ago' : Math.floor(ms / 3600000) + ' h ago';
+    var s = fmtTime(t, now).replace(/ \d\d:\d\d$/, '');
+    return s.charAt(0).toUpperCase() + s.slice(1);
   }
   function source(s) { s = s || {}; return '<code>' + esc(s.kind || '') + '</code> ' + esc(s.id || ''); }
   // an inline run of ids: linked by name when the state is at hand, the
@@ -765,7 +778,7 @@
   // The shared pieces every area uses. Each is finished here and one line
   // says what it is for.
 
-  // the seven areas in the order the sidebar and the phone bar show them
+  // the seven areas in the order the top bar and the phone bar show them
   var AREAS = [
     { id: 'today', label: 'Today', icon: 'today' },
     { id: 'inbox', label: 'Inbox', icon: 'inbox' },
@@ -808,6 +821,7 @@
     job: 'M4 12h4l2-6 4 12 2-6h4',
     check: 'M5 12l5 5 9-10',
     more: 'M5 12h.01M12 12h.01M19 12h.01',
+    apps: 'M6 6h.01M12 6h.01M18 6h.01M6 12h.01M12 12h.01M18 12h.01M6 18h.01M12 18h.01M18 18h.01',
     x: 'M6 6l12 12M18 6L6 18',
   };
   // icon(name): inline svg in the text colour, hidden from readers
@@ -852,10 +866,10 @@
     var t = TABS[area] || [];
     return typeof t === 'function' ? t(state) : t;
   }
-  // tabs(area, list, current): the tab bar, one link a row of [slug, label, count]
+  // tabs(area, list, current): the tab bar, one link a row of [slug, label, count, icon]
   function tabs(area, list, current) {
     return (list || []).map(function (t) {
-      return '<a href="#' + esc(area) + '/' + esc(t[0]) + '"' + (t[0] === current ? ' aria-current="page"' : '') + '>' + esc(t[1]) +
+      return '<a href="#' + esc(area) + '/' + esc(t[0]) + '"' + (t[0] === current ? ' aria-current="page"' : '') + '>' + (t[3] ? icon(t[3]) : '') + esc(t[1]) +
         (t[2] ? ' <span class="count">' + esc(String(t[2])) + '</span>' : '') + '</a>';
     }).join('');
   }
@@ -1234,7 +1248,7 @@
     return out + '</div>';
   }
 
-  var render = {
+  var render = { fmtTime: fmtTime, when: when,
     phase: phase,
     // the frame
     AREAS: AREAS, icon: icon, tabs: tabs, tabList: tabList, card: card, dialog: dialog, waitLine: waitLine, keepForm: keepForm, isCurrent: isCurrent, tokenOf: tokenOf, tabCache: tabCache, mayWrite: mayWrite, needs: needs,
@@ -2789,7 +2803,7 @@
 
   // ---- area: settings ----
   SCREEN.settings = function () { return 'settings'; };
-  TABS.settings = [['assistant', 'Assistant'], ['rules', 'Rules'], ['readers', 'Readers'], ['day', 'Your day'], ['around', 'Getting around'], ['jobs', 'Jobs'], ['backup', 'Backup'], ['advanced', 'Advanced']];
+  TABS.settings = [['assistant', 'Assistant', 0, 'spark'], ['rules', 'Rules', 0, 'rule'], ['readers', 'Readers', 0, 'inbox'], ['day', 'Your day', 0, 'clock'], ['around', 'Getting around', 0, 'car'], ['jobs', 'Jobs', 0, 'job'], ['backup', 'Backup', 0, 'box'], ['advanced', 'Advanced', 0, 'code']];
   NEEDS.settings = function () { return ['/settings']; };
 
   // small builders: a label or hint is page words, a value is ship text
@@ -3743,7 +3757,7 @@
     if (v.here === drawn || !v.cached || !seen[v.here]) return;
     // the tab cache answers while its rev holds; else the last answer seen
     var held = tabCache.get(v.token, lastRev);
-    drawView(v, held === undefined ? seen[v.here] : held, function (html) { view.innerHTML = html; drawn = v.here; return true; });
+    drawView(v, held === undefined ? seen[v.here] : held, function (html) { paint(html, v); return true; });
   }
   // the state: with the rev drawn already the ship answers "same" when
   // nothing moved since, and the state already held stands
@@ -3753,6 +3767,7 @@
     lastState = s;
     if (typeof s.rev === 'number') lastRev = String(s.rev);
     countEl.textContent = yesCount(s) || '';
+    drawAccount();
     // the state answers the bodies, inbox and spheres views alike
     seen['bodies '] = s; seen['inbox '] = s; seen['spheres '] = s;
   }
@@ -3790,13 +3805,28 @@
   }
   // the old screen stands under the new tab until the ship answers: it is
   // dimmed, and said to be on its way, until what is asked for is drawn
+  // paint(html, v): the one place the screen is replaced. The tab bar stands
+  // under the title of the new drawing, and a drawing with no title gets its area's
+  function paint(html, v) {
+    var at = document.activeElement, had = tabsEl.contains(at), left = tabsEl.scrollLeft;
+    view.innerHTML = html; drawn = v.here; drawnArea = v.r.area;
+    view.classList.toggle('railed', v.r.area === 'settings');
+    var h = view.querySelector('h1'), a = AREAS.filter(function (x) { return x.id === v.r.area; })[0];
+    if (!h) { view.insertAdjacentHTML('afterbegin', '<div class="bar"><h1>' + esc(a.label) + '</h1></div>'); h = view.querySelector('h1'); }
+    (h.closest('.bar') || h).after(tabsEl);
+    tabsEl.scrollLeft = left;
+    if (had) at.focus({ preventScroll: true });
+  }
+  // a move to another area shows its title and tabs at once, before the ship answers
+  var drawnArea = '';
+  function openArea(v) { if (drawnArea !== v.r.area && drawn !== v.here) { paint('<p class="wait"><span class="wait-dot" aria-hidden="true"></span>Asking the ship</p>', v); drawn = ''; } }
   function markBusy(here) { if (refreshing && drawn !== here) view.setAttribute('aria-busy', 'true'); else view.removeAttribute('aria-busy'); }
   function refresh(force) {
     var v = viewNow();
     drawChrome(v.r);
     if (v.name !== 'keys') minted = null;
     // an answer still out for another view does not hold a move
-    if (refreshing) { again = true; drawSeen(v); markBusy(v.here); return; }
+    if (refreshing) { again = true; drawSeen(v); openArea(v); markBusy(v.here); return; }
     if (keepForm(dirty, fieldFocused(), v.here === drawn) && !force) { say('not refreshed: a form holds unsaved changes'); return; }
     refreshing = true;
     // the fetches take seconds on a busy ship, and the owner may start
@@ -3807,7 +3837,7 @@
       if ((edits !== mark || graphView.touching) && v.here === drawn) { held = true; say('not refreshed: a form holds unsaved changes'); return false; }
       // the button or link the keyboard is on is replaced too: its twin takes the focus
       var at = v.here === drawn && view.contains(document.activeElement) ? document.activeElement : null;
-      view.innerHTML = html; focusTwin(at); drawn = v.here; return true;
+      paint(html, v); focusTwin(at); return true;
     }
     // the paths come from needs(): the state carries the open actions,
     // /settings every document the settings page shows, and a body's page
@@ -3831,6 +3861,7 @@
       return Promise.all(needs(v.r.area, v.r.tab, v.r.id, v.name).map(load)).then(function (r) { return r.length === 1 ? r[0] : r; });
     }
     drawSeen(v);
+    openArea(v);
     markBusy(v.here);
     var before = lastState && lastState.rev;
     var p = fetchView().then(function (d) {
@@ -5107,21 +5138,75 @@
     return document.documentElement.getAttribute('data-theme') || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   }
   (function () {
-    try { var t = localStorage.getItem('orrery-theme'); if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+    try { var t = localStorage.getItem('grubbery-theme'); if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t); } catch (e) {}
   })();
   Array.prototype.forEach.call(document.querySelectorAll('[data-icon]'), function (el) { el.innerHTML = icon(el.dataset.icon); });
-  // the sidebar and the phone bar mark the area on screen; the tab bar shows its tabs
+  // the top bar and the phone bar mark the area on screen; the tab bar shows its
+  // tabs. A page of its own, one sphere or one thing, has a way back instead
   var tabsEl = document.getElementById('tabs'), moreEl = document.getElementById('more'), dlgEl = document.getElementById('dlg');
+  var tabsHtml = '';
   function drawChrome(r) {
     Array.prototype.forEach.call(document.querySelectorAll('[data-area], [data-bar]'), function (a) {
       if ((a.dataset.area || a.dataset.bar) === r.area) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
     var list = tabList(r.area, lastState);
-    if (tabsEl) { tabsEl.innerHTML = tabs(r.area, list, r.area === 'sharing' && r.id ? 'spheres' : r.tab); tabsEl.hidden = !list.length; tabsEl.parentNode.classList.toggle('railed', r.area === 'settings'); }
+    var html = tabs(r.area, list, r.tab), at = tabsEl.contains(document.activeElement) ? document.activeElement : null;
+    if (tabsHtml !== html) {
+      tabsEl.innerHTML = tabsHtml = html;
+      if (at) { at = twinOf(at, tabsEl.querySelectorAll('a')); if (at) at.focus({ preventScroll: true }); }
+    }
+    tabsEl.hidden = !list.length || !!r.id;
     var a = AREAS.filter(function (x) { return x.id === r.area; })[0];
-    document.title = (a ? a.label + ' \u00b7 ' : '') + 'orrery';
+    document.title = (a ? a.label + ' \u00b7 ' : '') + 'Orrery';
     if (moreEl) { moreEl.hidden = true; }
   }
+  // the round button: who the page belongs to, by the name the ship has for them
+  var shipName = '';
+  fetch('/~/name', { credentials: 'include' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) { shipName = /^~[a-z-]+$/.test(t) ? t : ''; drawAccount(); }, function () {});
+  function ownerName() { var me = lastState && index(lastState)[lastState.me || 'person/me']; return me && me.name && me.name !== 'me' ? me.name : ''; }
+  function drawAccount() {
+    var name = ownerName();
+    document.getElementById('ava').textContent = (name || shipName.slice(1) || 'o').charAt(0).toUpperCase();
+    document.getElementById('account-name').textContent = name || shipName || 'You';
+    document.getElementById('account-ship').textContent = name ? shipName : '';
+  }
+  // find or do anything: names the page holds and what it can do, as typed.
+  // Nothing here asks the ship; the last row hands the words to Today's bar
+  function findList(words) {
+    var q = words.trim().toLowerCase(), hit = function (s) { return String(s || '').toLowerCase().indexOf(q) >= 0; };
+    var row = function (href, ic, name, sub) { return '<a class="row" href="' + href + '"><span class="mut">' + icon(ic) + '</span><span class="m"><b>' + esc(name) + '</b><div>' + esc(sub) + '</div></span></a>'; };
+    var out = !q ? '' : ((lastState && lastState.bodies) || []).filter(function (b) { return hit(b.name) || (b.aliases || []).some(hit); })
+      .sort(function (a, b) { return String(a.name).toLowerCase().indexOf(q) - String(b.name).toLowerCase().indexOf(q); })
+      .slice(0, 7).map(function (b) { return row('#body/' + esc(b.id), ICONS[b.kind] ? b.kind : 'thing', b.name || b.id, b.kind); }).join('');
+    AREAS.forEach(function (a) {
+      if (!q || hit(a.label)) out += q ? row('#' + a.id, a.icon, a.label, 'Go there') : '';
+      tabList(a.id, lastState).forEach(function (t) { if (q && hit(t[1])) out += row('#' + a.id + '/' + esc(t[0]), a.icon, t[1], 'In ' + a.label); });
+    });
+    return '<div class="rows">' + out + (q ? '<button type="button" class="row" data-find-all="1"><span class="mut">' + icon('search') + '</span><span class="m"><b>Search every fact and action</b><div>For ' + esc(words.trim()) + '</div></span></button>' : '') + '</div>' +
+      (q ? '' : '<p class="hint">Type a name, a screen, or a few words.</p>');
+  }
+  function openFind() {
+    openDialog('Find or do anything', '<div class="cmd">' + icon('search') + '<input id="find-in" aria-label="Find" autocomplete="off" placeholder="A person, a place, a plan or a screen"></div><div id="find-out" aria-live="polite">' + findList('') + '</div>', [{ label: 'New action', attr: 'data-find-new' }, { label: 'Close', attr: 'data-close' }]);
+    document.getElementById('find-in').focus();
+  }
+  function findAll() {
+    barMode = 'find'; barText = document.getElementById('find-in').value; closeDialog();
+    if (route(location.hash).area === 'today') { var bi = document.getElementById('bar-text'); if (bi) bi.value = barText; } else location.hash = '#today';
+    barGo();
+  }
+  dlgEl.addEventListener('input', function (e) { if (e.target.id === 'find-in') document.getElementById('find-out').innerHTML = findList(e.target.value); });
+  dlgEl.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' || e.target.id !== 'find-in' || !e.target.value.trim()) return;
+    e.preventDefault();
+    var first = document.querySelector('#find-out a.row');
+    if (first) first.click(); else findAll();
+  });
+  dlgEl.addEventListener('click', function (e) {
+    if (e.target.closest('a[href^="#"]')) closeDialog();
+    else if (e.target.closest('[data-find-all]')) findAll();
+    else if (e.target.closest('[data-find-new]')) newActionDialog();
+  });
+  document.getElementById('account').addEventListener('click', function (e) { if (e.target.closest('a')) this.hidePopover(); });
   // how old an answer is, in words
   function ageWords(ms) {
     var m = Math.round(ms / 60000);
@@ -5150,7 +5235,9 @@
     if (t && t.dataset.themeToggle) {
       var next = themeNow() === 'dark' ? 'light' : 'dark';
       document.documentElement.setAttribute('data-theme', next);
-      try { localStorage.setItem('orrery-theme', next); } catch (err) {}
+      try { localStorage.setItem('grubbery-theme', next); } catch (err) {}
+    } else if (t && t.dataset.find) {
+      openFind();
     } else if (t && t.dataset.more) {
       moreEl.hidden = !moreEl.hidden;
       t.setAttribute('aria-expanded', String(!moreEl.hidden));
@@ -5187,13 +5274,13 @@
     return Promise.resolve({});
   }
   // the bar: its mode, what was typed, the wait in progress and the last answer
-  var barMode = 'find', barText = '', barBusy = null, barResult = null, barTimer = 0, focusBar = false;
+  var barMode = 'find', barText = '', barBusy = null, barResult = null, barTimer = 0;
   var inboxOpen = Object.create(null);
   DRAW.today = function (v, d, show) {
     var drew = show(today(d[0], openActions(d[0]), d[1] || {}, Date.now(), { mode: barMode, busy: barBusy, result: barResult }));
     if (drew) {
       var bi = document.getElementById('bar-text');
-      if (bi) { bi.value = barText; if (focusBar) { focusBar = false; bi.focus(); } }
+      if (bi) bi.value = barText;
     }
     return drew;
   };
@@ -5333,7 +5420,7 @@
     if (!((e.ctrlKey || e.metaKey) && !e.altKey && e.key && e.key.toLowerCase() === 'k')) return;
     e.preventDefault();
     var bi = document.getElementById('bar-text');
-    if (bi) { bi.focus(); bi.select(); } else { focusBar = true; location.hash = '#today'; }
+    if (bi) { bi.focus(); bi.select(); } else if (!dlgEl.open) openFind();
   });
   view.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('button');

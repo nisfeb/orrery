@@ -410,7 +410,7 @@ The writer keeps a trail of its last 500 outcomes: the op, whether it applied, w
 
 ### The page
 
-`/apps/orrery` on your ship, owner only. Since version 161 it has seven areas, in a sidebar on a computer and a bar along the bottom on a phone. It refreshes itself whenever the ship's state changes, and it follows your light or dark setting.
+`/apps/orrery` on your ship, owner only. Since version 161 it has seven areas, in a bar along the top on a computer and a bar along the bottom on a phone. It refreshes itself whenever the ship's state changes, and it follows your light or dark setting.
 
 - **Today** is where it opens: what needs you, the day with its leave-by times, the open situations, what is overdue or renewing, the last brief, and how the ship's jobs are doing.
 - **Inbox** holds every action: what waits for an answer, what is late, snoozed, quiet or given to someone, and the history. Each has its payload, a box to change it in words, and approve, dismiss with a reason, done and failed.

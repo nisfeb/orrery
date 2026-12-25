@@ -43,7 +43,7 @@
 
 | File | Responsibility |
 |---|---|
-| `code/nex/orrery/orrery.html` | The frame: sidebar, phone bar, banner, status, `main#view`, one dialog element |
+| `code/nex/orrery/orrery.html` | The frame: top bar, phone bar, banner, status, `main#view`, one dialog element |
 | `code/nex/orrery/orrery.css` | Tokens, light and dark, and the shared pieces |
 | `code/nex/orrery/orrery.js` | Drawing functions, then the app |
 | `code/lib/orrery.hoon` | `+route-of` and the pure ship functions |
@@ -95,7 +95,7 @@ ok('both themes have the same tokens', tokens(':root').length > 0 && tokens(':ro
 
 - [ ] **Step 3: Run the page tests.** Expected: fail on `new addresses`.
 
-- [ ] **Step 4: Build the frame.** Copy the token blocks and the shapes of sidebar, card, table, button, field, pill, tab and dialog from `page.html`. The theme follows `prefers-color-scheme` until the person picks one, which is kept in `localStorage`. At phone width the bottom bar shows Today, Inbox, World, Sharing and More, and More opens the rest. `drawView` maps `area` and `tab` to the existing view functions, so each old screen appears inside the new frame. Use one native `<dialog>` with `showModal()`, which holds focus and closes on Escape. Keep the ids `status`, `owner-banner`, `inbox-count` and `dump-count`.
+- [ ] **Step 4: Build the frame.** Copy the token blocks and the shapes of top bar, card, table, button, field, pill, tab and dialog from `page.html`. The theme follows `prefers-color-scheme` until the person picks one, which is kept in `localStorage`. At phone width the bottom bar shows Today, Inbox, World, Sharing and More, and More opens the rest. `drawView` maps `area` and `tab` to the existing view functions, so each old screen appears inside the new frame. Use one native `<dialog>` with `showModal()`, which holds focus and closes on Escape. Keep the ids `status`, `owner-banner`, `inbox-count` and `dump-count`.
 
 - [ ] **Step 5: Run the page tests.** Expected: `ALL OK`.
 

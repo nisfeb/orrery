@@ -43,6 +43,7 @@ const inbox = [
 ];
 
 let n = 0;
+const T = render.fmtTime;
 function ok(label, cond, detail) { n += 1; assert.ok(cond, label + (detail === undefined ? '' : '   ' + JSON.stringify(detail))); console.log('  ok   ' + label); }
 // every Settings tab in one string, from the parts the route answers with
 const settingsHtml = (schema, policy, generator, generator_last, reconcile_last, telegram, telegram_last, exec_last, chat, chat_last, dms, channels, calendar_last, mail, mail_last, brief_last, read, read_last, reasons, tally, corrections, travel, travel_last, w) => {
@@ -93,7 +94,7 @@ ok('the retraction note is shown', body.includes('wrong car'));
 ok('involved and actions are listed', body.includes('situation/2026-09-16-breakdown') && body.includes('Call the shop'));
 const bodyWithState = bodyHtml(Object.assign({}, view, { involved: ['situation/2026-09-16-breakdown', 'situation/2026-09-20-dinner'] }), state);
 ok('involved situations are named, with phase and start, soonest first',
-  bodyWithState.includes('<b>Dinner at eight</b><div>Involved in, upcoming 2099-09-20 23:00:00</div>') && bodyWithState.includes('<b>breakdown</b><div>Involved in, open</div>')
+  bodyWithState.includes('<b>Dinner at eight</b><div>Involved in, upcoming 20 Sep 2099 23:00</div>') && bodyWithState.includes('<b>breakdown</b><div>Involved in, open</div>')
   && bodyWithState.indexOf('<b>Dinner at eight</b>') < bodyWithState.indexOf('<b>breakdown</b>') && !bodyWithState.includes('</a>, <a'));
 ok('without the state an involved situation is named by its id', body.includes('href="#body/situation/2026-09-16-breakdown"') && body.includes('<b>situation/2026-09-16-breakdown</b><div>Involved in</div>') && !body.includes('</a>, <a'));
 const sitView = bodyHtml({ id: 'situation/2026-12-05-meeting', kind: 'situation', name: 'Parent meeting', aliases: [], ship: null, attrs: { starts: { value: '2099-12-05T19:00:00Z', at: '2026-09-18T00:00:00Z', by: 'talon', source: { kind: 'talon-dm', id: 'm1' }, obs: '9-a' }, ends: { value: '2099-12-05T20:00:00Z', at: '2026-09-18T00:00:00Z', by: 'talon', source: { kind: 'talon-dm', id: 'm1' }, obs: '9-b' } }, involved: [], actions: [], observations: [] });
@@ -130,7 +131,7 @@ ok('nothing late, no Late card', !render.inbox([plainLate, snoozed], null, NOW).
 // chat lists the reader held that are now empty are flagged (version 111)
 const chatAt = (chat, seen) => settingsHtml({ kinds: {} }, {}, {}, {}, {}, {}, {}, {}, chat, { lists_seen: seen }, [], []);
 ok('emptied chat lists are flagged with what they held', chatAt({ dms: [], channels: [] }, { dms: 2, channels: 1, at: '2026-10-10T00:00:00Z' })
-  .includes('Your DM and channel lists are empty, but on 2026-10-'), chatAt({ dms: [], channels: [] }, { dms: 2, channels: 1, at: '2026-10-10T00:00:00Z' }).slice(0, 300));
+  .includes('Your DM and channel lists are empty, but on '), chatAt({ dms: [], channels: [] }, { dms: 2, channels: 1, at: '2026-10-10T00:00:00Z' }).slice(0, 300));
 ok('lists that hold something, or were never kept, are not flagged', !chatAt({ dms: ['~zod'], channels: [] }, { dms: 2, channels: 1 }).includes('lists are empty')
   && !chatAt({ dms: [], channels: [] }, {}).includes('lists are empty'));
 // why it was proposed, in the proposer's words, ids named; not again among the payload's fields
@@ -160,7 +161,7 @@ const keyRows = [
 const keysHtml = render.keys(keyRows, { kinds: { person: {}, thing: {} }, actions: ['task', 'home'] });
 ok('keys are listed newest first with name, identity, scope, made and last used', keysHtml.indexOf('action generator') < keysHtml.indexOf('mail &lt;b&gt;reader&lt;/b&gt;')
   && keysHtml.includes('<td data-label="writes as">generator</td>') && keysHtml.includes('person, situation \u00b7 actions task, note \u00b7 read-only')
-  && keysHtml.includes('<td data-label="made">2026-09-18 15:00:00</td><td data-label="last used">2026-09-18 16:00:00</td>'));
+  && keysHtml.includes('<td data-label="made">' + T('2026-09-18T15:00:00Z') + '</td><td data-label="last used">' + T('2026-09-18T16:00:00Z') + '</td>'));
 ok('a key never used says never, a sensitive writer says so', keysHtml.includes('<span class="muted">never</span>') && keysHtml.includes('person \u00b7 no actions \u00b7 writes \u00b7 writes sensitive'));
 ok('every key has a revoke button by id, named for the confirm', keysHtml.includes('data-revoke="2q2i2cl8" data-name="action generator"') && keysHtml.includes('data-revoke="abc123"'));
 ok('the mint form offers the schema kinds, checked, and its action kinds, unchecked', keysHtml.includes('name="kinds" value="person" checked') && keysHtml.includes('name="kinds" value="thing" checked')
@@ -170,7 +171,7 @@ const mintedHtml = render.keys(keyRows, { kinds: {} }, { id: 'n3w', name: 'phone
 ok('a minted token is shown once, escaped, with copy and dismiss', mintedHtml.includes('<code id="token">n3w.s3cr3t&lt;x&gt;</code>') && mintedHtml.includes('data-copy="token"') && mintedHtml.includes('data-dismiss-token'));
 ok('every table has a head row and labels each cell with its column, for the stacked phone layout',
   body.includes('<table><thead><tr><th scope="col">attribute</th>') && body.includes('<td data-label="value"><a href="#body/place/johns-machine-shop"')
-  && body.includes('<td data-label="at">2026-09-17 02:10:00</td>') && body.includes('<td data-label="">' + '<button class="btn s d" data-retract="3-c"')
+  && body.includes('<td data-label="at">' + T('2026-09-17T02:10:00Z') + '</td>') && body.includes('<td data-label="">' + '<button class="btn s d" data-retract="3-c"')
   && (body.match(/<td(?![^>]*data-label=)/g) || []).length === 0 && (keysHtml.match(/<td(?![^>]*data-label=)/g) || []).length === 0);
 ok('an empty key list says so and the form falls back to the five action kinds', render.keys([], { kinds: {} }).includes('No keys yet') && render.keys([], {}).includes('name="actions" value="calendar"'));
 const hostile = render.inbox([{ id: 'h1', kind: 'task', title: 'Call <b>the</b> shop', status: 'proposed', proposed: '2026-09-17T02:10:00Z', by: '<i>who</i>', about: [], history: [] }]);
@@ -427,11 +428,11 @@ ok('a reader that never ran shows the card without a last line', !settingsHtml({
 const execLast = { at: '2026-09-21T06:31:59Z', acted_at: '2026-09-21T06:29:33Z', claimed: 2, sent: 1, placed: 1, failed: [{ id: '1789968868-c90fc464', title: 'Tell <b>Sarah</b> the tow is booked', note: 'person/sarah has no telegram attribute' }], ticked: 0, deleted: 1, moved: 0, closed: 1, adopted: 1, missing: ['auspex'], notes: ['an action waits: the calendar road is refused: veto'] };
 const execSettings = settingsHtml({ kinds: {} }, {}, gen, genLast, {}, tg, tgLast, execLast);
 ok('carrying out is a job with a run button', execSettings.includes('data-exec-wake="1"'));
-ok('the last pass is summarised with its counts, its failures with their notes, the missing desk and the notes', execSettings.includes('<td data-label="Last ran">2026-09-21 06:31:59</td>') && execSettings.includes('2 claimed, 1 sent, 1 placed, 0 todos ticked, 1 deleted, 0 moved, 1 tasks closed from the calendar, 1 todos adopted')
+ok('the last pass is summarised with its counts, its failures with their notes, the missing desk and the notes', execSettings.includes('<td data-label="Last ran">' + T('2026-09-21T06:31:59Z') + '</td>') && execSettings.includes('2 claimed, 1 sent, 1 placed, 0 todos ticked, 1 deleted, 0 moved, 1 tasks closed from the calendar, 1 todos adopted')
   && execSettings.includes('Failed: Tell &lt;b&gt;Sarah&lt;/b&gt; the tow is booked <span class="muted">person/sarah has no telegram attribute</span>') && !execSettings.includes('<b>Sarah</b>')
   && execSettings.includes('The auspex desk is not installed') && execSettings.includes('the calendar road is refused: veto'));
-ok('carrying out that only looked says nothing was done', /Carrying out<\/b><\/td><td data-label="Last ran">2026-09-21 06:31:59<\/td><td data-label="What it did"><span>Nothing done yet/.test(
-  settingsHtml({ kinds: {} }, {}, gen, genLast, {}, tg, tgLast, { at: '2026-09-21T06:31:59Z', acted_at: null, missing: [], notes: [] })));
+ok('carrying out that only looked says nothing was done', String(
+  settingsHtml({ kinds: {} }, {}, gen, genLast, {}, tg, tgLast, { at: '2026-09-21T06:31:59Z', acted_at: null, missing: [], notes: [] })).includes('Carrying out</b></td><td data-label="Last ran">' + T('2026-09-21T06:31:59Z') + '</td><td data-label="What it did"><span>Nothing done yet'));
 const calLast = { at: '2026-09-23T14:10:35Z', acted_at: '2026-09-23T14:10:35Z', events: 12, made: 1, rows: 5, cancelled: 0 };
 const calSettings = settingsHtml({ kinds: {} }, {}, gen, genLast, {}, tg, tgLast, execLast, {}, {}, {}, {}, calLast);
 ok('the calendar job says what it read and wrote', calSettings.includes('12 events on the calendar, 1 bodies made, 5 facts, 0 cancelled'));
@@ -440,9 +441,9 @@ const mailSettings = settingsHtml({ kinds: {} }, {}, gen, genLast, {}, tg, tgLas
   { day: '2026-09-23', at: '2026-09-23T11:00:05Z', sent: true, tags: { A1: 'x', A2: 'y' }, notes: [] });
 ok('the mail card carries the reader\'s settings and its last pass, and the brief card the last brief made, never mailed (version 130)',
   mailSettings.includes('<h2>Mail</h2>') && mailSettings.includes('name="enabled" checked') && mailSettings.includes('value="x/y"') && mailSettings.includes('2 threads, 3 messages. Read 2, filed 4, strangers 1, held 0. Read today: 2.')
-  && mailSettings.includes('A1: approved') && mailSettings.includes('data-mail-wake="1"') && mailSettings.includes('<b>Daily brief</b></td><td data-label="Last ran">2026-09-23 11:00:05</td>') && mailSettings.includes('For 2026-09-23, 2 actions tagged') && mailSettings.includes('data-brief-wake="1"') && !mailSettings.includes('Reply with') && !mailSettings.includes('mails you'));
+  && mailSettings.includes('A1: approved') && mailSettings.includes('data-mail-wake="1"') && mailSettings.includes('<b>Daily brief</b></td><td data-label="Last ran">' + T('2026-09-23T11:00:05Z') + '</td>') && mailSettings.includes('For 2026-09-23, 2 actions tagged') && mailSettings.includes('data-brief-wake="1"') && !mailSettings.includes('Reply with') && !mailSettings.includes('mails you'));
 const readSettings = settingsHtml({ kinds: {} }, {}, gen, genLast, {}, tg, tgLast, execLast, {}, {}, {}, {}, calLast, {}, {}, {}, { enabled: true, model: 'x/y' }, { at: '2026-09-24T20:00:00Z', read: 1, filed: 4, read_today: 3, notes: ['1790000000000-0xab: The tow'] });
-ok('the read card carries its settings and last read', readSettings.includes('data-save-read="1"') && readSettings.includes('Last read at 2026-09-24 20:00:00: read 1, filed 4. Read today: 3.') && readSettings.includes('1790000000000-0xab: The tow'));
+ok('the read card carries its settings and last read', readSettings.includes('data-save-read="1"') && readSettings.includes('Last read at ' + T('2026-09-24T20:00:00Z') + ': read 1, filed 4. Read today: 3.') && readSettings.includes('1790000000000-0xab: The tow'));
 const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'code', 'nex', 'orrery', 'orrery.js'), 'utf8');
 const payloadHtml = render.inbox([{ id: 'a1', kind: 'message', title: 'Wish Sarah happy birthday', status: 'proposed', proposed: '2026-09-20T10:00:00Z', by: 'generator', about: [], payload: { via: 'chat', to: 'person/sarah', text: 'Happy <b>birthday</b>', why: 'it is today' } }], state);
 ok('the inbox shows what an action will do, escaped, the recipient linked, the why on its own line and not among the payload', payloadHtml.includes('class="payload"') && payloadHtml.includes('>via</span> chat') && payloadHtml.includes('Happy &lt;b&gt;birthday&lt;/b&gt;') && !payloadHtml.includes('<b>birthday</b>') && payloadHtml.includes('href="#body/person/sarah"') && (payloadHtml.match(/it is today/g) || []).length === 1 && !/class="payload"[^]*it is today/.test(payloadHtml));
@@ -460,7 +461,7 @@ ok('each view is one request: the settings page reads /settings, the chat lists 
   && !src.includes("api('/chat/lists')"));
 ok('a view seen before draws at once, even while another answer is out, except the two whose forms save whole documents',
   src.includes("cached: name !== 'settings' && name !== 'keys'") && src.includes("if (v.here === drawn || !v.cached || !seen[v.here]) return;")
-  && src.includes("if (refreshing) { again = true; drawSeen(v); markBusy(v.here); return; }"));
+  && src.includes("if (refreshing) { again = true; drawSeen(v); openArea(v); markBusy(v.here); return; }"));
 ok('an answer that lands after the owner moved to another view is kept, not drawn over it',
   src.includes("seen[v.here] = d;") && src.indexOf("if (!isCurrent(v.token, viewNow().token) || again) { if (!held) { say(pending); pending = ''; } return; }") > src.indexOf("seen[v.here] = d;"));
 ok('the state is asked for only if it moved: the page names its rev, and "same" keeps what it holds, drawn once',
@@ -602,8 +603,8 @@ ok('a refine holds the row\'s move buttons while it runs and frees them on a ref
 ok('a refresh whose fetches were out while the owner typed on the same view does not draw over it',
   src.includes("if (el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT')) { dirty = true; edits += 1; }")
   && src.includes("if ((edits !== mark || graphView.touching) && v.here === drawn) { held = true; say('not refreshed: a form holds unsaved changes'); return false; }")
-  && (src.match(/view\.innerHTML = /g) || []).length === 2
-  && src.includes("drawView(v, held === undefined ? seen[v.here] : held, function (html) { view.innerHTML = html; drawn = v.here; return true; });")
+  && (src.match(/view\.innerHTML = /g) || []).length === 1
+  && src.includes("drawView(v, held === undefined ? seen[v.here] : held, function (html) { paint(html, v); return true; });")
   && src.includes("show(settingsTab(") && src.includes("if (!held) { say(pending); pending = ''; }"));
 ok('a refine keeps the page-wide dirty flag on submit and fetches the revised row on success',
   src.indexOf("dirty = Array.prototype.some.call(view.querySelectorAll('[data-refine-text]')") > src.indexOf("post('/actions/' + seg(rid) + '/refine'")
@@ -858,7 +859,12 @@ ok('the bottom bar has Today, Inbox, World, Sharing and More', ['today', 'inbox'
 ok('links the ship writes need no address', !/\/apps\/orrery[^'"\s]*#/.test(appHoon + lib) && at('') === 'today||');
 const tabsHtml = render.tabs('sharing', [['spheres', 'Spheres', 2], ['keys', 'Keys', 0]], 'keys');
 ok('tabs mark the current one and link by address', tabsHtml.includes('href="#sharing/spheres"') && /href="#sharing\/keys"[^>]*aria-current="page"/.test(tabsHtml) && !/href="#sharing\/spheres"[^>]*aria-current/.test(tabsHtml));
-ok("a sphere's own pages mark Spheres in the tab bar", src.includes("tabs(r.area, list, r.area === 'sharing' && r.id ? 'spheres' : r.tab)"));
+ok('a page about one thing or one sphere stands without the tab bar', src.includes('tabsEl.hidden = !list.length || !!r.id;'));
+const AT = Date.parse('2026-12-25T15:00:00Z'), told = (t) => render.fmtTime(t, AT), ago = (t) => render.when(t, AT);
+ok('a stamp is told in plain words, with the year only when it is another one', told('2026-12-25T14:05:09Z') === 'today 14:05' && told('2026-12-24T09:10:00Z') === 'yesterday 09:10' && told('2026-12-26T08:00:00Z') === 'tomorrow 08:00'
+  && told('2026-12-21T14:05:00Z') === '21 Dec 14:05' && told('2027-01-02T14:05:00Z') === '2 Jan 2027 14:05' && told('2026-12-21') === '21 Dec' && told('') === '' && told('<b>') === '&lt;b&gt;');
+ok('when something happened is told by how long ago', ago('2026-12-25T14:59:40Z') === 'Just now' && ago('2026-12-25T14:48:00Z') === '12 min ago' && ago('2026-12-25T12:30:00Z') === '2 h ago' && ago('2026-12-24T09:00:00Z') === 'Yesterday'
+  && ago('2026-12-21T09:00:00Z') === '21 Dec' && ago('2026-12-26T09:00:00Z') === 'Tomorrow' && ago('2026-12-25') === 'Today' && ago('') === '');
 ok('tabs show a count only when there is one', tabsHtml.includes('>2<') && !tabsHtml.includes('>0<'));
 ok('tabs escape their labels', !render.tabs('x', [['a', '<i>', 0]], 'a').includes('<i>'));
 const cardHtml = render.card('Late <b>', '<p>x</p>', { icon: 'inbox', right: '<button>go</button>', cls: 'late' });
@@ -1240,7 +1246,7 @@ ok('the table has one row per person across spheres and single shares', pt.inclu
 const ph = (tab, st, sh, ex) => render.spherePage(st || 'sphere/home', tab, shS, sh || shAll, ex || {});
 ok('a sphere page has its six tabs and a way back', ['People', 'What is in it', 'What stays here', 'Changes', 'Tasks', 'Manage'].every((t) => ph('people').includes(t)) && ph('people').includes('href="#sharing/spheres"') && ph('people').includes('href="#sharing/sphere/sphere/home/contents"'));
 ok('people: each person with access, answer and the buttons that fit', (() => { const h = ph('people');
-  return h.includes('Owner') && h.includes('Lena') && h.includes('Reads and adds') && h.includes('data-unshare-sphere="sphere/home" data-ship="~nec"') && h.includes('data-sh-access="1"') && h.includes('Their changes read 2026-12-24 08:40') && h.includes('data-sh-share-for="sphere/home"'); })());
+  return h.includes('Owner') && h.includes('Lena') && h.includes('Reads and adds') && h.includes('data-unshare-sphere="sphere/home" data-ship="~nec"') && h.includes('data-sh-access="1"') && h.includes('Their changes read ') && h.includes('data-sh-share-for="sphere/home"'); })());
 ok('people: a refused offer can be offered again', ph('people', 'sphere/work').includes('data-sh-again="1" data-sphere="sphere/work" data-ship="~zod"') && !ph('people').includes('data-sh-again'));
 ok('people: take back is named for an offer that is not accepted', ph('people').includes('Take it back') && ph('people').includes('Stop'));
 ok('what is in it lists why each thing is there and what others see', (() => { const h = ph('contents', 'sphere/work');
@@ -1465,7 +1471,7 @@ ok('a long name without a space wraps', /\.sh h1[^}]*overflow-wrap: anywhere/.te
   const wTone = (note) => { const h = wt('watches', { watches: { watches: [{ id: 'w1', type: 'renewal', label: 'Van plate', note: note }] } }); return h.includes('class="dot r"'); };
   ok('a watch that is only waiting is not shown as a fault, and one that could not look is', !['not due yet', 'waiting', 'update received', 'already triggered', 'renewal window reached', 'overdue: follow-up proposed', 'unchanged'].some(wTone) && ['no url set', 'url answered 404', 'writer refused renewal task'].every(wTone));
   const due1 = render.payloadLine({ todo_due_ms: Date.parse('2026-10-15T00:00:00Z') }, {});
-  ok('a time in a payload is told as a time', !due1.includes('1791') && !due1.includes('_ms') && due1.includes('todo due') && /2026-10-1[45] \d\d:/.test(due1));
+  ok('a time in a payload is told as a time', !due1.includes('1791') && !due1.includes('_ms') && due1.includes('todo due') && /1[45] Oct( \d{4})? \d\d:\d\d/.test(due1));
   ok('a closed situation has no next move', !tp('', one('closed')).includes('Yours') && tp('', one('')).includes('Yours'));
   const owned = Object.assign({}, one(''), { attrs: { keeper: rowV({ ref: wState.bodies[0].id }) }, observations: [{ id: 'o1', attr: 'keeper', value: { ref: wState.bodies[0].id }, at: '2026-10-01T00:00:00Z', status: 'live' }] });
   ok('a fact that names a thing shows its name', ['facts', 'timeline'].every((t) => tp(t, owned).includes('>' + wState.bodies[0].name + '</a>')));
@@ -1645,7 +1651,7 @@ ok('readers keep their forms and last lines', (() => { const h = render.settings
   return ['telegram', 'chat', 'mail', 'read', 'browsing'].every((id) => h.includes('id="' + id + '"')) && h.includes('A token is set. Leave blank to keep it') && h.includes('No secret is set')
     && h.includes('data-picked="dms"><li data-id="~sampel-palnet">Sam') && h.includes('groups desk not installed')
     && h.includes('Update 9 is waiting since') && h.includes('canoes') && h.includes('news.example'); })());
-ok('emptied chat lists are flagged in the readers group', render.settingsTab('readers', Object.assign({}, setDoc, { chat: { dms: [], channels: [] } }), null).includes('Your DM and channel lists are empty, but on 2026-10-'));
+ok('emptied chat lists are flagged in the readers group', render.settingsTab('readers', Object.assign({}, setDoc, { chat: { dms: [], channels: [] } }), null).includes('Your DM and channel lists are empty, but on '));
 ok('the coding work reader has its card and its job', (() => { const d = { reins_work: { enabled: true, interval_minutes: 60, auto_close: false, max_daily: 48, model: '' }, reins_work_last: { at: '2026-10-18T20:48:00Z', read: 3, created: 2, notes: ['<b>'], down: { at: '2026-10-18T20:48:00Z', note: '<i>' } } };
   const h = render.settingsTab('readers', d, null), k = h.slice(h.indexOf('id="reins-work"')), j = render.settingsTab('jobs', d, null);
   return k.includes('name="interval_minutes" value="60"') && k.includes('name="max_daily" value="48"') && /name="enabled" checked/.test(k) && !/name="auto_close" checked/.test(k) && k.includes('data-save-reins-work="1"') && k.includes('opened 2') && !k.includes('<b><') && !k.includes('<i>') && j.includes('data-reins-work-wake="1"'); })());
@@ -1656,7 +1662,7 @@ ok('the jobs table runs each job and shows when it last ran', (() => { const h =
 ok('a job that is down says so beside its time', render.settingsTab('jobs', setDoc, null).includes('class="pill r"'));
 ok('the assistant group holds the pause, the model, the limits and the style', (() => { const h = render.settingsTab('assistant', setDoc, null);
   return h.includes('data-pause-toggle="1"') && h.includes('data-save-generator="1"') && h.includes('name="max_daily" value="24"') && h.includes('data-follow-armillary="generator"') && h.includes('id="reins-slot"') && h.includes('id="pref-style"') && h.includes('data-prefer="Already done"') && !h.includes('data-prefer="Never propose'); })());
-ok('a pause that is on offers to resume', render.settingsTab('assistant', { rhythm: { paused: true } }, null).includes('data-pause-toggle="0"') && render.settingsTab('assistant', { rhythm: { paused_until: '2099-01-01T18:00:00Z' } }, null).includes('Paused until 2099-01-01 18:00'));
+ok('a pause that is on offers to resume', render.settingsTab('assistant', { rhythm: { paused: true } }, null).includes('data-pause-toggle="0"') && render.settingsTab('assistant', { rhythm: { paused_until: '2099-01-01T18:00:00Z' } }, null).includes('Paused until 1 Jan 2099 18:00'));
 ok('the rules group holds the rules, templates, corrections', (() => { const h = render.settingsTab('rules', setDoc, null);
   return h.includes('id="rules-slot"') && h.includes('data-drop-rule="r1"') && h.includes('id="templates-slot"') && h.includes('data-uncorrect="1"') && h.includes('person/a'); })());
 ok('the rules and templates come into their slots and may be empty', render.setRules({}).includes('No standing rules') && render.setTemplates({}).includes('No templates')
@@ -1680,11 +1686,11 @@ ok('the pause may be for a time', src.includes("{ hours: ") && src.includes('pau
 // the review's findings
 ok('a job says when it ran, not when the next drive starts', (() => { const at = '2026-10-04T19:55:00Z', starts = '2026-10-09T21:00:00Z';
   const h = render.settingsTab('jobs', { travel_last: { at, next: { name: 'Dinner', starts, leave_by: starts } } }, null), row = h.slice(h.indexOf('Time to leave')).split('</tr>')[0];
-  const last = row.split('data-label="Last ran"')[1].split('</td>')[0]; return last.includes('2026-10-04') && !last.includes('2026-10-09'); })());
+  const last = row.split('data-label="Last ran"')[1].split('</td>')[0]; return last.includes(T(at)) && !last.includes(T(starts)); })());
 ok('a document that could not be read is not offered to be saved over', (() => { const h = render.settingsTab('advanced', {}, null);
   return !h.includes('undefined') && !h.includes('data-save="schema"') && !h.includes('data-save="policy"') && (h.match(/could not be read/g) || []).length === 2; })());
 ok('the log is asked for when Advanced opens, and drawn from what is held otherwise', src.includes('fillLog(wasTab !== tab)') && src.includes('if (logHeld) drawLog();'));
-ok('Settings has its own rail, on a wide screen only', src.includes("classList.toggle('railed', r.area === 'settings')") && /@media \(min-width: 801px\) \{\s*\.col\.railed/.test(css));
+ok('Settings has its own rail, on a wide screen only', src.includes("classList.toggle('railed', v.r.area === 'settings')") && /@media \(min-width: 801px\) \{\s*main\.railed/.test(css));
 
 // the rules group
 const kindsOn = (h) => [...h.matchAll(/data-auto-kind="([^"]+)"([^>]*)/g)].filter((m) => m[2].includes('checked')).map((m) => m[1]);
@@ -1721,7 +1727,7 @@ ok('the ship\'s own note on missing weather is told in plain words', ['today', '
   const h = w === 'today' ? render.today({ bodies: [], actions: [], situations: [] }, [], { weather_last: { note: noPoint } }, Date.parse('2026-10-18T21:00:00Z'))
     : w === 'journal' ? render.weatherCard({ note: noPoint }) : render.settingsTab('around', { weather_last: { note: noPoint } });
   return !h.includes('no point') && h.includes('No weather yet') && !(w === 'today' && h.includes('<span class="pill">')); }));
-ok('a stamp held as a fact reads as the reader\'s own time', /^2026-12-2[67] \d\d:\d\d:49$/.test(render.fmtValue('2026-12-26T22:03:49Z')) && render.fmtValue('2026-12-26') === '2026-12-26'
+ok('a stamp held as a fact reads as the reader\'s own time', render.fmtValue('2026-12-26T22:03:49Z') === T('2026-12-26T22:03:49Z') && render.fmtValue('2026-12-26') === '2026-12-26'
   && !render.exploreRows({ bodies: [{ id: 'activity/swim', kind: 'activity', name: 'Swim', attrs: { starts: { value: '2026-12-26T22:03:49Z', at: '2026-12-01T00:00:00Z' } } }] }, { kind: 'activity' }).includes('T22:03:49Z'));
 ok('the menu counts what Today says is waiting for a yes', render.yesCount({ actions: [{ status: 'proposed', kind: 'task' }, { status: 'approved', kind: 'task' }, { status: 'proposed', kind: 'task', payload: { quiet: true } }] }) === 1
   && render.yesCount(null) === 0);
@@ -1756,7 +1762,7 @@ ok('no name is declared twice in the page' + (twice.length ? ': ' + twice.join('
 const twin = new Function((src.match(/function twinOf\(el, all\) \{[^\n]*\}/) || [''])[0] + ' return twinOf;')();
 const btn = (id) => ({ tagName: 'BUTTON', dataset: { shLook: '1', sphere: id } }), redrawn = [btn('a'), { tagName: 'A', dataset: btn('b').dataset }, btn('b')];
 ok('a dialog gives focus back to the same button in a new drawing, or to none', twin(btn('b'), redrawn) === redrawn[2] && twin(btn('c'), redrawn) === undefined
-  && twin({ tagName: 'BUTTON', dataset: {} }, [{ tagName: 'BUTTON', dataset: {} }]) === undefined && src.includes("dlgEl.addEventListener('close'") && src.includes('view.innerHTML = html; focusTwin(at);'));
+  && twin({ tagName: 'BUTTON', dataset: {} }, [{ tagName: 'BUTTON', dataset: {} }]) === undefined && src.includes("dlgEl.addEventListener('close'") && src.includes('paint(html, v); focusTwin(at);'));
 
 const soon = (held) => { let drew = 0; const f = new Function('todayHeld', 'todaySettings', 'viewNow', 'refresh', src.slice(src.indexOf('function todaySoon()'), src.indexOf("// the bar: its mode, what was typed")) + ' return todaySoon();');
   const out = f(held, () => ({ then: (g) => { g(); return 'waits'; } }), () => ({ name: 'today' }), () => { drew += 1; }); return [out, drew]; };

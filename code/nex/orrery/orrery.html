@@ -4,33 +4,43 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>orrery</title>
+<title>Orrery</title>
+<link rel="icon" type="image/svg+xml" href="/apps/orrery/icon.svg">
 <link rel="stylesheet" href="/apps/orrery/orrery.css">
 </head>
 <body>
-<div class="shell">
-  <aside class="side">
-    <a class="brand" href="#today">orrery</a>
-    <nav id="areas" aria-label="Areas">
-      <a href="#today" data-area="today"><span data-icon="today"></span>Today</a>
-      <a href="#inbox" data-area="inbox"><span data-icon="inbox"></span>Inbox <span id="inbox-count" class="count"></span></a>
-      <a href="#world" data-area="world"><span data-icon="world"></span>World</a>
-      <a href="#capture" data-area="capture"><span data-icon="capture"></span>Capture <span id="dump-count" class="count"></span></a>
-      <a href="#journal" data-area="journal"><span data-icon="journal"></span>Journal</a>
-      <a href="#sharing" data-area="sharing"><span data-icon="share"></span>Sharing</a>
-      <a href="#settings" data-area="settings"><span data-icon="gear"></span>Settings</a>
+<header class="top">
+  <div class="topin">
+    <a class="ibtn" href="/apps/grubbery" title="Back to Grubbery" aria-label="Back to Grubbery"><span data-icon="back"></span></a>
+    <a class="brand" href="#today"><img src="/apps/orrery/icon.svg" alt="" width="28" height="28">Orrery</a>
+    <nav id="areas" class="seg" aria-label="Areas">
+      <a href="#today" data-area="today">Today</a>
+      <a href="#inbox" data-area="inbox">Inbox <span id="inbox-count" class="count"></span></a>
+      <a href="#world" data-area="world">World</a>
+      <a href="#capture" data-area="capture">Capture <span id="dump-count" class="count"></span></a>
+      <a href="#journal" data-area="journal">Journal</a>
+      <a href="#sharing" data-area="sharing">Sharing</a>
+      <a href="#settings" data-area="settings">Settings</a>
     </nav>
-    <div class="side-foot">
-      <a id="owner-badge" class="owner-badge" href="#sharing" hidden></a>
-      <button type="button" data-theme-toggle="1" aria-label="Switch between light and dark">Theme</button>
+    <div class="topend">
+      <a id="owner-badge" class="owner-badge" href="#sharing/ships" hidden></a>
+      <button type="button" class="ibtn" data-find="1" title="Find or do anything (Ctrl K)" aria-label="Find or do anything"><span data-icon="search"></span></button>
+      <a class="ibtn" href="/" title="All apps" aria-label="All apps"><span data-icon="apps"></span></a>
+      <button type="button" id="ava" class="ava" popovertarget="account" aria-label="You and this page"></button>
     </div>
-  </aside>
-  <div class="col">
-    <div id="status" class="status" role="status" aria-live="polite"></div>
-    <div id="owner-banner" class="owner-banner" hidden></div>
-    <nav id="tabs" class="tabs" aria-label="Tabs" hidden></nav>
-    <main id="view"><p class="muted">Loading.</p></main>
   </div>
+  <div id="status" class="status" role="status" aria-live="polite"></div>
+</header>
+<div id="account" class="account" popover>
+  <b id="account-name"></b><div id="account-ship" class="hint"></div>
+  <button type="button" class="btn q" data-theme-toggle="1"><span data-icon="moon"></span>Light or dark</button>
+  <a class="btn q" href="#sharing/ships"><span data-icon="share"></span>Your other ships</a>
+  <a class="btn q" href="#settings"><span data-icon="gear"></span>Settings</a>
+</div>
+<div class="col">
+  <div id="owner-banner" class="owner-banner" hidden></div>
+  <nav id="tabs" class="tabs" aria-label="Tabs" hidden></nav>
+  <main id="view"><p class="muted">Loading.</p></main>
 </div>
 <nav id="phonebar" class="phonebar" aria-label="Main">
   <a href="#today" data-bar="today"><span data-icon="today"></span>Today</a>

@@ -51,7 +51,7 @@ The owner asked for a page that looks like the shell and Armillary, that exposes
 
 ## The page
 
-Seven areas. The sidebar shows them at desktop width. At phone width they become a bottom bar with Today, Inbox, World, Sharing and More.
+Seven areas. A bar along the top shows them at desktop width, as in the approved mockup. At phone width they become a bottom bar with Today, Inbox, World, Sharing and More.
 
 | Area | What is there |
 |---|---|
