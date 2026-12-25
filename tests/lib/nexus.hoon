@@ -1659,6 +1659,22 @@
     ::  a sphere with nothing in it but itself
     (expect-eq !>(`(list @ud)`~[1 0 0 0 0 0 0]) !>((ct 'sphere/empty' ~ ~)))
   ==
+::  a task's feed entry says whose ship it is for, when that ship reads
+::  the feed; a ship that does not is never named to the ones that do
+++  test-feed-act-to
+  =/  mk  |=([id=@t ship=(unit @p)] `loaded:orr`[id [%person id ~ now ship] ~])
+  =/  all=(list loaded:orr)  ~[(mk 'person/wren' `~wep) (mk 'person/finn' `~nus) (mk 'person/ada' ~)]
+  =/  to  |=(b=@t (act %task 'oil' (pairs:enjs:format ~[['assignee' (pairs:enjs:format ~[['ref' s+b]])]]) ~ %approved))
+  =/  got  |=(b=@t (assignee-ship:orr all ~[~wep ~zod] (to b)))
+  ;:  weld
+    (expect-eq !>('~wep') !>((got 'person/wren')))
+    (expect-eq !>('') !>((got 'person/finn')))
+    (expect-eq !>('') !>((got 'person/ada')))
+    (expect-eq !>('') !>((got 'person/gone')))
+    (expect-eq !>('') !>((assignee-ship:orr all ~[~wep] (act %task 'oil' [%o ~] ~ %approved))))
+    (expect-eq !>('~wep') !>((gs:orr (en-feed-act:orr 1 'a1' (to 'person/wren') '~wep') 'to')))
+    (expect-eq !>(~) !>((gj:orr (en-feed-act:orr 1 'a1' (to 'person/ada') '') 'to')))
+  ==
 ::  the new owner reads are the owner's, never a key's
 ++  test-route-owner-only
   ;:  weld

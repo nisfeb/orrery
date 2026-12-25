@@ -5000,7 +5000,7 @@
     =/  ml=(list [id=@ta a=action:orr])  moved
     |-  ^-  (list json)
     ?~  ml  (flop acc)
-    $(ml t.ml, i +(i), acc [(en-feed-act:orr :(add n1 i 1) id.i.ml a.i.ml) acc])
+    $(ml t.ml, i +(i), acc [(en-feed-act:orr :(add n1 i 1) id.i.ml a.i.ml (assignee-ship:orr all ships a.i.ml)) acc])
   =/  last=@ud  (add n1 (lent aes))
   ;<  ~  bind:m  (ensure-dirs 0 / `(list @ta)`~[%feeds slug.u.pk])
   ;<  ~  bind:m  (append-pages slug.u.pk :(weld es ces aes))
@@ -5461,7 +5461,10 @@
       &((ended status) (is-open:orr a.i.hit) (transition-ok:orr status.a.i.hit `@tas`status))
     $(todo t.todo, ops ?.(ok ops [(set-action-op:orr id.u.mine status (rap 3 'on ' (scot %p src) ~) (scot %p src)) ops]))
   =/  about=(list @t)  (turn (strings:orr (ga:orr e 'about')) |=(b=@t (translate-ref:orr b src our twins ships)))
+  ::  a ship that says whose ship it is for settles it, since the two
+  ::  sides file the same person under different ids
   =/  who=@t
+    ?:  =((scot %p our) (gs:orr e 'to'))  'person/me'
     =/  r=@t  (gs:orr (gj:orr pay 'assignee') 'ref')
     ?:(=('' r) '' (translate-ref:orr r src our twins ships))
   =.  peer

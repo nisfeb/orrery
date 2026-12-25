@@ -2717,10 +2717,25 @@
     (set-key (set-key base 'accepted' b+&) 'accepted_at' (en-time now))
   ?.  ?=([%b %.y] (gj old 'accepted'))  base
   (set-key (set-key base 'accepted' b+&) 'accepted_at' (gj old 'accepted_at'))
+::  +assignee-ship: the ship of the one an action is for, when it is one
+::  of the ships given, the ones that read the feed. Each ship files that
+::  person under its own id, so the id alone does not tell the reader the
+::  action is its owner's. A ship that does not read the feed is not named
+::
+++  assignee-ship
+  |=  [all=(list loaded) ships=(list @p) a=action]
+  ^-  @t
+  =/  l=(unit loaded)  (loaded-of all (gs (gj payload.a 'assignee') 'ref'))
+  ?~  l  ''
+  ?~  ship.body.u.l  ''
+  =/  s=@p  u.ship.body.u.l
+  ?.((lien ships |=(p=@p =(p s))) '' (scot %p s))
 ++  en-feed-act
-  |=  [seq=@ud id=@ta a=action]
+  |=  [seq=@ud id=@ta a=action to=@t]
   ^-  json
   %-  pairs:enjs:format
+  %+  weld  `(list [@t json])`?:(=('' to) ~ ~[['to' s+to]])
+  ^-  (list [@t json])
   :~  ['seq' (numb:enjs:format seq)]  ['op' s+'act']  ['id' s+id]  ['kind' s+kind.a]
       ['title' s+title.a]  ['payload' payload.a]  ['about' a+(turn ~(tap in about.a) |=(b=bid `json`s+b))]
       ['due' ?~(due.a ~ s+(en-iso u.due.a))]  ['by' s+by.a]  ['status' s+status.a]

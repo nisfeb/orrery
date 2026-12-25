@@ -2403,7 +2403,12 @@
     var t = p.theirs;
     if (p.mode !== 'edit' || !t) return '';
     var got = t.brought && (t.brought.facts || t.brought.corrections || t.brought.tasks) ? ' Last brought ' + shPlural(t.brought.facts || 0, 'fact') + ', ' + shPlural(t.brought.corrections || 0, 'correction') + ', ' + shPlural(t.brought.tasks || 0, 'task') + '.' : '';
+    // a ship that has added nothing has no feed to read, which is not a fault
+    if (t.error && t.last && !t.seq) return ' Nothing has come from them yet.';
     return ' ' + (t.last ? 'Their changes read ' + shDate(t.last) + '.' : 'Their changes are not read yet.') + (t.error ? ' <span class="bad">' + esc(t.error) + '</span>' : '') + got;
+  }
+  function shOthersLine(others) {
+    return others.length ? esc(others.map(function (x) { return x.name || x.id; }).join(', ')) + (others.length === 1 ? ' is' : ' are') + ' not named to anyone here.' : 'None.';
   }
   // one person a sphere is shared with: access, how far the offer got, and what can be done
   function shPersonRow(id, p) {
@@ -2511,7 +2516,7 @@
       shRow('lock', pv ? (held.private || 0) + ' private' : 'Private', 'Facts you kept private. They are held back from everyone this sphere is shared with.'),
       shRow('lock', pv ? (held.sensitive || 0) + ' sensitive' : 'Sensitive', 'Health, income and the like, set in <a href="#settings">Settings</a>.'),
       shRow('person', pv ? (held.ship || 0) + ' from other ships' : 'From other ships', 'A fact a ship told you is not passed on.'),
-      shRow('sphere', 'Your other spheres', others.length ? esc(others.map(function (x) { return x.name || x.id; }).join(', ')) + ' are not named to anyone here.' : 'None.')]), { icon: 'lock' });
+      shRow('sphere', 'Your other spheres', shOthersLine(others))]), { icon: 'lock' });
     if (extra.priv) out += card('Keep something back', '<label class="f">Find a fact in ' + esc(s.name || id) + '<input class="i" data-sh-find="' + esc(id) + '" autocomplete="off" value="' + esc(extra.find || '') + '" placeholder="a word from it"></label><div id="sh-found" aria-live="polite">' + shFindRows(m.state, id, extra.find, extra.priv) + '</div>', { icon: 'lock' });
     out += card('Kept private in ' + (s.name || id), (mine.length ? privateList(mine, m.state) : '<p class="sec">' + (extra.priv ? 'None of the facts in this sphere is kept private.' : extra.privError ? 'The ship did not answer: ' + esc(extra.privError) : 'Reading the private list.') + '</p>') +
       '<p class="hint">Keeping a fact private stops it from now on. A ship that already holds a copy keeps it, and this page cannot take it back.</p>', { icon: 'lock' });
@@ -2640,7 +2645,7 @@
     var out = shSteps(n, ['The offer', 'Matches', 'Arrived']);
     if (n === 1) {
       return out + shRows([
-        shRow('person', 'From ' + host, esc(offer.host || '')),
+        shRow('person', 'From ' + host, offer.hostName === offer.host ? '' : esc(offer.host || '')),
         offer.mode === 'edit' ? shRow('swap', 'You could read it and add to it', 'What you add there goes back to ' + host + '.') : shRow('person', 'You could read it', 'Nothing of yours goes back.'),
         offer.followed ? shRow('swap', 'You follow it already', 'This is a change of access. ' + (offer.currentName ? 'The sphere ' + esc(offer.currentName) + ' stays as it is and gets nothing more. ' : '') + 'The new access starts when you accept.') : '',
         shRow('sphere', 'It lands on a new sphere of yours', 'None of your own spheres is touched.'),
@@ -2795,7 +2800,7 @@
     return sphereList(data.state, data.shares, data.now);
   }
 
-  Object.assign(render, { accessWords: accessWords, offerWords: offerWords, whyThere: whyThere, sphereList: sphereList, peopleTable: peopleTable, spherePage: spherePage, acceptStep: acceptStep, privateList: privateList, shTargets: shTargets, shMovePlan: shMovePlan, shAddRows: shAddRows, shSortStep: shSortStep, shFindRows: shFindRows });
+  Object.assign(render, { accessWords: accessWords, offerWords: offerWords, whyThere: whyThere, sphereList: sphereList, peopleTable: peopleTable, spherePage: spherePage, acceptStep: acceptStep, shTheirsLine: shTheirsLine, shOthersLine: shOthersLine, privateList: privateList, shTargets: shTargets, shMovePlan: shMovePlan, shAddRows: shAddRows, shSortStep: shSortStep, shFindRows: shFindRows });
 
   // ---- area: world ----
   // small pieces World, Capture and Journal share. Named wc* so no other
