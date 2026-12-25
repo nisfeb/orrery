@@ -350,7 +350,7 @@
         ::  the road any ship pokes is named in groups.json, under
         ::  /public, by /groups.sig
         |-
-        ;<  [=from:fiber:nexus =sage:tarball]  bind:m  take-poke-from:io
+        ;<  [=from:fiber:nexus =sage:tarball]  bind:m  take-idle-poke
         =/  src=(unit @p)  (get-poke-src:io from)
         ;<  our=@p  bind:m  get-our:io
         ;<  ~  bind:m
@@ -372,7 +372,7 @@
           situation-pass
         ;<  now=@da  bind:m  get-time:io
         ;<  ~  bind:m  (set-timer:io /tick (add now ~m5))
-        ;<  *  bind:m  take-poke-from:io
+        ;<  *  bind:m  take-idle-poke
         ;<  ~  bind:m  (cancel-timer:io /tick)
         $
           ::  the one writer of groups.json (+lay-groups): on its rise, so
@@ -4180,6 +4180,21 @@
     ;<  ~  bind:m  (cancel-timer:io tw)
     (pure:m (flop no))
   $
+::  +take-idle-poke: the next poke, for a fiber that waits on nothing
+::  else. An answer that comes now is late, to a request that timed out
+::  or that nobody waits for, so it is dropped. +take-poke-from skips
+::  it, and a skipped input stays queued for good and is built again at
+::  every later step: four late reads of a shared body made each sync
+::  pass take ten seconds and more
+::
+++  take-idle-poke
+  =/  m  (fiber:fiber:nexus ,[=from:fiber:nexus =sage:tarball])
+  ^-  form:m
+  |=  input:fiber:nexus
+  :+  ~  q.state
+  ?+  in  [%wait ~]
+    [~ %poke * *]  [%done [from sage]:u.in]
+  ==
 ::  +peek-remote-wait: a deep peek of another ship's file or directory,
 ::  ~ on veto, miss or timeout
 ::
@@ -4211,7 +4226,8 @@
         [~ %veto %node * * *]
       ?.(=(pw wire.dart.u.in) [%skip ~] [%done ~])
         [~ %peek * *]
-      ?.(=(pw wire.u.in) [%skip ~] [%done `view.u.in])
+      ::  not ours: the late answer to a read that timed out, dropped
+      ?.(=(pw wire.u.in) [%wait ~] [%done `view.u.in])
         [~ %poke * *]
       ?.  =([/ %timer-wake] p.sage.u.in)  [%skip ~]
       ?.(=(tw !<(path q.sage.u.in)) [%skip ~] [%done ~])
@@ -14957,12 +14973,9 @@
   ^-  form:m
   |=  input:fiber:nexus
   :+  ~  q.state
-  ?+  in  [%skip ~]
-      ~  [%wait ~]
-      [~ %pack * *]  [%skip ~]
-      [~ %veto *]    [%skip ~]
-      [~ %made * *]  [%skip ~]
-      [~ %gone * *]  [%skip ~]
+  ::  the answers to what this fiber sends and does not wait for are
+  ::  dropped, as in +take-idle-poke: skipped, they piled up for good
+  ?+  in  [%wait ~]
       [~ %news * *]  [%done [%news wire.u.in]]
       [~ %poke * *]
     ?:  =([/ %timer-wake] p.sage.u.in)
