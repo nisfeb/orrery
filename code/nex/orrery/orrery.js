@@ -1052,8 +1052,9 @@
   // what a body is known for, in a few words: the first of the attributes
   // that say it, else its first fact
   var KNOWN_FOR = [['summary', ''], ['relationship', ''], ['description', ''], ['waiting-on', 'Waiting on '], ['needs', 'Needs '], ['starts', 'Starts '], ['renews-on', 'Renews '], ['address', ''], ['phone', ''], ['email', '']];
-  function knownFor(b, byId) {
+  function knownFor(b, byId, me) {
     for (var i = 0; i < KNOWN_FOR.length; i++) {
+      if (KNOWN_FOR[i][0] === 'waiting-on' && waitsOnMe(b, me)) continue;
       var t = rowsAt(b, KNOWN_FOR[i][0]).map(function (r) { return plain(r.value, byId); }).filter(Boolean).join(', ');
       if (t) return KNOWN_FOR[i][0] === 'needs' ? needsLine(t) : KNOWN_FOR[i][1] + ownClock(t);
     }
@@ -1083,7 +1084,7 @@
     var spheresOf = function (b) { return b.kind === 'sphere' ? [] : b.kind === 'situation' ? situationSpheres(b, byId) : sphereRefs(b).length ? sphereRefs(b) : ['sphere/home']; };
     var sphereNames = function (b) { return spheresOf(b).map(function (id) { return byId[id] && byId[id].name ? byId[id].name : id.replace(/^sphere\//, '').replace(/^./, function (ch) { return ch.toUpperCase(); }); }); };
     var text = function (b, col) {
-      return col === '@name' ? String(b.name || b.id) : col === '@kind' ? b.kind : col === '@known' ? knownFor(b, byId) : col === '@sphere' ? sphereNames(b).join(', ') : col === '@last' ? lastHeard(b) :
+      return col === '@name' ? String(b.name || b.id) : col === '@kind' ? b.kind : col === '@known' ? knownFor(b, byId, state.me) : col === '@sphere' ? sphereNames(b).join(', ') : col === '@last' ? lastHeard(b) :
         col === 'phase' ? phase(b, now) : rowsAt(b, col).map(function (r) { return plain(r.value, byId); }).join(', ');
     };
     var key = f.sort || (k.kind === 'situation' ? 'starts' : '@last'), dir = f.sort ? (f.desc ? -1 : 1) : key === '@last' ? -1 : 1;
@@ -1100,7 +1101,7 @@
     rows.slice(0, 200).forEach(function (b) {
       var heard = lastHeard(b);
       out += '<tr>' + cell('Name', '<a class="who" href="#body/' + esc(b.id) + '">' + icon(b.kind) + ' ' + esc(b.name || b.id) + '</a>') + cell('Kind', esc(cap(b.kind))) +
-        cell('Known for', esc(clip(knownFor(b, byId), 90))) + cell('Sphere', sphereNames(b).map(function (n) { return '<span class="pill">' + esc(n) + '</span>'; }).join(' ')) +
+        cell('Known for', esc(clip(knownFor(b, byId, state.me), 90))) + cell('Sphere', sphereNames(b).map(function (n) { return '<span class="pill">' + esc(n) + '</span>'; }).join(' ')) +
         cell('Last heard', heard ? '<span class="mut">' + when(heard) + '</span>' : '') + c.cols.map(function (col) {
           if (col === 'phase') return cell(col, esc(phase(b, now)));
           return cell(col, rowsAt(b, col).map(function (r) {
@@ -1274,9 +1275,10 @@
   // the prep card: who is in it, what is owed and what is waited on, each
   // a lead-in and a line. It is always a card, so a press of Prep me
   // shows an answer even when the ship has nothing to say
-  function prepCard(p, id) {
+  function prepCard(p, id, st) {
     p = p || {};
-    var parts = p.participants || [], wait = p.waiting_on_them || [], owe = p.owe_them || [];
+    var named = index(st), mine = (st && st.me) || 'person/me';
+    var parts = p.participants || [], wait = (p.waiting_on_them || []).filter(function (x) { return refIn(x) !== mine; }), owe = p.owe_them || [];
     var open = '<section class="card" id="body-prep"' + (id ? ' data-id="' + esc(id) + '"' : '') + '><header>' + icon('spark') + '<h2>Prep</h2></header>';
     if (!parts.length && !wait.length && !owe.length) return open + '<p class="muted">Nothing to prepare yet: no people, nothing owed and nothing waited on.</p></section>';
     var out = open;
@@ -1287,7 +1289,7 @@
       }).join(', ') + '.</p>';
     }
     if (owe.length) out += '<p class="sec"><b>You owe.</b> ' + owe.map(function (x) { return esc(x.title || ''); }).join('; ') + '.</p>';
-    if (wait.length) out += '<p class="sec"><b>Waiting on them.</b> ' + wait.map(function (x) { return fmtValue(x.value) + ' <span class="muted">since ' + fmtTime(x.since) + '</span>'; }).join('; ') + '.</p>';
+    if (wait.length) out += '<p class="sec"><b>Waiting on them.</b> ' + wait.map(function (x) { return namedValue(x.value, named) + ' <span class="muted">since ' + fmtTime(x.since) + '</span>'; }).join('; ') + '.</p>';
     return out + '<p class="hint">Made from ' + parts.length + ' ' + (parts.length === 1 ? 'person' : 'people') + ' and ' + (owe.length + wait.length) + ' open ' + (owe.length + wait.length === 1 ? 'item' : 'items') + '.</p></section>';
   }
   // what the ship's radar says is waiting too long, quiet, forgotten or
@@ -1322,7 +1324,7 @@
     phase: phase,
     // the frame
     AREAS: AREAS, icon: icon, tabs: tabs, tabList: tabList, card: card, dialog: dialog, waitLine: waitLine, keepForm: keepForm, isCurrent: isCurrent, tokenOf: tokenOf, tabCache: tabCache, mayWrite: mayWrite, needs: needs,
-    yesCount: yesCount, searchCard: searchCard, searchResults: searchResults, prepCard: prepCard, radarCard: radarCard, needsLook: needsLook, needsLookCount: needsLookCount, exploreTable: exploreTable, exploreRows: exploreRows, partsCard: partsCard, exploreFilter: exploreFilter,
+    yesCount: yesCount, searchCard: searchCard, searchResults: searchResults, prepCard: prepCard, thingStanding: thingStanding, thingTimeline: thingTimeline, knownFor: knownFor, briefLines: briefLines, radarCard: radarCard, needsLook: needsLook, needsLookCount: needsLookCount, exploreTable: exploreTable, exploreRows: exploreRows, partsCard: partsCard, exploreFilter: exploreFilter,
     factsCard: factsCard, factsRows: factsRows, factsQuery: factsQuery,
     inbox: inbox, keys: keys, locationCard: locationCard, pairingCard: pairingCard, ownersCard: ownersCard, ownerBanner: ownerBanner, importPreview: importPreview, byWho: byWho, bodySharingCard: bodySharingCard, forWhom: forWhom, assignBox: assignBox,
     personPicker: personPicker, matchScore: matchScore, pickMatches: pickMatches, pickList: pickList, payloadLine: payloadLine, namedText: namedText, esc: esc, fmtValue: fmtValue,
@@ -2742,7 +2744,7 @@
   function thingOpen(v) { return v.kind === 'situation' && phase(v) !== 'closed' && phase(v) !== 'cancelled'; }
   function thingStanding(v, st) {
     var byId = index(st), say = function (a) { return attrRows(v, a).map(function (r) { return plain(r.value, byId); }).filter(Boolean).join(', '); };
-    var needs = say('needs'), wait = say('waiting-on'), start = timeOf(v, 'started') || timeOf(v, 'starts'), end = timeOf(v, 'ended') || timeOf(v, 'ends'), note = say('summary');
+    var needs = say('needs'), wait = waitsOnMe(v, st && st.me) ? '' : say('waiting-on'), start = timeOf(v, 'started') || timeOf(v, 'starts'), end = timeOf(v, 'ended') || timeOf(v, 'ends'), note = say('summary');
     var cell3 = function (k, h) { return '<div><div class="mut xs">' + k + '</div><b>' + h + '</b></div>'; };
     return card('Where it stands', '<div class="g3">' + cell3('Needs', needs ? esc(clip(needs, 120)) : 'Nothing') + cell3('Whose move', !thingOpen(v) ? 'No one. It is over' : wait ? 'Waiting on ' + esc(clip(wait, 80)) : 'Yours') +
       cell3('When', start || end ? (start ? fmtTime(start) : '') + (end ? ' to ' + fmtTime(end) : '') : 'No time set') + '</div>' + (note ? '<p class="sec" style="margin-top:12px">' + esc(clip(note, 400)) + '</p>' : ''), { icon: 'situation' });
@@ -2764,7 +2766,7 @@
           var from = srcOf(r) || r.by || '', edit = typeof r.value === 'string' || (r.value && typeof r.value === 'object' && typeof r.value.ref === 'string');
           out += '<tr>' + cell('Attribute', esc(a)) + cell('Value', namedValue(r.value, named)) +
             cell('From', '<span class="sec" title="' + esc(whence(r)) + '">' + esc(from) + (typeof r.conf === 'number' ? ', ' + r.conf + '%' : '') + '</span>') +
-            cell('', notTrue(v.id, a, r.value, true) + (edit ? ' ' + wcBtn('Edit', 'data-new-fact="1" data-about="' + esc(v.id) + '" data-attr="' + esc(a) + '" data-value="' + esc(plain(r.value, {}) ) + '"', 's q') : '')) + '</tr>';
+            cell('', '<span class="nw">' + notTrue(v.id, a, r.value, true) + (edit ? ' ' + wcBtn('Edit', 'data-new-fact="1" data-about="' + esc(v.id) + '" data-attr="' + esc(a) + '" data-value="' + esc(plain(r.value, {}) ) + '"', 's q') : '') + '</span>') + '</tr>';
         });
       });
       out += '</tbody></table></div>';
@@ -2783,7 +2785,7 @@
         var said = live ? '' : struck ? ' You struck this' + (why ? ': ' + esc(why) : '') + '.' : ' ' + badge(o.status) + (o.note ? ' <span class="muted">' + esc(o.note) + '</span>' : '');
         var btns = live ? ' <button type="button" class="lnk" data-retract="' + esc(o.id) + '">Take back</button> <button type="button" class="lnk" data-private="' + esc(o.id) + '" data-keep="1">Keep private</button>' :
           struck ? ' <button type="button" class="lnk" data-undo-strike="1" data-subject="' + esc(v.id) + '" data-attr="' + esc(o.attr) + '" data-value="' + esc(typeof o.value === 'string' ? o.value : (o.value && o.value.ref) || '') + '">Undo</button>' : '';
-        return '<div' + (live ? '' : ' class="old"') + '><b>' + esc(o.attr) + '</b> <span class="v">' + namedValue(o.value, named) + '</span><div class="xs mut">' + fmtTime(o.at) + ', ' + source(o.source) + (o.by && o.by !== (o.source || {}).kind ? ', ' + esc(o.by) : '') + '.' + said + btns + '</div></div>';
+        return '<div' + (live ? '' : ' class="old"') + '><b>' + esc(o.attr) + '</b> <span class="v">' + namedValue(o.value, named) + '</span><div class="xs mut">' + fmtTime(o.at) + ', <span title="' + esc((o.source || {}).id || '') + '">' + esc((o.source || {}).kind || '') + '</span>' + (o.by && o.by !== (o.source || {}).kind ? ', ' + esc(o.by) : '') + '.' + said + btns + '</div></div>';
       });
       var tl = function (a) { return '<div class="tl">' + a.join('') + '</div>'; };
       out = tl(items.slice(0, 20)) + (items.length > 20 ? '<details class="look"><summary>' + (items.length - 20) + ' older</summary>' + tl(items.slice(20)) + '</details>' : '');
@@ -3016,7 +3018,11 @@
   }
 
   // Journal: what was written for the owner
-  function briefLines(b) { return lines(b.notes).concat(b.said ? [b.said] : []); }
+  // what the brief says under its text: not a line the text has already
+  function briefLines(b) {
+    return lines(b.notes).concat(b.said ? [b.said] : []).filter(function (n) { return String(b.text || '').indexOf(n) < 0; })
+      .map(function (n) { return /^no model configured/.test(n) ? 'No model is set up, so it suggests nothing. Set one up in Settings.' : n; });
+  }
   function eveningCard(e) {
     e = e || {};
     if (e.day && !e.line) return card('Evening review', '<p class="sm">Nothing was due for ' + esc(e.day) + ', so nothing was sent.</p>', { icon: 'moon' });
@@ -3191,7 +3197,7 @@
       '<div class="tile"><span class="n">' + (last.spend_month_micro != null ? '$' + (last.spend_month_micro / 1e6).toFixed(2) : '&ndash;') + '</span>This month</div>' +
       '<div class="tile"><span class="n">' + (last.calls_today != null ? esc(String(last.calls_today)) + (g.max_daily ? ' / ' + esc(String(g.max_daily)) : '') : '&ndash;') + '</span>Passes today' + (last.urgent_today ? ' (' + esc(String(last.urgent_today)) + ' urgent)' : '') + '</div>' +
       '<div class="tile"><span class="n">' + (u.cost != null ? '$' + Number(u.cost).toFixed(4) : '&ndash;') + '</span>Last pass</div></div>';
-    var line = last.at ? '<p class="hint">Last pass ' + fmtTime(last.at) + ': ' + (last.skipped ? 'skipped' : (last.error ? 'failed: ' + esc(last.error) : (last.filed || 0) + ' filed, ' + (last.dropped || 0) + ' dropped' + (last.seconds != null ? ', ' + esc(String(last.seconds)) + ' s' : ''))) + '.</p>' + setFold(last) : '';
+    var line = last.at ? '<p class="hint">Last pass ' + fmtTime(last.at) + ': ' + (last.skipped ? 'skipped' : (last.error ? 'failed: ' + (/^no model configured/.test(last.error) ? 'no model is set up' : esc(last.error)) : (last.filed || 0) + ' filed, ' + (last.dropped || 0) + ' dropped' + (last.seconds != null ? ', ' + esc(String(last.seconds)) + ' s' : ''))) + '.</p>' + setFold(last) : '';
     var limits = card('Limits and spend', setTog('enabled', g.enabled, 'Proposals are on', 'A pass runs when the state changes.') + spend + '<hr><div class="g3">' +
       setField('Passes a day', setIn('max_daily', g.max_daily, { num: 1 })) + setField('Urgent passes', setIn('max_urgent', g.max_urgent, { num: 1 })) +
       setField('Minutes between passes', setIn('cooldown_minutes', g.cooldown_minutes, { num: 1 })) + '</div>' +
@@ -4552,7 +4558,7 @@
     var id = slot.dataset.id;
     api('/body/' + seg(id) + '/prep').then(function (p) {
       var now = document.getElementById('body-prep');
-      if (now && now.dataset.id === id) now.outerHTML = prepCard(p, id);
+      if (now && now.dataset.id === id) now.outerHTML = prepCard(p, id, lastState);
     }).catch(function (e) {
       var now = document.getElementById('body-prep');
       if (pressed && now) now.innerHTML = '<p class="bad">The ship could not make the dossier: ' + esc(e.message) + '</p>';

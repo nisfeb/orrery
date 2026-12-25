@@ -169,7 +169,9 @@ p.bad { color: var(--red); }
 .card > header { display: flex; gap: .5rem; align-items: center; margin-bottom: .6rem; flex-wrap: wrap; }
 .card > header .r { margin-left: auto; display: flex; gap: .4rem; align-items: center; }
 .card > h2, .card > header h2 { font-size: .76rem; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); }
-.card > header h2 { margin: 0; }
+.card > header h2, .card > h2:first-child { margin-top: 0; }
+.card > header h2 { margin-bottom: 0; }
+.nw { white-space: nowrap; }
 .card.late { border-left: 4px solid var(--red); }
 button { font: inherit; }
 button:not([class])::first-letter, button.on::first-letter, button[class="danger"]::first-letter { text-transform: uppercase; }
@@ -322,7 +324,7 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
 .act .bar > span { min-width: 0; }
 .instruct textarea.i { min-height: 56px; }
 .chips + .instruct, .chips + .acts, .chips + .empty, .chips + .card { margin-top: 1rem; }
-.bar + .chips { margin-top: .8rem; }
+.bar + .chips, .bar + .tabs[hidden] + .chips { margin-top: .8rem; }
 .instruct { margin: 1rem 0; }
 .instruct .bar { margin-top: 8px; }
 .act .refine .bar, .act .assign { margin-top: 6px; }
@@ -610,4 +612,5 @@ td .dot { display: inline-block; margin: 0 8px 1px 0; }
 [data-settings-tab] :is(.g3, .f2, .form, .rows, .scroll, .tile) + .bar, .sh .g3 + .bar { margin-top: 12px; }
 [data-settings-tab] code, .sh code { overflow-wrap: anywhere; }
 [data-settings-tab] pre + .bar { margin-top: 8px; }
+input[type="file"] { font: inherit; font-size: 13px; }
 input[type="file"]::file-selector-button { font: inherit; font-size: 13px; font-weight: 600; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; margin-right: 8px; cursor: pointer; }

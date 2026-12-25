@@ -715,6 +715,13 @@ const prepHtml = render.prepCard({
   owe_them: [{ title: 'review deck' }],
   waiting_on_them: [{ value: { ref: 'person/alice' }, since: '2026-10-01T10:00:00Z' }],
 });
+{ const me = { id: 'person/me', kind: 'person', name: 'Robin' }, sit = { id: 'situation/trip', kind: 'situation', name: 'Trip', attrs: { status: { value: 'open' }, 'waiting-on': { value: { ref: 'person/me' } }, needs: { value: 'A car' } }, observations: [{ id: 'o1', attr: 'needs', status: 'live', value: 'A car', at: '2026-12-25T10:00:00Z', source: { kind: 'dump', id: '1798237293240-0xedb5' } }] };
+  const st = { me: 'person/me', bodies: [me, sit], actions: [] }, h = render.thingBody ? render.thingBody(sit, st) : '';
+  ok('waiting on the owner is their own move, in Prep, on the page and in the list', !/Waiting on/.test(render.prepCard({ participants: [{ id: 'person/a', name: 'A' }], waiting_on_them: [{ value: { ref: 'person/me' }, since: '2026-12-25T10:00:00Z' }] }, 'situation/trip', st))
+    && />Alice<\/a>/.test(render.prepCard({ waiting_on_them: [{ value: { ref: 'person/alice' }, since: '2026-12-25T10:00:00Z' }] }, 'x', { bodies: [{ id: 'person/alice', name: 'Alice' }] }))
+    && render.thingStanding(sit, st).includes('Yours') && !render.thingStanding(sit, st).includes('Waiting on') && render.knownFor(sit, { 'person/me': me }, 'person/me') === 'Needs a car');
+  const tl = render.thingTimeline(sit, st); ok('the timeline names where a fact came from, with the id on hover', tl.includes('title="1798237293240-0xedb5"') && !tl.includes('> 1798237293240'));
+  ok('what a brief could not do is said once, in words', render.briefLines({ text: 'Suggestions\nNothing to add.', said: 'Nothing to add.', notes: ['no model configured'] }).join('|') === 'No model is set up, so it suggests nothing. Set one up in Settings.'); }
 const radarHtml = render.radarCard({
   stale_waiting: [{ id: 'situation/s1', name: 'Roof', waiting_on: 'person/bob', since: '2026-10-01T10:00:00Z' }],
   upcoming_renewals: [{ id: 'org/cloud', name: 'Cloud', renews_on: '2026-12-20', amount: '$99' }],
