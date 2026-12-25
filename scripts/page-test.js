@@ -1237,6 +1237,30 @@ ok('a body in a shared sphere says how far each offer got, with the same words',
 ok('a refused offer on a sphere\'s own card can be offered again', render.bodySharingCard({ id: 'sphere/work', kind: 'sphere', attrs: {} }, shS, shAll, {}).includes('fifty offers wait already') && render.bodySharingCard({ id: 'sphere/work', kind: 'sphere', attrs: {} }, shS, shAll, {}).includes('Offer again'));
 ok('the body card keeps its buttons for the old handlers', (() => { const h = render.bodySharingCard({ id: 'thing/van', kind: 'thing', attrs: { colour: { value: 'white', by: 'owner', obs: 'v1' } } }, shS, shAll, { ids: [] }); return h.includes('data-share-body="thing/van"') && h.includes('data-unshare-body="thing/van"') && h.includes('class="btn'); })());
 ok('the sharing tabs carry their counts from the last answers', (() => { const h = render.tabList('sharing', shS); return Array.isArray(h) && h.length === 8 && h[0][0] === 'spheres'; })());
+// ---- sharing: filing, sorting, keeping back and giving a task ----
+ok('a change of access says what happens at once and what waits', (() => { const h = ph('people'); return /Less access applies at once/.test(h) && /More access is a new offer/.test(h) && !/until then they keep what they have now/.test(h); })());
+ok('each thing in a sphere can be moved, and more can be added', (() => { const h = ph('contents', 'sphere/work'); return h.includes('data-sh-file="situation/tax" data-sphere="sphere/work"') && h.includes('data-sh-add="sphere/work"'); })());
+ok('you are not a thing to move', !ph('contents').includes('data-sh-file="person/me"'));
+ok('things filed nowhere can be gone through', ph('contents').includes('data-sh-sort="1"') && !ph('contents', 'sphere/work').includes('data-sh-sort'));
+ok('a thing can go to your spheres and to one you may add to, not one you only read', (() => {
+  const t = (sh) => render.shTargets(shS, sh, 'sphere/work').map((x) => x[0]);
+  return t(shEdit).includes('sphere/theirs') && !t(shRead).includes('sphere/theirs') && t(shEdit).includes('sphere/home') && !t(shEdit).includes('sphere/work'); })());
+ok('a move adds the new sphere before it takes out the old one, and no other', (() => {
+  const b = { id: 'thing/x', attrs: { sphere: [{ value: { ref: 'sphere/work' }, obs: 'a1' }, { value: { ref: 'sphere/money' }, obs: 'a2' }] } };
+  const m = render.shMovePlan(b, 'sphere/home', 'sphere/work'), again = render.shMovePlan(b, 'sphere/money', 'sphere/work'), add = render.shMovePlan(b, 'sphere/home', '');
+  return m.add === 'sphere/home' && String(m.drop) === 'a1' && again.add === '' && String(again.drop) === 'a1' && add.add === 'sphere/home' && !add.drop.length; })());
+ok('adding finds what is not in the sphere yet, and says when it would leave Home', (() => { const h = render.shAddRows(shS, 'sphere/work', 'van', {});
+  return h.includes('The van') && h.includes('data-sh-put="thing/van"') && /leaves Home/.test(h) && !render.shAddRows(shS, 'sphere/work', 'tax', {}).includes('data-sh-put') && !render.shAddRows(shS, 'sphere/work', 'okafor', {}).includes('<i>'); })());
+ok('adding says when nothing matches, and marks what went in', /Nothing/.test(render.shAddRows(shS, 'sphere/work', 'zzzz', {})) && render.shAddRows(shS, 'sphere/work', 'van', { 'thing/van': true }).includes('Added'));
+ok('sorting shows one thing at a time with its place in the line', (() => { const h = render.shSortStep(shS, shEdit, 'thing/van'); return h.includes('The van') && h.includes('1 fact') && h.includes('data-sh-sort-to="sphere/home"') && h.includes('Keep in Home') && h.includes('data-sh-sort-to="sphere/work"') && h.includes('data-sh-sort-to=""'); })());
+const fnd = (q, priv) => render.shFindRows(shS, 'sphere/home', q, priv || { ids: [] });
+ok('a fact in the sphere can be found and kept private', fnd('brace').includes('data-private="g1" data-keep="1"') && fnd('gift lena').includes('bracelet') && fnd('white van').includes('data-private="v1"'));
+ok('a fact kept private already, or in another sphere, is not offered', !fnd('brace', { ids: ['g1'] }).includes('data-private') && !fnd('tax').includes('data-private') && fnd('') === '');
+ok('what stays here has the search, and keeps what was typed', stays({ find: 'colour "x"', priv: { ids: [], rows: [] } }).includes('data-sh-find="sphere/work"') && stays({ find: 'a "x"', priv: { ids: [], rows: [] } }).includes('value="a &quot;x&quot;"'));
+ok('a private list that failed says so', stays({ privError: 'timed out' }).includes('timed out') && !stays({ privError: 'timed out' }).includes('Reading the private list'));
+ok('a task can be given from a sphere, even one with none', ['sphere/work', 'sphere/money'].every((s) => ph('tasks', s).includes('Give a task to someone')) && (() => { const h = ph('tasks', 'sphere/work'); return h.includes('name="sh-task"') && h.includes('name="sh-who"') && h.includes('name="sh-about"') && h.includes('<option value="situation/tax"') && h.includes('data-sh-give="sphere/work"'); })());
+ok('an empty sphere has nothing for a task to be about, and says so', !ph('tasks', 'sphere/money').includes('data-sh-give') && /Add something to it first/.test(ph('tasks', 'sphere/money')));
+ok('a long name without a space wraps', /\.sh h1[^}]*overflow-wrap: anywhere/.test(require('fs').readFileSync(__dirname + '/../code/nex/orrery/orrery.css', 'utf8')));
 // ---- checks: world ----
 // ---- checks: capture and journal ----
 // ---- checks: settings ----

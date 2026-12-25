@@ -244,6 +244,8 @@ textarea.i.i { min-height: 84px; resize: vertical; }
 /* ==== area: today and inbox ==== */
 /* ==== area: sharing ==== */
 .sh h1 { margin: 0; }
+.sh h1, .sh h2, .sh h3, .sh p, .sh .row .m { overflow-wrap: anywhere; min-width: 0; }
+.sh .sh-head > div { min-width: 0; }
 .sh .grow { flex: 1; }
 .sh .bar { margin-bottom: .8rem; }
 .sh .sec { margin: 0 0 .6rem; color: var(--text-secondary); }
@@ -273,7 +275,7 @@ textarea.i.i { min-height: 84px; resize: vertical; }
 .sh .choice small { color: var(--text-secondary); }
 .sh .tog small { margin-top: 2px; }
 .sh .picker { display: block; }
-.sh .picker-q { width: 100%; min-width: 0; }
+.sh .picker-q.picker-q { width: 100%; min-width: 0; font-weight: 400; border: 1px solid var(--border-strong); border-radius: 10px; padding: 7px 10px; }
 .sh .uncover { margin-top: .6rem; }
 .sh .g2 { margin-bottom: 1rem; }
 .sh .rows + .form, .sh .rows + .bar, .sh p + .form, .sh .hint + .bar, .sh p + .bar { margin-top: 1rem; }
