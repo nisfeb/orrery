@@ -1262,7 +1262,7 @@
 
   // ---- the Inbox: filters, the sentence for a yes, the list ----
   var OPEN_STATUS = { proposed: true, approved: true, claimed: true, waiting: true };
-  var INBOX_FILTERS = [['waiting', 'Waiting'], ['late', 'Late'], ['snoozed', 'Snoozed'], ['quiet', 'Quiet drafts'], ['assigned', 'With others'], ['history', 'History']];
+  var INBOX_FILTERS = [['waiting', 'Open'], ['late', 'Late'], ['snoozed', 'Snoozed'], ['quiet', 'Quiet drafts'], ['assigned', 'With others'], ['history', 'History']];
   var NOTHING = { waiting: 'Nothing waiting.', late: 'Nothing late.', snoozed: 'Nothing snoozed.', quiet: 'Nothing held for quiet hours.', assigned: 'Nothing with other people.', history: 'Nothing in the history yet.' };
   function snoozedUntil(a, now) {
     var t = Date.parse((a.payload || {}).snooze_until || '');
@@ -4001,6 +4001,7 @@
       if (everyone.length) out += '<div id="share-situation-form"><p><label class="field">share with ' + personPicker('who', everyone) + '</label> ' +
         '<button type="button" class="btn s p" data-share-situation="' + esc(v.id) + '">Add</button></p></div>';
     }
+    if (v.id === 'person/me') out += '<p class="muted">Your own record is not shared on its own.</p>';
     // a body in a shared sphere: the owner's own rows may be kept back
     var shared = Object.keys(obj(shares.sphere_shares)).filter(function (s) { return Object.keys(obj(shares.sphere_shares[s])).length; });
     var filed = (function (r) { return !r ? [] : Array.isArray(r) ? r : [r]; })((v.attrs || {}).sphere).map(function (r) { return r.value && r.value.ref; });

@@ -361,6 +361,7 @@ ok("a sphere's card shares the whole sphere", sphCard.includes('This sphere is s
 const boatCard = render.bodySharingCard({ id: 'thing/boat', kind: 'thing', attrs: { likes: { value: 'wax', by: 'owner', obs: 'r1' }, note: { value: 'x', by: '~zod', obs: 'r9' } } }, shState, shShares, { ids: ['r1'] });
 ok("a body's card: who it is shared with alone, the form, and in a shared sphere its own rows to keep back (another ship's not)",
   boatCard.includes('Shared alone with Sam') && boatCard.includes('data-share-body="thing/boat"') && boatCard.includes('data-private="r1" data-keep="0"') && boatCard.includes('share it') && !boatCard.includes('r9'));
+ok('your own body says why nothing is under Sharing', render.bodySharingCard({ id: 'person/me', kind: 'person', attrs: {} }, shState, shShares, {}).includes('not shared on its own'));
 const partyCard = render.bodySharingCard({ id: 'situation/party', kind: 'situation', attrs: { 'shared-with': [{ value: { ref: 'person/gran' }, obs: 'w1' }] } }, shState, shShares, {});
 ok("a situation's card: who it is shared with alone and how, remove, and add anyone",
   partyCard.includes('Shared with, just this situation') && partyCard.includes('invited by email') && partyCard.includes('data-unshare-situation="w1"') && partyCard.includes('data-share-situation="situation/party"'));
