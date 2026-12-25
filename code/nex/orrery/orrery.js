@@ -610,9 +610,7 @@
     var rest = dumps.filter(function (d) { return d.status !== 'needs_target'; });
     var out = '';
     if (need.length) {
-      out += '<div class="card" id="dump-needs"><h2>Needs your input (' + need.length + ')</h2>' +
-        '<p class="muted">It found facts and actions in these. Say where they belong and it files them.</p>';
-      out += need.map(function (d) {
+      out += card('Needs a word from you', '<div class="rows" id="dump-needs">' + need.map(function (d) {
         var cands = Array.isArray(d.candidates) ? d.candidates : [];
         var sug = d.suggested_new || {};
         var sugName = sug.name || d.title || 'New situation';
@@ -623,48 +621,36 @@
         } else if (rawSp) {
           itemSphereOpts = '<option value="" selected>Choose sphere (suggested: ' + esc(rawSp) + ')</option>' + sphereOpts;
         }
-        var truncNote = d.truncated ? ' &middot; <span class="bad">clipped to 28 KB for extraction</span>' : '';
-        var h = '<div class="dump-item" data-dump-box="' + esc(d.id) + '">' +
-          '<div>' + dumpSays('needs_target') + ' <strong>' + esc(d.title || d.kind || 'Pasted text') + '</strong> <span class="muted">' + fmtTime(d.created) + ' &middot; ' + esc(String(d.text_len || 0)) + ' B' + truncNote + '</span></div>' +
-          (d.summary ? '<p>' + esc(d.summary) + '</p>' : '') +
-          '<p class="bad">' + esc(d.question || 'Where should this go?') + '</p>' +
-          (d.preview ? '<pre class="dump-preview">' + esc(d.preview) + '</pre>' : '');
-        if (cands.length) {
-          h += '<div class="dump-cands">' + cands.map(function (c) {
-            var label = (c.name || (byId[c.id] && byId[c.id].name) || c.id);
-            return '<button type="button" class="btn s" data-dump-assign-id="' + esc(d.id) + '" data-dump-target="' + esc(c.id) + '" title="' + esc(c.reason || '') + '">Put it under ' + esc(label) + '</button>';
-          }).join('') + '</div>';
-        }
-        h += '<p><label class="field">Or pick where <select data-dump-select="' + esc(d.id) + '">' + targetOpts + '</select></label> ' +
-          '<button type="button" class="btn s" data-dump-pick-id="' + esc(d.id) + '">Put it here</button></p>' +
-          '<p><label class="field">Or a new situation <input data-dump-new-name="' + esc(d.id) + '" value="' + esc(sugName) + '"></label> ' +
+        var truncNote = d.truncated ? ' <span class="bad">Clipped to 28 KB for extraction.</span>' : '';
+        var opts = targetOpts;
+        if (cands.length) opts = opts.replace('</option>', '</option><optgroup label="Suggested">' + cands.map(function (c) {
+          return '<option value="' + esc(c.id) + '" title="' + esc(c.reason || '') + '">' + esc(c.name || (byId[c.id] && byId[c.id].name) || c.id) + '</option>';
+        }).join('') + '</optgroup>');
+        return '<div class="row dump-item" data-dump-box="' + esc(d.id) + '"><span class="dot w"></span><span class="m"><b>' + esc(d.title || d.kind || 'Pasted text') + '</b>' +
+          '<div>' + esc(d.question || 'Where should this go?') + '</div>' +
+          '<details class="dump-more"><summary>Its text, or a new situation</summary>' + dumpSays('needs_target') + ' <span class="muted">' + fmtTime(d.created) + ' &middot; ' + esc(String(d.text_len || 0)) + ' B</span>' + truncNote +
+          (d.summary ? '<p>' + esc(d.summary) + '</p>' : '') + (d.preview ? '<pre class="dump-preview">' + esc(d.preview) + '</pre>' : '') +
+          '<p><label class="field">A new situation <input data-dump-new-name="' + esc(d.id) + '" value="' + esc(sugName) + '"></label> ' +
           '<label class="field">Sphere <select data-dump-new-sphere="' + esc(d.id) + '">' + itemSphereOpts + '</select></label> ' +
           '<button type="button" class="btn s p" data-dump-create-id="' + esc(d.id) + '">Make it and file</button> ' +
-          '<button type="button" class="btn s d" data-dump-drop="' + esc(d.id) + '">Discard</button></p></div>';
-        return h;
-      }).join('') + '</div>';
+          '<button type="button" class="btn s d" data-dump-drop="' + esc(d.id) + '">Discard</button></p></details></span>' +
+          '<span class="e"><select class="i" data-dump-select="' + esc(d.id) + '" aria-label="Where it goes">' + opts + '</select>' +
+          '<button type="button" class="btn s p" data-dump-pick-id="' + esc(d.id) + '">Go on</button></span></div>';
+      }).join('') + '</div>', { cls: 'amb' });
     }
-    out += '<div class="card" id="dump-recent"><h2>Handed in lately</h2>';
-    if (!rest.length) {
-      out += '<p class="muted">Nothing handed in yet.</p>';
-    } else {
-      out += rest.map(function (d) {
-        var tgtLink = d.target ? '<a href="#body/' + esc(d.target) + '">' + esc((byId[d.target] && byId[d.target].name) || d.target) + '</a>' : '';
-        var counts = d.status === 'filed' ? ' &middot; ' + plural2(d.filed_obs || 0, 'fact', 'facts') + ', ' + plural2(d.filed_acts || 0, 'action', 'actions') : '';
-        var truncNote = d.truncated ? ' &middot; <span class="bad">clipped to 28 KB for extraction</span>' : '';
-        var retryBtn = d.status === 'error' ? '<button type="button" class="btn s" data-dump-retry="' + esc(d.id) + '">Try again</button>' : '';
-        return '<div class="dump-item">' +
-          '<div>' + dumpSays(d.status) + ' <strong>' + esc(d.title || d.kind || 'Pasted text') + '</strong>' +
-          (tgtLink ? ' &rarr; ' + tgtLink + (d.created_situation ? ' <span class="muted">(new situation)</span>' : '') : '') +
-          ' <span class="muted">' + fmtTime(d.created) + counts + truncNote + '</span></div>' +
-          (d.summary || d.preview ? '<p>' + esc(d.summary || clip(d.preview, 160)) + '</p>' : '') +
-          (d.error ? '<p class="bad">' + dumpError(d.error) + '</p>' : '') +
-          '<div class="bar">' + retryBtn + '<button type="button" class="btn s" data-dump-view="' + esc(d.id) + '">See the text</button>' +
-          '<button type="button" class="btn s d" data-dump-drop="' + esc(d.id) + '">Delete</button></div>' +
-          '<div id="dump-raw-' + esc(d.id) + '">' + dumpText(d.id) + '</div></div>';
-      }).join('');
-    }
-    return out + '</div>';
+    return out + card('Recent', !rest.length ? '<p class="muted">Nothing handed in yet.</p>' : '<div class="rows" id="dump-recent">' + rest.map(function (d) {
+      var tgtLink = d.target ? '<a href="#body/' + esc(d.target) + '">' + esc((byId[d.target] && byId[d.target].name) || d.target) + '</a>' : '';
+      var sub = d.status === 'filed' ? plural2(d.filed_obs || 0, 'fact', 'facts') + ', ' + plural2(d.filed_acts || 0, 'action', 'actions') + '. ' + fmtTime(d.created)
+        : d.status === 'error' ? 'Not read. Your text is kept. ' + fmtTime(d.created) : (d.status === 'processing' ? 'Reading. ' : '') + fmtTime(d.created);
+      var truncNote = d.truncated ? '<p class="bad">Clipped to 28 KB for extraction.</p>' : '';
+      var fold = (d.summary || d.preview ? '<p>' + esc(d.summary || clip(d.preview, 160)) + '</p>' : '') + (d.error ? '<p class="bad">' + dumpError(d.error) + '</p>' : '') + truncNote +
+        '<div class="bar"><button type="button" class="btn s d" data-dump-drop="' + esc(d.id) + '">Delete</button></div>';
+      return '<div class="row dump-item"><span class="dot ' + (d.status === 'error' ? 'r' : d.status === 'processing' ? 'a' : 'g') + '"></span><span class="m"><b>' + esc(d.title || d.kind || 'Pasted text') + '</b>' +
+        (tgtLink ? ' &rarr; ' + tgtLink + (d.created_situation ? ' <span class="muted">(new situation)</span>' : '') : '') + '<div>' + sub + '</div>' +
+        '<details class="dump-more"' + (dumpOpen[d.id] !== undefined ? ' open' : '') + '><summary>Text and errors</summary>' + fold + '<div id="dump-raw-' + esc(d.id) + '">' + dumpText(d.id) + '</div></details></span>' +
+        '<span class="e">' + (d.status === 'error' ? '<button type="button" class="btn s" data-dump-retry="' + esc(d.id) + '">Try again</button>' : '') +
+        '<button type="button" class="btn s q" data-dump-view="' + esc(d.id) + '">See</button></span></div>';
+    }).join('') + '</div>', {});
   }
 
   // a key's scope in words: what it sees, what it may propose, whether it
@@ -2659,11 +2645,17 @@
   function captureDumpForm(st) {
     var sits = ((st && st.bodies) || []).filter(function (b) { return b.kind === 'situation' || b.kind === 'activity'; })
       .sort(function (a, b) { return String(a.name || a.id).localeCompare(String(b.name || b.id)); });
-    return card('Hand orrery some text', '<div class="form" id="dump-form"><p class="hint">Raw text, up to 256 KB. It is sent to the right situation, a new one is made if needed, and you are asked below when it is not sure.</p>' +
+    var people = ((st && st.bodies) || []).filter(function (b) { return b.kind === 'person' && b.id !== ((st && st.me) || 'person/me'); })
+      .sort(function (a, b) { return String(a.name || a.id).localeCompare(String(b.name || b.id)); });
+    return card('Hand orrery some text', '<div class="form" id="dump-form">' +
       '<textarea class="i" id="dump-text" name="text" rows="10" placeholder="Paste a transcript, a chat log, notes or an email, or drop a .txt, .md or .vtt file"></textarea>' +
-      '<div class="f2">' + wcField('What it is', wcSelect('kind', [['transcript', 'Meeting transcript'], ['chat-log', 'Chat log'], ['notes', 'Notes'], ['email', 'Email thread']], 'transcript')) + wcField('Title', wcInput('title', 'text', '', 'optional')) + '</div>' +
-      wcField('Put it under', wcSelect('target', [['', 'Work it out for me']].concat(sits.map(function (b) { return [b.id, (b.name || b.id) + ' (' + b.id + ')']; })), '')) +
-      '<div class="bar">' + wcBtn('Read it', 'data-dump-send="1"', 'p') + '<input type="file" data-dump-file="1" accept=".txt,.md,.vtt,.srt,.log,text/plain" aria-label="load text file"><span class="hint">Usually 20 to 60 seconds. You can leave this page.</span></div></div>', { icon: 'capture' });
+      '<div class="f2">' + wcField('What it is', wcSelect('kind', [['transcript', 'Meeting transcript'], ['chat-log', 'Chat log'], ['notes', 'Notes'], ['email', 'Email thread']], 'transcript')) +
+      wcField('Who is speaking', wcSelect('speaker', [['', 'Not said'], ['the owner', 'Me']].concat(people.map(function (b) { return [b.name || b.id, b.name || b.id]; })), '')) +
+      wcField('When it was said', wcInput('said_at', 'datetime-local', '', '')) + wcField('Where it came from', wcInput('source', 'text', '', 'A link, if any')) +
+      wcField('Title', wcInput('title', 'text', '', 'optional')) +
+      wcField('Put it under', wcSelect('target', [['', 'Work it out for me']].concat(sits.map(function (b) { return [b.id, (b.name || b.id) + ' (' + b.id + ')']; })), '')) + '</div>' +
+      '<label class="tog"><input type="checkbox" role="switch" name="facts_only"><span>Facts only, propose nothing<small>Good for old mail or an archive.</small></span></label>' +
+      '<div class="bar">' + wcBtn('Read it', 'data-dump-send="1"', 'p') + '<input type="file" data-dump-file="1" accept=".txt,.md,.vtt,.srt,.log,text/plain" aria-label="load text file"><span class="hint">Raw text, up to 256 KB. Usually 20 to 60 seconds. You can leave this page.</span></div></div>', { icon: 'capture' });
   }
 
   // what a reader's day came to: the outcomes the ship wrote, in words
@@ -2686,7 +2678,7 @@
     });
     items.sort(function (a, b) { return String(b.it.at || '') < String(a.it.at || '') ? -1 : 1; });
     var tile = function (v, l) { return '<div class="tile"><span class="n">' + v + '</span><span class="sm sec">' + l + '</span></div>'; };
-    var chips = '<div class="chips"><button type="button" class="chip" data-read-reader="" aria-pressed="' + !d.reader + '">All readers</button>' + readers.map(function (r) {
+    var chips = '<div class="chips"><button type="button" class="chip" data-read-reader="" aria-pressed="' + !d.reader + '">All readers</button>' + Object.keys(READER_NAME).map(function (r) {
       return '<button type="button" class="chip" data-read-reader="' + r + '" aria-pressed="' + (d.reader === r) + '">' + READER_NAME[r] + '</button>';
     }).join('') + '</div>';
     var dayPick = '<select class="i" data-read-day="1" aria-label="Day">' + days.map(function (k) { return '<option value="' + esc(k) + '"' + (k === day ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select>';
@@ -2696,7 +2688,7 @@
         card('What each message came to', items.length ? '<div class="scroll">' + thead(['When', 'Reader', 'Conversation', 'Came to', 'Why']) + items.map(function (x) {
           var it = x.it;
           return '<tr>' + cell('When', fmtTime(it.at)) + cell('Reader', esc(READER_NAME[x.r])) + cell('Conversation', esc(clip(it.chat || '', 60))) + cell('Came to', outcomePill(it.outcome)) +
-            cell('Why', esc(clip(lines(it.notes).join(' \u00b7 ') || (typeof it.facts === 'number' && it.facts ? it.facts + ' facts' : ''), 160))) + '</tr>';
+            cell('Why', esc(clip(lines(it.notes).join(' \u00b7 ') || (typeof it.facts === 'number' && it.facts ? it.facts + ' facts' : ''), it.outcome === 'facts' || it.outcome === 'nothing' ? 160 : 600))) + '</tr>';
         }).join('') + '</tbody></table></div>' : '<p class="muted">The ship keeps the items of the last two days only. This day is counted above.</p>');
     var parts = Object.keys(READER_NAME).map(function (r) {
       var l = rec[READER_REC[r]] || {}, at = l.at || l.pass_at, down = l.down && l.down.at ? l.down : null;
@@ -2704,7 +2696,7 @@
       return wcRow(down ? 'r' : at ? 'g' : '', esc(READER_NAME[r]), sub, wcBtn('Read now', 'data-wake-reader="' + r + '"', 's'));
     });
     return body + card('The readers', wcRows(parts, '') + '<p class="hint">Each reader\'s switch, model and limits are on ' + READERS_LINK + '.</p>', { icon: 'inbox' }) +
-      card('Would a chat pass find anything?', '<p class="sm sec">Counts what changed in the last day without reading any of it.</p><div style="margin-top:8px">' + wcBtn('Peek without reading', 'data-chat-peek="1"', 's') + '</div><div id="peek-out"></div>', { icon: 'search' });
+      card('Would a chat pass find anything?', '<div id="peek-out"><p class="sm sec">Counts what changed in the last day without reading any of it.</p></div><div style="margin-top:8px">' + wcBtn('Peek without reading', 'data-chat-peek="1"', 's') + ' ' + wcBtn('Read now', 'data-wake-reader="chat"', 's p') + '</div>', { icon: 'search' });
   }
   function plural2(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
   function peekWords(p) {
@@ -2722,7 +2714,7 @@
     var research = (r.research || []).map(function (x) {
       var safe = /^https?:\/\//i.test(x.url || '');
       return wcRow('i:note', safe ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer">' + esc(clip(x.url, 70)) + '</a>' : esc(clip(x.url || '', 70)),
-        '<a href="#body/' + esc(x.id) + '">' + esc(x.name || x.id) + '</a>, ' + fmtTime(x.at),
+        '<a href="#body/' + esc(x.id) + '">' + esc(x.name || x.id) + '</a>. ' + fmtTime(x.at),
         '<button type="button" class="btn s q" data-browsing-unrelate="1" data-url="' + esc(x.url) + '" data-body="' + esc(x.id) + '">Not about this</button>' +
         '<button type="button" class="btn s" data-browsing-place="1" data-url="' + esc(x.url) + '" data-body="' + esc(x.id) + '">Make it the place</button>');
     });
@@ -2730,13 +2722,13 @@
       return wcRow('w', esc(f.title), 'Left half done.', wcBtn('Make it a task', 'data-form-task="' + esc(f.id) + '"', 's p') + wcBtn('Drop', 'data-form-drop="' + esc(f.id) + '"', 's'));
     });
     var topics = ((r.interests && r.interests.topics) || []).map(function (t) { return t.topic; }).filter(Boolean);
-    var passLine = last.pass_at ? '<p class="sm sec">' + fmtTime(last.pass_at) + '. ' + (last.unread || 0) + ' new pages, ' + (last.tied || 0) + ' tied to something, ' + (last.sent || 0) + ' read by the model, ' + (last.filed || 0) + ' facts filed' + (last.trimmed ? ', ' + last.trimmed + ' old texts trimmed' : '') + '.</p>' +
-      lines(last.notes).map(function (n) { return '<p class="muted">' + esc(n) + '</p>'; }).join('') : '<p class="muted">No pass yet.</p>';
+    var passLine = last.pass_at ? '<p class="sm sec">' + fmtTime(last.pass_at) + '. ' + (typeof s.inbox === 'number' ? s.inbox + ' pages waiting, ' : '') + (last.unread || 0) + ' new, ' + (last.tied || 0) + ' tied to something, ' + (last.sent || 0) + ' read by the model, ' + (last.filed || 0) + ' facts filed' + (last.trimmed ? ', ' + last.trimmed + ' old texts trimmed' : '') + '.</p>' +
+      lines(last.notes).map(function (n) { return '<p class="muted">' + esc(n) + '</p>'; }).join('') : '<p class="muted">' + (typeof s.inbox === 'number' ? s.inbox + ' pages waiting. ' : '') + 'No pass yet.</p>';
     return warn + '<div class="cols"><div class="col">' +
       card('Pages tied to your plans', wcRows(research, 'No pages are filed under a plan in the last two weeks.'), { icon: 'note', right: wcBtn('File a page', 'data-file-page="1"', 's') }) +
       card('Forms you left half done', wcRows(forms, 'None.'), { icon: 'inbox' }) + '</div><div class="col">' +
       card('What you have been into', topics.length ? '<div class="chips">' + topics.map(function (t) { return wcPill(t); }).join('') + '</div><p class="hint" style="margin-top:8px">Named once a week from titles and sites, never page text.</p>' : '<p class="muted">Nothing named yet.</p>', { icon: 'eye' }) +
-      card('Last pass', '<p class="sm">' + (typeof s.inbox === 'number' ? s.inbox + ' pages waiting' + (s.days ? ', ' + s.days + ' days kept' : '') + '.' : '') + '</p>' + passLine +
+      card('Last pass', passLine +
         '<div class="bar" style="margin-top:8px">' + wcBtn('Run now', 'data-browsing-wake="1"', 's') + '<a class="btn s q" href="#settings/readers">What it never reads</a></div>', { icon: 'job' }) + '</div></div>';
   }
 
@@ -4760,6 +4752,8 @@
       var titleEl = df.querySelector('input[name="title"]');
       var kindEl = df.querySelector('select[name="kind"]');
       var tgtEl = df.querySelector('select[name="target"]');
+      var spkEl = df.querySelector('select[name="speaker"]'), whenEl = df.querySelector('input[name="said_at"]'), srcEl = df.querySelector('input[name="source"]'), factsEl = df.querySelector('input[name="facts_only"]');
+      var said = whenEl && whenEl.value ? new Date(whenEl.value) : null;
       b.disabled = true;
       say('submitting dump\u2026');
       post('/dump', {
@@ -4767,19 +4761,20 @@
         title: titleEl ? titleEl.value.trim() : '',
         kind: kindEl ? kindEl.value : 'notes',
         target: tgtEl ? tgtEl.value : '',
+        speaker: spkEl ? spkEl.value : '',
+        said_at: said && !isNaN(said.getTime()) ? said.toISOString() : '',
+        source: srcEl ? srcEl.value.trim() : '',
+        facts_only: !!(factsEl && factsEl.checked),
       }).then(function () {
         b.disabled = false;
         if (txtEl) txtEl.value = '';
         if (titleEl) titleEl.value = '';
+        if (srcEl) srcEl.value = '';
+        if (whenEl) whenEl.value = '';
         dirty = false;
         say('processing pasted text\u2026');
         fillDumps(true);
       }).catch(function (e) { b.disabled = false; oops(e); });
-    } else if (b.dataset.dumpAssignId) {
-      b.disabled = true;
-      post('/dumps/' + seg(b.dataset.dumpAssignId) + '/assign', { target: b.dataset.dumpTarget })
-        .then(function (d) { dirty = false; say('filed into ' + (d && d.target || 'situation') + ' (' + ((d && d.filed_obs) || 0) + ' facts, ' + ((d && d.filed_acts) || 0) + ' actions)'); fillDumps(true); })
-        .catch(function (e) { b.disabled = false; oops(e); });
     } else if (b.dataset.dumpPickId) {
       var did = b.dataset.dumpPickId;
       var sel = view.querySelector('[data-dump-select="' + did + '"]');
@@ -4806,7 +4801,7 @@
         .catch(function (e) { b.disabled = false; oops(e); });
     } else if (b.dataset.dumpView) {
       var vid = b.dataset.dumpView;
-      var showText = function () { var box = document.getElementById('dump-raw-' + vid); if (box) box.innerHTML = dumpText(vid); };
+      var showText = function () { var box = document.getElementById('dump-raw-' + vid); if (box) { box.innerHTML = dumpText(vid); var fold = box.closest('details'); if (fold) fold.open = dumpOpen[vid] !== undefined; } };
       if (dumpOpen[vid] !== undefined) { delete dumpOpen[vid]; showText(); return; }
       api('/dumps/' + seg(vid)).then(function (d) { dumpOpen[vid] = (d && d.text) || ''; showText(); }).catch(oops);
     } else if (b.dataset.dumpDrop) {

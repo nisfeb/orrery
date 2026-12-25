@@ -740,8 +740,8 @@ const dumpHtml = render.captureTab('dump', { dumps: [
 ], state: { bodies: [{ id: 'situation/launch', kind: 'situation', name: 'Q4 Launch' }, { id: 'sphere/work', kind: 'sphere', name: 'Work' }] } });
 ok('dumpView renders paste box, clarification candidates, create-new form, and recent filed dumps',
   dumpHtml.includes('id="dump-text"') && dumpHtml.includes('data-dump-send="1"')
-  && dumpHtml.includes('Needs your input (1)') && dumpHtml.includes('Q4 &lt;Sync&gt;')
-  && dumpHtml.includes('data-dump-assign-id="d-ask"') && dumpHtml.includes('data-dump-create-id="d-ask"')
+  && dumpHtml.includes('<h2>Needs a word from you</h2>') && dumpHtml.includes('Q4 &lt;Sync&gt;')
+  && dumpHtml.includes('<optgroup label="Suggested"><option value="situation/launch" title="Same project">Q4 Launch</option></optgroup>') && dumpHtml.includes('data-dump-create-id="d-ask"')
   && dumpHtml.includes('(new situation)') && /3 facts, 1 action(?!s)/.test(dumpHtml));
 const dumpUnmatched = render.captureTab('dump', { dumps: [
   {
@@ -752,7 +752,7 @@ const dumpUnmatched = render.captureTab('dump', { dumps: [
 ], state: { bodies: [{ id: 'situation/launch', kind: 'situation', name: 'Q4 Launch' }] } });
 ok('dumpView guards picker placeholder, unmatched sphere, truncation notice, retry button, poll focus, and byte clipping',
   dumpHtml.includes('<option value="">Pick a body\u2026</option>')
-  && dumpHtml.includes('clipped to 28 KB for extraction')
+  && dumpHtml.includes('Clipped to 28 KB for extraction')
   && dumpHtml.includes('data-dump-retry="d-err"')
   && dumpUnmatched.includes('Choose sphere (suggested: sphere/boating)')
   && src.includes('!dumpListsEditing() && !dirty')
@@ -1484,7 +1484,7 @@ ok('a long name without a space wraps', /\.sh h1[^}]*overflow-wrap: anywhere/.te
   const failed = cd('dump', { state, dumps: [{ id: 'd1', status: 'error', kind: 'notes', created: NOW, preview: 'The boat cover is in the shed', error: 'no model configured (enable Reins or set api_key)' }] });
   ok('a text that could not be read says which text it was, and where to set up a model',
     failed.includes('The boat cover is in the shed') && failed.includes('#settings/assistant') && failed.includes('Not read') && !failed.includes('api_key'));
-  ok('a dump with a question asks it', cd('dump', { dumps: [need], state: cState }).includes('data-dump-assign') && cd('dump', { dumps: [need], state: cState }).includes('Speaker 2'));
+  ok('a dump with a question asks it', cd('dump', { dumps: [need], state: cState }).includes('data-dump-pick-id') && cd('dump', { dumps: [need], state: cState }).includes('Speaker 2'));
   ok('a failed dump can be tried again and says why', (() => { const h = cd('dump', { dumps: [{ id: 'd2', status: 'error', error: 'no model', text_len: 3, created: '2026-10-17T10:00:00Z', title: 'Notes' }], state: cState }); return h.includes('no model') && h.includes('data-dump-retry="d2"'); })());
   ok('the dump form keeps its fields and its file drop', ['data-dump-send', 'name="kind"', 'name="title"', 'name="target"', 'id="dump-text"', 'data-dump-file', 'id="dump-lists"'].every((s) => cd('dump', { dumps: [], state: cState }).includes(s)));
   ok('a dump keeps its view, delete, create and pick buttons', (() => { const h = cd('dump', { dumps: [need, { id: 'd3', status: 'filed', title: 'Newsletter', filed_obs: 4, filed_acts: 1, created: '2026-10-17T10:00:00Z' }], state: cState }); return ['data-dump-pick-id', 'data-dump-create-id', 'data-dump-drop="d1"', 'data-dump-view="d3"', 'data-dump-drop="d3"'].every((s) => h.includes(s)); })());
@@ -1739,7 +1739,7 @@ ok('Capture asks for the world as it is now, so what a text just made has its na
   src.includes("if (v.name === 'body') return lastState ? Promise.resolve(lastState) : api('/state');"));
 {
   const filed = (o, a) => render.captureTab('dump', { dumps: [{ id: 'd', status: 'filed', title: 'T', target: 'situation/x', filed_obs: o, filed_acts: a }], state: { bodies: [] } });
-  ok('one fact and one action are counted as one', filed(1, 1).includes('1 fact, 1 action<') && filed(4, 0).includes('4 facts, 0 actions<'));
+  ok('one fact and one action are counted as one', filed(1, 1).includes('1 fact, 1 action.') && filed(4, 0).includes('4 facts, 0 actions.'));
 }
 
 // what a slow ship does to the page
@@ -1814,5 +1814,26 @@ ok('the main button is named for the kind', [['task', 'Approve'], ['message', 'S
 ok('an approved action offers Mark done as its main button, and Carrying things out runs the executor with what it last did', render.inboxList([i2({ id: 'a7', status: 'approved' })], state, 'approved', NOW, { exec: { at: '2026-10-18T08:40:00Z', sent: 1, placed: 2, ticked: 1, failed: [{ id: 'f' }] } }).includes('class="btn p" data-move="a7:done">Mark done')
   && render.inboxList([i2({ id: 'a7', status: 'approved' })], state, 'approved', NOW, { exec: { at: '2026-10-18T08:40:00Z', sent: 1, placed: 2, ticked: 1, failed: [{ id: 'f' }] } }).includes('Last pass 2026-10-18 08:40:00. Sent 1, placed 2, ticked 1, failed 1.')
   && render.inboxList([i2({ id: 'a7', status: 'approved' })], state, 'approved', NOW).includes('data-exec-wake="1">Run now') && !render.inboxList([i2({ id: 'a7', status: 'approved' })], state, 'approved', NOW).includes('Last pass'));
+
+// ---- round 2: Capture, Dump text ----
+const dst = { me: 'person/me', bodies: [{ id: 'person/me', kind: 'person', name: 'Robin' }, { id: 'person/lena', kind: 'person', name: 'Lena <i>H</i>' }, { id: 'situation/denver', kind: 'situation', name: 'Denver trip' }] };
+const dform = render.captureTab('dump', { dumps: [], state: dst });
+ok('the dump form has What it is, Who is speaking, When it was said, Where it came from, and the Facts only switch', ['>What it is<', '>Who is speaking<', '>When it was said<', '>Where it came from<'].every((x) => dform.includes(x)) && dform.includes('name="speaker"')
+  && dform.includes('<option value="Lena &lt;i&gt;H&lt;/i&gt;">') && !dform.includes('Robin</option>') && dform.includes('name="said_at"') && dform.includes('type="datetime-local"') && dform.includes('name="source"') && dform.includes('placeholder="A link, if any"')
+  && dform.includes('<input type="checkbox" role="switch" name="facts_only"><span>Facts only, propose nothing<small>Good for old mail or an archive.</small>') && dform.includes('name="title"') && dform.includes('name="target"'));
+ok('the page sends those fields to the dump route as the ship reads them', ['speaker: spkEl', "said_at: said && !isNaN(said.getTime()) ? said.toISOString() : ''", 'source: srcEl', 'facts_only: !!(factsEl && factsEl.checked)'].every((x) => src.includes(x))
+  && ['speaker', 'said_at', 'source', 'facts_only'].every((k) => appHoon.includes("'" + k + "'")));
+const needH = render.captureTab('dump', { dumps: [{ id: 'q1', status: 'needs_target', title: 'Call <b>x</b>', question: 'Who is Speaker 2?', created: '2026-10-17T10:00:00Z', text_len: 10, preview: 'raw <i>text</i>', candidates: [], suggested_new: {} }], state: dst });
+ok('a text that needs a word is an amber card with a picker and Go on, and the rest folded', needH.includes('class="card amb"') && needH.includes('<h2>Needs a word from you</h2>') && needH.includes('data-dump-pick-id="q1">Go on</button>') && needH.includes('<details class="dump-more">') && needH.includes('raw &lt;i&gt;text&lt;/i&gt;') && !needH.includes('<b>x</b>'));
+const recH = render.captureTab('dump', { dumps: [{ id: 'r1', status: 'error', title: 'Meeting notes', created: '2026-10-17T10:00:00Z', error: 'model answered 503', preview: 'the text' }, { id: 'r2', status: 'filed', title: 'Newsletter', filed_obs: 4, filed_acts: 1, created: '2026-10-17T10:00:00Z' }], state: dst });
+ok('Recent is compact rows, the text and errors folded, with Try again on a failure', recH.includes('<h2>Recent</h2>') && recH.includes('<details class="dump-more"><summary>Text and errors</summary><p>the text</p><p class="bad">model answered 503</p>') && recH.includes('data-dump-retry="r1">Try again</button>') && recH.includes('data-dump-view="r2">See</button>')
+  && /<div>Not read\. Your text is kept\./.test(recH));
+
+// ---- round 2: Capture, What was read and Browsing ----
+const rd2 = render.captureTab('read', { ex: { verdicts: { chat: { '2026-10-17': { n: 2, outcomes: { held: 1, facts: 1 }, items: [{ at: '2026-10-17T07:05:00Z', chat: '~sampel-palnet', outcome: 'held', notes: ['A stranger. Read only if you say so. ' + 'x'.repeat(250)] }, { at: '2026-10-17T07:06:00Z', chat: 'Lena', outcome: 'facts', notes: ['y'.repeat(250)] }] } } } } });
+ok('the reader chips list every reader, with or without a pass, and Read now sits beside the peek', ['Telegram', 'Chat', 'Mail', 'Web', 'Browsing'].every((n) => rd2.includes('aria-pressed="false">' + n + '</button>')) && rd2.includes('data-chat-peek="1">Peek without reading</button> <button type="button" class="btn s p" data-wake-reader="chat">Read now'));
+ok('a held item shows its whole reason, a fact line is clipped as before', rd2.includes('x'.repeat(250)) && !rd2.includes('y'.repeat(250)));
+const br2 = render.captureTab('browsing', { status: { enabled: true, model: 'm', inbox: 64 }, recent: { last: { pass_at: '2026-10-17T08:00:00Z', unread: 5, tied: 5, sent: 5, filed: 3 }, research: [{ id: 'situation/d', name: 'Denver trip', url: 'https://h.example/p', at: '2026-10-16T00:00:00Z' }] }, state: { bodies: [] } });
+ok('Browsing tells the last pass as one line, and gives each page its plan after a stop', br2.includes('64 pages waiting, 5 new, 5 tied to something, 5 read by the model, 3 facts filed.') && br2.includes('Denver trip</a>. 2026-10-16'));
 
 console.log('ALL OK (' + n + ' checks)');
