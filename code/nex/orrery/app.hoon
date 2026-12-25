@@ -9191,7 +9191,10 @@
   (over:io (rf up /read-inbox %rev) [[/ %json] (numb:enjs:format (ms-of:orr now))])
 ::  +follow-read: the read fiber's word on a page it read: the follow
 ::  gains the situation the read made or moved on, and stands following;
-::  a read that made no situation leaves the follow failed, saying so
+::  a read that made no situation leaves the follow failed, saying so.
+::  The facts land before this does: a situation closed in between was
+::  marked resolved by a pass and is marked following again here, so the
+::  pass is woken to look once more
 ::
 ++  follow-read
   |=  [page=@t sit=(unit @t) now=@da]
@@ -9206,7 +9209,9 @@
   =.  doc  (set-key:orr doc 'situation' ?:(=('' got) ~ s+got))
   =.  doc  (set-key:orr doc 'status' s+?:(=('' got) 'failed' 'following'))
   =.  doc  (set-key:orr doc 'note' s+?:(=('' got) 'the page read made no situation; edit it to say what is going on and send it again' ''))
-  (put-follow 0 name doc)
+  ;<  ~  bind:m  (put-follow 0 name doc)
+  ;<  *  bind:m  (poke-soft:io (rf 0 / %'follow.sig') [[/ %sig] ~])
+  (pure:m ~)
 ::  +follow-pass: each follow looked at: a page edited since it was last
 ::  read is handed in again; one gone is looked for in lattice's
 ::  moves.json and followed at its new path, or left failed when
