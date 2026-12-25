@@ -251,6 +251,7 @@
         var t = String(a).trim().toLowerCase();
         if (/^~[a-z]+(-[a-z]+)*$/.test(t)) put(b.kind + '|' + t, b, 'both are ' + t, false);
       });
+      if (b.kind === 'person') rowsAt(b, 'email').forEach(function (r) { var e = String(r.value || '').trim().toLowerCase(); if (e) put('person|email|' + e, b, 'one email address in common', false); });
       var n = String(b.name || '').trim().toLowerCase();
       if (n && n.charAt(0) !== '~') put(b.kind + '|name|' + n + (b.kind === 'situation' ? '|' + dayOf(b) : ''), b, b.kind === 'situation' ? 'the same name, the same day' : 'the same name', false);
     });
@@ -1048,10 +1049,10 @@
   function knownFor(b, byId) {
     for (var i = 0; i < KNOWN_FOR.length; i++) {
       var t = rowsAt(b, KNOWN_FOR[i][0]).map(function (r) { return plain(r.value, byId); }).filter(Boolean).join(', ');
-      if (t) return KNOWN_FOR[i][1] + ownClock(t);
+      if (t) return KNOWN_FOR[i][0] === 'needs' ? needsLine(t) : KNOWN_FOR[i][1] + ownClock(t);
     }
-    var x = allRows(b).filter(function (y) { return y.attr !== 'twin'; })[0];
-    return x ? x.attr + ' ' + ownClock(plain(x.r.value, byId)) : '';
+    var x = allRows(b).filter(function (y) { return y.attr !== 'twin' && y.attr !== 'geo' && y.attr !== 'sphere'; })[0];
+    return x ? capital(x.attr.replace(/-/g, ' ')) + ': ' + ownClock(plain(x.r.value, byId)) : '';
   }
   function lastHeard(b) { return allRows(b).reduce(function (m, x) { return x.r.at && x.r.at > m ? x.r.at : m; }, ''); }
   function exploreRows(state, f, now) {
@@ -1311,7 +1312,7 @@
       }), none('Nothing renews soon.'))) + '</div>';
   }
 
-  var render = { fmtTime: fmtTime, when: when,
+  var render = { fmtTime: fmtTime, needsLine: needsLine, when: when,
     phase: phase,
     // the frame
     AREAS: AREAS, icon: icon, tabs: tabs, tabList: tabList, card: card, dialog: dialog, waitLine: waitLine, keepForm: keepForm, isCurrent: isCurrent, tokenOf: tokenOf, tabCache: tabCache, mayWrite: mayWrite, needs: needs,
@@ -1594,11 +1595,13 @@
   }
   // an open situation as a row: what it needs, who it waits on, when it starts
   function capital(t) { t = String(t || ''); return t.charAt(0).toUpperCase() + t.slice(1); }
+  // needs(text): "A rental car" is "Needs a rental car"; a name keeps its capital
+  function needsLine(t) { return 'Needs ' + t.replace(/^(An?|The|Some|One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten|More|Another|Everyone|My|Your|Our|Someone|Something)\b/, function (w) { return w.toLowerCase(); }); }
   // it waits on nobody but the owner
   function waitsOnMe(b, me) { var w = rowsAt(b, 'waiting-on'); return w.length > 0 && w.every(function (r) { return refIn(r) === (me || 'person/me'); }); }
   function todaySituation(b, byId, me) {
     var ph = phase(b), yours = waitsOnMe(b, me), wait = yours ? '' : textOfAttr(b, 'waiting-on', byId), needs = textOfAttr(b, 'needs', byId), at = timeOf(b, 'started') || timeOf(b, 'starts');
-    var sub = (wait ? 'Waiting on ' + wait + '. ' : '') + (needs ? 'Needs ' + needs + '. ' : '') + (at ? (ph === 'upcoming' ? 'Starts ' : 'Started ') + fmtTime(at) + '.' : '');
+    var sub = (wait ? 'Waiting on ' + wait + '. ' : '') + (needs ? needsLine(needs) + '. ' : '') + (at ? (ph === 'upcoming' ? 'Starts ' : 'Started ') + fmtTime(at) + '.' : '');
     return '<a class="row" href="#body/' + esc(b.id) + '"><span class="dot ' + (wait ? 'w' : 'a') + '"></span><span class="m"><b>' + esc(b.name || b.id) + '</b><div>' + (sub ? esc(sub) : 'Nothing missing.') + '</div></span>' +
       '<span class="e"><span class="pill' + (wait || yours ? ' w' : ph === 'upcoming' ? '' : ' a') + '">' + esc(yours ? 'Your move' : wait ? 'Waiting' : capital(ph)) + '</span></span></a>';
   }
@@ -2151,10 +2154,11 @@
       '<p class="hint">Keeping a fact private stops it from now on. A ship that already holds a copy keeps it, and this page cannot take it back.</p>', { icon: 'lock' });
     return out;
   }
+  function attrWord(a) { return esc(capital(String(a || '').replace(/-/g, ' '))); }
   function ownChanges(m, s, extra) {
     var id = s.id, mem = {}; shMembers(m.state, id).forEach(function (b) { mem[b.id] = true; });
     if (!extra.found) return extra.foundError ? '<p class="bad">The ship could not search the changes: ' + esc(extra.foundError) + '</p>' : '<div data-poll="0">' + waitLine('Reading the changes', extra.seconds || 0) + '</div>';
-    var rows = (extra.found.rows || []).filter(function (r) { return mem[r.subject]; });
+    var byId = index(m.state), rows = (extra.found.rows || []).filter(function (r) { return mem[r.subject] && r.attr !== 'geo' && r.attr !== 'twin'; });
     var ships = {}; rows.forEach(function (r) { if (String(r.by || '').charAt(0) === '~') ships[r.by] = true; });
     var who = extra.who || '';
     var chip = function (v, label) { return '<button type="button" class="chip" data-sh-who="' + esc(v) + '" aria-pressed="' + (who === v) + '">' + esc(label) + '</button>'; };
@@ -2162,7 +2166,7 @@
     var out = '<div class="chips">' + chip('', 'Everyone') + Object.keys(ships).sort().map(function (s2) { return chip(s2, nameOfShip(s2, m.state)); }).join('') + chip('you', 'You') + '</div>';
     out += card('The last two weeks', shown.length ? shRows(shown.slice(0, 100).map(function (r) {
       var theirs = String(r.by || '').charAt(0) === '~', plainV = typeof r.value === 'string' || typeof r.value === 'number';
-      return shRow(theirs ? 'swap' : 'person', esc(r.attr) + ': ' + fmtValue(r.value) + ' <span class="muted">on ' + esc(r.name || r.subject) + '</span>',
+      return shRow(theirs ? 'swap' : 'person', r.attr === 'sphere' ? bodyLink(r.subject, m.state) + ' <span class="muted">put in</span> ' + namedValue(r.value, byId) : attrWord(r.attr) + ': ' + namedValue(r.value, byId) + ' <span class="muted">on ' + esc(r.name || r.subject) + '</span>',
         shDate(r.seen) + ' by ' + (theirs ? esc(nameOfShip(r.by, m.state)) : 'you'),
         theirs && plainV ? '<button type="button" class="btn s" data-correct="' + esc(r.subject) + '" data-attr="' + esc(r.attr) + '" data-value="' + esc(String(r.value)) + '">Not true</button>' : '');
     })) : '<p class="sec">Nothing changed in this sphere in the last two weeks.</p>');
@@ -2186,7 +2190,7 @@
       '<div class="bar">' + shBtn('Send it', 'p', 'data-sh-give="' + esc(s.id) + '"') + '</div></div><p class="hint">It is saved here as approved. Someone in this sphere gets it when their ship next reads. For anyone else it stays here under their name.</p>');
   }
   function ownTasks(m, s) {
-    var list = shTasks(m, s.id), line = function (a) { return shRow(a.status === 'proposed' ? 'w' : 'n', namedText(a.title, index(m.state)), esc(a.status) + forWhom(a, m.state)); };
+    var list = shTasks(m, s.id), line = function (a) { return shRow(a.status === 'proposed' ? 'w' : 'n', namedText(a.title, index(m.state)), esc(capital(a.status)) + forWhom(a, m.state)); };
     var mine = list.filter(function (a) { return a.payload && a.payload.twin; });
     var theirs = list.filter(function (a) { var w = a.payload && a.payload.assignee && a.payload.assignee.ref; return w && w !== 'person/me' && !(a.payload && a.payload.twin); });
     var rest = list.filter(function (a) { return mine.indexOf(a) < 0 && theirs.indexOf(a) < 0; });
@@ -2303,7 +2307,7 @@
     rows = Array.isArray(rows) ? rows : [];
     if (!rows.length) return '<p class="sec">No fact is kept to yourself.</p>';
     return shRows(rows.map(function (r) {
-      return shRow('lock', esc(r.attr || '') + ': ' + fmtValue(r.value), 'On ' + bodyLink(r.subject, state),
+      return shRow('lock', attrWord(r.attr) + ': ' + namedValue(r.value, index(state)), 'On ' + bodyLink(r.subject, state),
         shBtn('Share it', 's q', 'data-private="' + esc(r.id) + '" data-keep="0"'));
     }));
   }
@@ -2428,7 +2432,7 @@
     if (tab === 'location') return '<div class="sh">' + shTop('Location') + locationCard(data.loc) + '</div>';
     if (tab === 'ships') return '<div class="sh">' + shTop('Co-owner ships') + '<div class="g2">' + ownersCard(data.owners, data.state) +
       card('What a co-owner ship may do', '<p class="sec">It sees and changes everything you can here, and its work is signed with its name. It cannot add ships, mint keys, export or restore.</p>') + '</div></div>';
-    if (tab === 'keys') return '<div class="sh">' + keys(data.clients || [], data.schema || {}, data.minted || null, data.owners) + '</div>';
+    if (tab === 'keys') return '<div class="sh">' + shTop('Keys') + keys(data.clients || [], data.schema || {}, data.minted || null, data.owners) + '</div>';
     if (tab === 'pushes') return pushesTab(data.policy);
     if (tab === 'private') return privateTab(data.state, data.priv);
     return sphereList(data.state, data.shares, data.now);
@@ -2542,7 +2546,7 @@
     var texts = function (b, attr) { return rowsAt(b, attr).map(function (r) { return plain(r.value, byId); }).filter(Boolean).join(', '); };
     function line(b, tone) {
       var needs = texts(b, 'needs'), wait = waitsOnMe(b, st.me) ? '' : texts(b, 'waiting-on'), start = startOf(b), ph = phase(b, iso);
-      var sub = [needs ? 'Needs ' + esc(clip(needs, 80)) : '', wait ? 'Waiting on ' + esc(clip(wait, 60)) : '', start ? fmtTime(start) : ''].filter(Boolean).join('. ');
+      var sub = [needs ? esc(needsLine(clip(needs, 80))) : '', wait ? 'Waiting on ' + esc(clip(wait, 60)) : '', start ? fmtTime(start) : ''].filter(Boolean).join('. ');
       return wcRow(tone, esc(b.name || b.id), sub, wcPill(capital(ph)), '#body/' + b.id);
     }
     function col(title, tone, list) { return card(title, wcRows(list.sort(byTime).slice(0, 12).map(function (b) { return line(b, tone); }), 'None.') + (list.length > 12 ? '<p class="muted">and ' + (list.length - 12) + ' more</p>' : '')); }
@@ -2567,7 +2571,7 @@
     // the ship's own words for a watch that is doing its job; any other note is a look that failed
     var bad = w.note && !/^(changed|unchanged|not due yet|waiting|update received|already triggered|renewal window reached|overdue: follow-up proposed)$/.test(w.note);
     if (w.note && !/^(changed|unchanged)$/.test(w.note)) sub += (sub ? '. ' : '') + w.note;
-    return wcRow(bad ? 'r' : w.done ? '' : 'g', esc(title), esc(clip(sub, 220)), wcPill(kind) + (w.done ? wcPill('done') : '') + wcBtn('Stop', 'data-watch-drop="' + esc(w.id) + '"', 's d'), '');
+    return wcRow(bad ? 'r' : w.done ? '' : 'g', esc(title), esc(clip(sub, 220)), wcPill(({ flight: 'Flight', commitment: 'Commitment', renewal: 'Renewal', url: 'A number', page: 'A page' })[kind] || capital(kind)) + (w.done ? wcPill('Done') : '') + wcBtn('Stop', 'data-watch-drop="' + esc(w.id) + '"', 's d'), '');
   }
   function worldWatches(wj, st) {
     wj = wj || {};
@@ -2613,20 +2617,32 @@
     items.filter(function (i) { return i.t === 'area'; }).forEach(function (i) {
       out += '<path class="mk-area" d="' + i.ring.map(function (c, j) { var q = xy(c); return (j ? 'L' : 'M') + q[0] + ' ' + q[1]; }).join('') + 'Z"><title>' + esc(i.p.name || '') + '</title></path>';
     });
-    // a name runs toward the middle, and one that would land on another
-    // takes the next line. ponytail: looks at near points only, so a very
-    // crowded spot can still overlap; the list under the map has every name
-    var set = [];
-    items.filter(function (i) { return i.t === 'pt'; }).forEach(function (i) {
-      var q = xy(i.c), nm = esc(clip(i.p.name || '', 28)), at = { x: q[0], y: q[1], end: q[0] > W / 2, up: q[1] > H / 2, n: 0 };
-      set.forEach(function (o) {
-        var dx = Math.abs(o.x - at.x);
-        if (Math.abs(o.y - at.y) < 28 && (dx < 60 || (o.end === at.end && dx < 370))) { at.end = o.end; at.up = o.up; at.n = Math.max(at.n, o.n + 1); }
+    // a name runs toward the middle on its marker's own line, else on the
+    // nearest free line on either side. It must be clear of every marker and
+    // name at both text sizes the stylesheet uses. One with no free line is
+    // left off: its marker says it on hover, and the list under the map has it
+    var dots = items.filter(function (i) { return i.t === 'pt'; }), taken = [];
+    var marks = dots.map(function (i) { return xy(i.c); });
+    var FONTS = [12, 26], hit = function (p, q) { return p[0] < q[2] && q[0] < p[2] && p[1] < q[3] && q[1] < p[3]; };
+    dots.forEach(function (i, m) {
+      var q = marks[m], name = clip(i.p.name || '', 28), at = null, first = q[0] > W / 2;
+      [0, 1, -1, 2, -2, 3, -3].some(function (n) {
+        return [first, !first].some(function (end) {
+          var boxes = FONTS.map(function (f) {
+            var w = name.length * f * .58, x = end ? q[0] - 16 - w : q[0] + 16, y = q[1] + 4 + n * 1.2 * f;
+            return [x, y - f * .85, x + w, y + f * .25];
+          });
+          var free = boxes.every(function (b, f) {
+            return b[0] >= 2 && b[2] <= W - 2 && b[1] >= 2 && b[3] <= H - 2 && !taken.some(function (t) { return hit(b, t[f]); }) &&
+              !marks.some(function (k, o) { return o !== m && hit(b, [k[0] - 10, k[1] - 10, k[0] + 10, k[1] + 10]); });
+          });
+          if (free) { at = { n: n, end: end }; taken.push(boxes); }
+          return free;
+        });
       });
-      set.push(at);
-      out += '<g>' + (i.p.kind === 'situation'
+      out += '<g><title>' + esc(i.p.name || '') + '</title>' + (i.p.kind === 'situation'
         ? '<path class="mk-sit" d="M' + q[0] + ' ' + (q[1] - 9) + 'l9 9-9 9-9-9z"/>'
-        : '<circle class="mk-place" cx="' + q[0] + '" cy="' + q[1] + '" r="6"/>') + '<text x="' + (q[0] + (at.end ? -16 : 16)) + '" y="' + (q[1] + 4) + '" dy="' + (at.n * (at.up ? -1.2 : 1.2)).toFixed(1) + 'em"' + (at.end ? ' text-anchor="end"' : '') + '>' + nm + '</text></g>';
+        : '<circle class="mk-place" cx="' + q[0] + '" cy="' + q[1] + '" r="6"/>') + (!at ? '' : '<text x="' + (q[0] + (at.end ? -16 : 16)) + '" y="' + (q[1] + 4) + '" dy="' + (at.n * 1.2).toFixed(1) + 'em"' + (at.end ? ' text-anchor="end"' : '') + '>' + esc(name) + '</text>') + '</g>';
     });
     return out + '</svg></div>';
   }
@@ -2947,7 +2963,7 @@
 
   function captureBrowsing(d) {
     var s = d.status || {}, r = d.recent || {}, last = r.last && r.last.pass_at ? r.last : s.last || {};
-    var warn = s.enabled === false ? '<p class="bad">Browsing is off. Turn it on in ' + READERS_LINK + '.</p>' : s.enabled && !s.model ? '<p class="bad">No ZDR model yet: pages wait on the ship, read by no model. Set one in ' + READERS_LINK + '.</p>' : '';
+    var warn = s.enabled === false ? '<p class="bad">Browsing is off. Turn it on in ' + READERS_LINK + '.</p>' : s.enabled && !s.model ? '<p class="bad">No zero-retention model yet, so pages wait on the ship and no model reads them. Set one in ' + READERS_LINK + '.</p>' : '';
     var research = (r.research || []).map(function (x) {
       var safe = /^https?:\/\//i.test(x.url || '');
       return wcRow('i:note', safe ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer">' + esc(clip(x.url, 70)) + '</a>' : esc(clip(x.url || '', 70)),
@@ -2960,7 +2976,7 @@
     });
     var topics = ((r.interests && r.interests.topics) || []).map(function (t) { return t.topic; }).filter(Boolean);
     var passLine = last.pass_at ? '<p class="sm sec">' + when(last.pass_at) + '. ' + (typeof s.inbox === 'number' ? s.inbox + ' pages waiting, ' : '') + (last.unread || 0) + ' new, ' + (last.tied || 0) + ' tied to something, ' + (last.sent || 0) + ' read by the model, ' + (last.filed || 0) + ' facts filed' + (last.trimmed ? ', ' + last.trimmed + ' old texts trimmed' : '') + '.</p>' +
-      lines(last.notes).map(function (n) { return '<p class="muted">' + esc(n) + '</p>'; }).join('') : '<p class="muted">' + (typeof s.inbox === 'number' ? s.inbox + ' pages waiting. ' : '') + 'No pass yet.</p>';
+      lines(last.notes).filter(function (n) { return !warn || !/^no ZDR model/.test(n); }).map(function (n) { return '<p class="muted">' + esc(capital(n)) + '</p>'; }).join('') : '<p class="muted">' + (typeof s.inbox === 'number' ? s.inbox + ' pages waiting. ' : '') + 'No pass yet.</p>';
     return warn + '<div class="cols"><div class="col">' +
       card('Pages tied to your plans', wcRows(research, 'No pages are filed under a plan in the last two weeks.'), { icon: 'note', right: wcBtn('File a page', 'data-file-page="1"', 's') }) +
       card('Forms you left half done', wcRows(forms, 'None.'), { icon: 'inbox' }) + '</div><div class="col">' +
@@ -3216,7 +3232,7 @@
     if (!tally || !tally.length) return '';
     return card('How well it does', '<div class="scroll">' + thead(['Who proposed', 'Kind', 'You kept', 'You dismissed', 'Waiting', 'Failed', 'Kept of decided']) + tally.map(function (t) {
       var decided = (t.kept || 0) + (t.dismissed || 0);
-      return '<tr>' + cell('Who proposed', esc(t.by)) + cell('Kind', esc(t.kind)) + cell('You kept', String(t.kept || 0)) +
+      return '<tr>' + cell('Who proposed', esc(capital(t.by))) + cell('Kind', esc(capital(t.kind))) + cell('You kept', String(t.kept || 0)) +
         cell('You dismissed', (t.dismissed || 0) + (t.reasoned ? ' <span class="muted">(' + t.reasoned + ' with a reason)</span>' : '')) +
         cell('Waiting', String(t.waiting || 0)) + cell('Failed', String(t.failed || 0)) + cell('Kept of decided', decided ? Math.round(100 * (t.kept || 0) / decided) + '%' : '&ndash;') + '</tr>';
     }).join('') + '</tbody></table></div>', { icon: 'check' });
@@ -3263,13 +3279,14 @@
     }
     return out;
   }
-  function setRules(policy) {
+  function setRules(policy, state) {
+    var byId = index(state || {}), named = function (x) { return byId[x] && byId[x].name || x; };
     var rules = (policy && Array.isArray(policy.rules)) ? policy.rules : [];
     var body = '<p class="hint">These approve or hold a proposed action by themselves. Merge and delete always wait for you.</p>', opts = { id: 'rules-card', icon: 'rule', right: setBtn('New rule', 'data-new-rule="1"', 's') };
     if (!rules.length) return card('Standing rules', body + '<div class="empty"><p>No standing rules yet. Make one here, or press Always allow on a proposal in the Inbox.</p></div>', opts);
     return card('Standing rules', body + '<div class="rows">' + rules.map(function (r) {
-      var what = (r.kind ? kindWord(r.kind) : 'Anything') + [['about', 'about'], ['sphere', 'in'], ['to', 'to'], ['channel', 'on'], ['by', 'proposed by']].map(function (w) { return r[w[0]] ? ' ' + w[1] + ' ' + r[w[0]] : ''; }).join('');
-      var end = r.until === 'when-closed' ? 'Until ' + esc(r.situation || 'it') + ' closes' : (r.until ? 'Until ' + fmtTime(r.until) : '');
+      var what = (r.kind ? kindWord(r.kind) : 'Anything') + [['about', 'about'], ['sphere', 'in'], ['to', 'to'], ['channel', 'on'], ['by', 'proposed by']].map(function (w) { return r[w[0]] ? ' ' + w[1] + ' ' + named(r[w[0]]) : ''; }).join('');
+      var end = r.until === 'when-closed' ? 'Until ' + esc(named(r.situation || 'it')) + ' closes' : (r.until ? 'Until ' + fmtTime(r.until) : '');
       return setRow('', esc(what), end, (r.effect === 'propose' ? setPill('Asks you', 'w') : setPill('Approves', 'g')) + setBtn('Remove', 'data-drop-rule="' + esc(r.id || '') + '"', 's q'));
     }).join('') + '</div>', opts);
   }
@@ -3516,7 +3533,7 @@
         setField('Habits in one window', setIn('per_window', rh.per_window, { num: 1 })) + setField('A young child is under', setIn('young_age', rh.young_age, { num: 1 }), 'Years old') +
         setField('Their share of your time', setIn('young_share', rh.young_share, { num: 1 }), 'Percent') + '</div>', { icon: 'clock' }) +
       card('What it writes for you', '<div class="f2">' + setTog('brief', rh.brief, 'A brief each morning') + setField('At', setIn('brief_at', rh.brief_at, { ph: '07:00' })) +
-        setTog('week_review', rh.week_review, 'A look back each Sunday', 'At six in the evening.') + '<span></span>' + '<span class="lbl">An evening review</span>' + setField('At', setIn('review_at', rh.review_at, { ph: 'Blank for none' })) + '</div>' +
+        setTog('week_review', rh.week_review, 'A look back each Sunday', 'At six in the evening.') + '<span></span>' + '<div><span class="lbl">An evening review</span><p class="hint">Leave the time blank for none.</p></div>' + setField('At', setIn('review_at', rh.review_at, { ph: 'Blank for none' })) + '</div>' +
         '<p class="hint">Each brief and each week\'s write-up is kept for your journal, which lattice shows under journal/.</p>', { icon: 'journal' }) +
       '<div class="bar">' + setBtn('Save your day', 'data-save-rhythm="1"', 'p') + '<span class="hint">Nothing changes until you save.</span></div></div>';
   }
@@ -3700,7 +3717,7 @@
     doc = obj(doc);
     var out;
     if (tab === 'rules') {
-      out = setAuto(doc.policy) + '<div id="rules-slot">' + setRules(doc.policy) + '</div><div id="templates-slot">' + setTemplates(null) + '</div>' + setStruck(doc.corrections, state) + setWhyNo(doc.reasons) + setPush(doc.policy);
+      out = setAuto(doc.policy) + '<div id="rules-slot">' + setRules(doc.policy, state) + '</div><div id="templates-slot">' + setTemplates(null) + '</div>' + setStruck(doc.corrections, state) + setWhyNo(doc.reasons) + setPush(doc.policy);
     } else if (tab === 'readers') {
       var l = obj(doc.chat_lists);
       out = setTelegram(doc.telegram, doc.telegram_last, state) + setChat(doc.chat, doc.chat_last, l.dms, l.channels, state) + setMail(doc.mail, doc.mail_last) + setBrowsing(doc.browsing, doc.browsing_last, doc.browsing_interests) + setRead(doc.read, doc.read_last) + setReinsWork(doc.reins_work, doc.reins_work_last);
@@ -4507,7 +4524,7 @@
     if (!slot) return;
     api('/policy').then(function (pol) {
       var now = document.getElementById('rules-slot');
-      if (now) now.innerHTML = setRules(pol);
+      if (now) now.innerHTML = setRules(pol, lastState);
     }).catch(function () {});
   }
   function fillTemplates() {
@@ -6055,7 +6072,7 @@
     }, 1500);
   }
   DRAW.sharing = function (v, d, show) {
-    if (v.name === 'keys') return show('<div class="sh">' + keys(d[0], d[1], minted, ownerInfo) + '</div>');
+    if (v.name === 'keys') return show('<div class="sh">' + shTop('Keys') + keys(d[0], d[1], minted, ownerInfo) + '</div>');
     if (v.name === 'spheres') d = [d, shLast.shares];
     var r = v.r, st = d[0], second = d[1], own = r.tab === 'location' || r.tab === 'ships' || r.tab === 'pushes' || r.tab === 'private';
     if (!own) { shLast = { state: st, shares: second }; shCounts(r, d); }

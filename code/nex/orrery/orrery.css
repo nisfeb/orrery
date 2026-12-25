@@ -285,6 +285,8 @@ a.tile:hover { background: var(--surface-hover); }
 hr { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
 .card .stack { gap: 10px; }
 .cols > .stack { align-content: start; }
+/* .col is also the page's own column, centred; one inside .cols fills its track */
+.cols > .col { margin: 0; max-width: none; }
 .acts { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
 .act { display: grid; gap: 1rem; min-width: 0; }
 .act.late > .card:first-child { border-left: 4px solid var(--red); }
