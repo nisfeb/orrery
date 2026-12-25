@@ -2854,12 +2854,16 @@
     return '<div class="bar"><h1>World</h1><span class="grow"></span>' +
       (asOf ? '' : wcBtn('Record a fact', 'data-new-fact="1"') + wcBtn('New', 'data-new-body="1"', 'p')) + '</div>';
   }
+  // the ship lists every body at any time, so one with no facts by then was not known yet
+  function knownThen(st) {
+    return Object.assign({}, st, { bodies: ((st && st.bodies) || []).filter(function (b) { return Object.keys(b.attrs || {}).some(function (k) { return attrRows(b, k).length; }); }) });
+  }
   // look back: a date and time and a button, since each position costs the ship a full read
   function asOfBar(asOf) {
     return '<section class="card asof"><div class="bar"><b class="sm">As of</b>' +
       '<input class="i" type="datetime-local" data-asof="1" aria-label="Show the world as of" value="' + esc(asOf || '') + '">' +
       wcBtn('Look back', 'data-asof-go="1"', 's') + (asOf ? wcBtn('Back to now', 'data-asof-now="1"', 's') : '') + '</div>' +
-      (asOf ? '<p class="hint">Showing the world as of ' + esc(asOf.replace('T', ' ')) + '. Nothing can be changed while you look back.</p>' : '') + '</section>';
+      (asOf ? '<p class="hint">Showing the world as of ' + esc(asOf.replace('T', ' ')) + '. Things with no facts by then are left out. Nothing can be changed while you look back.</p>' : '') + '</section>';
   }
 
   // open one that was closed again, or say how one ended
@@ -3121,7 +3125,7 @@
     if (done >= total) return '<p role="status">Filed all ' + total + '.</p>';
     return '<p class="wait" role="status"><span class="wait-dot" aria-hidden="true"></span>Filing, ' + done + ' of ' + total + ' done.</p>';
   }
-  Object.assign(render, { worldTab: worldTab, worldTabFor: worldTabFor, thingPage: thingPage, pagePlans: pagePlans, mapSvg: mapSvg, batches: batches, filingWords: filingWords });
+  Object.assign(render, { worldTab: worldTab, knownThen: knownThen, worldTabFor: worldTabFor, thingPage: thingPage, pagePlans: pagePlans, mapSvg: mapSvg, batches: batches, filingWords: filingWords });
 
   // ---- area: capture and journal ----
   // Capture shows what came in and what was read, Journal what was written.
@@ -6614,7 +6618,7 @@
       var inp = view.querySelector('[data-asof]'), iso = inp && inp.value ? asOfIso(inp.value) : '';
       if (!iso) { say('pick a date and time to look back to', true); return; }
       say('reading the world as of then\u2026');
-      api('/state?at=' + encodeURIComponent(iso)).then(function (s) { worldAsOf = { at: inp.value, state: s }; dirty = false; say(''); redrawKept(); }).catch(oops);
+      api('/state?at=' + encodeURIComponent(iso)).then(function (s) { worldAsOf = { at: inp.value, state: knownThen(s) }; dirty = false; say(''); redrawKept(); }).catch(oops);
     } else if (ds.asofNow) { worldAsOf = null; dirty = false; redrawKept(); }
     else if (ds.mapKind !== undefined) {
       mapKind = ds.mapKind;

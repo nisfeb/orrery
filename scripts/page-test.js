@@ -1431,6 +1431,8 @@ ok('a long name without a space wraps', /\.sh h1[^}]*overflow-wrap: anywhere/.te
   ok('a closed situation can be opened again and one with no outcome can be given one', sit.includes('data-reopen="situation/2026-10-01-washer"') && !sit.includes('data-outcome="situation/2026-10-01-washer"')
     && wt('situations', { state: { bodies: [sitBody('situation/book', 'Book return', { ends: rowV('2026-10-15T00:00:00Z') })], actions: [] } }).includes('data-outcome="situation/book"')
     && !wt('situations', { state: { bodies: [sitBody('situation/book', 'Book return', { ends: rowV('2026-10-15T00:00:00Z') })], actions: [] } }).includes('data-reopen'));
+  ok('looking back leaves out what had no facts by then, and says so', render.knownThen({ me: 'person/me', bodies: [sitBody('situation/then', 'Then', { status: rowV('open') }), { id: 'situation/later', attrs: {} }, { id: 'situation/empty', attrs: { needs: [] } }] }).bodies.map((b) => b.id).join() === 'situation/then'
+    && /state: knownThen\(s\)/.test(src) && wt('situations', { asOf: '2026-10-16T00:00' }).includes('Things with no facts by then are left out'));
   ok('looking back offers no reopen', !wt('situations', { asOf: '2026-10-16T00:00' }).includes('data-reopen'));
   const one = (st) => ({ id: 'situation/x', kind: 'situation', name: 'X', aliases: [], attrs: st ? { status: { value: st } } : {}, involved: [], actions: [], observations: [] });
   ok('a dialog button carries a bare name, its subject travels in the form', !/attr: '[^']*="/.test(src) && /name="subject" value="' \+ esc\(ds\.outcome\)/.test(src));
