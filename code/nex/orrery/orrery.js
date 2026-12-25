@@ -5108,7 +5108,7 @@
       if ((a.dataset.area || a.dataset.bar) === r.area) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
     var list = tabList(r.area, lastState);
-    if (tabsEl) { tabsEl.innerHTML = tabs(r.area, list, r.tab); tabsEl.hidden = !list.length; tabsEl.parentNode.classList.toggle('railed', r.area === 'settings'); }
+    if (tabsEl) { tabsEl.innerHTML = tabs(r.area, list, r.area === 'sharing' && r.id ? 'spheres' : r.tab); tabsEl.hidden = !list.length; tabsEl.parentNode.classList.toggle('railed', r.area === 'settings'); }
     var a = AREAS.filter(function (x) { return x.id === r.area; })[0];
     document.title = (a ? a.label + ' \u00b7 ' : '') + 'orrery';
     if (moreEl) { moreEl.hidden = true; }

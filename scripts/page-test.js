@@ -858,6 +858,7 @@ ok('the bottom bar has Today, Inbox, World, Sharing and More', ['today', 'inbox'
 ok('links the ship writes need no address', !/\/apps\/orrery[^'"\s]*#/.test(appHoon + lib) && at('') === 'today||');
 const tabsHtml = render.tabs('sharing', [['spheres', 'Spheres', 2], ['keys', 'Keys', 0]], 'keys');
 ok('tabs mark the current one and link by address', tabsHtml.includes('href="#sharing/spheres"') && /href="#sharing\/keys"[^>]*aria-current="page"/.test(tabsHtml) && !/href="#sharing\/spheres"[^>]*aria-current/.test(tabsHtml));
+ok("a sphere's own pages mark Spheres in the tab bar", src.includes("tabs(r.area, list, r.area === 'sharing' && r.id ? 'spheres' : r.tab)"));
 ok('tabs show a count only when there is one', tabsHtml.includes('>2<') && !tabsHtml.includes('>0<'));
 ok('tabs escape their labels', !render.tabs('x', [['a', '<i>', 0]], 'a').includes('<i>'));
 const cardHtml = render.card('Late <b>', '<p>x</p>', { icon: 'inbox', right: '<button>go</button>', cls: 'late' });
