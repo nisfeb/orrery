@@ -1078,6 +1078,111 @@ ok('each row is a text, a skip with a reason, or a stage', Object.values(COVER).
 
 // ---- checks: today and inbox ----
 // ---- checks: sharing ----
+// fixtures in the shape GET /api/shares and GET /api/state give
+const NOWS = '2026-12-24T12:00:00Z';
+const shS = { bodies: [
+  { id: 'person/me', kind: 'person', name: 'me', ship: '~wex', attrs: {} },
+  { id: 'person/sam', kind: 'person', name: 'Sam <i>Okafor</i>', ship: '~zod', attrs: { sphere: { value: { ref: 'sphere/work' }, by: 'owner', obs: 'o1' } } },
+  { id: 'person/lena', kind: 'person', name: 'Lena', ship: '~nec', attrs: {} },
+  { id: 'person/theo', kind: 'person', name: 'Theo', ship: '~bud', attrs: {} },
+  { id: 'person/gran', kind: 'person', name: 'Gran', attrs: {} },
+  { id: 'sphere/home', kind: 'sphere', name: 'Home', attrs: {} },
+  { id: 'sphere/work', kind: 'sphere', name: 'Work', attrs: { summary: { value: 'the llc' } } },
+  { id: 'sphere/money', kind: 'sphere', name: 'Money', attrs: {} },
+  { id: 'sphere/theirs', kind: 'sphere', name: 'Garden club', attrs: {} },
+  { id: 'situation/tax', kind: 'situation', name: 'Tax documents', attrs: { sphere: { value: { ref: 'sphere/work' }, by: 'owner', obs: 'o2' } } },
+  { id: 'thing/van', kind: 'thing', name: 'The van', attrs: { colour: { value: 'white', by: 'owner', obs: 'v1' } } },
+  { id: 'note/gift', kind: 'note', name: 'Gift for Lena', attrs: { text: { value: 'bracelet', by: 'owner', obs: 'g1' } } },
+  { id: 'person/okafor', kind: 'person', name: 'S. Okafor', ship: '~dev', attrs: { sphere: { value: { ref: 'sphere/work' }, by: '~dev', obs: 'x1' } } },
+  { id: 'place/plot', kind: 'place', name: 'Community plot', attrs: { sphere: { value: { ref: 'sphere/theirs' }, by: '~pri', obs: 'p1' } } },
+], actions: [
+  { id: 'f1', kind: 'fact', status: 'proposed', title: 'File Dr. Shah under Home', payload: { attr: 'sphere', value: { ref: 'sphere/home' } }, by: '~nec', about: [] },
+  { id: 't1', kind: 'task', status: 'approved', title: 'Send the tax papers', payload: { assignee: { ref: 'person/sam' } }, about: ['situation/tax'], by: 'owner' },
+  { id: 't2', kind: 'task', status: 'approved', title: 'Pick up the cake', payload: { twin: { ship: '~nec', id: 'a9' }, assignee: { ref: 'person/me' } }, about: ['thing/van'], by: '~nec' },
+  { id: 't3', kind: 'task', status: 'done', title: 'Done thing', payload: {}, about: ['situation/tax'], by: 'owner' },
+] };
+const shAll = {
+  sphere_shares: { 'sphere/home': { '~nec': 'edit', '~bud': 'read' }, 'sphere/work': { '~zod': 'read' }, 'sphere/theirs': { '~pri': 'edit' } },
+  sphere_follows: {
+    '~nec|sphere/home': { role: 'host', host: '~nec', sphere: 'sphere/feed', local: 'sphere/home', mode: 'edit', last: '2026-12-24T08:40:00Z', error: '', brought: { at: '2026-12-24T08:40:00Z', facts: 2, corrections: 0, tasks: 1 } },
+    '~pri|sphere/garden': { role: 'peer', host: '~pri', sphere: 'sphere/garden', local: 'sphere/theirs', mode: 'edit', last: '2026-12-24T07:55:00Z', error: '',
+      pending: [{ there: 'person/s-okafor', there_name: 'S. Okafor', here: 'person/sam', here_name: 'Sam', host: '~pri' }], brought: { at: '2026-12-24T07:50:00Z', facts: 5, corrections: 1, tasks: 0 } } },
+  sphere_offers: { '~sam|sphere/ski': { host: '~sam', sphere: 'sphere/ski', name: 'Ski <b>house</b>', mode: 'edit' } },
+  offer_answers: { 'sphere/home|~bud': { taken: true, at: '2026-12-20T10:00:00Z' }, 'sphere/work|~zod': { taken: false, why: 'fifty offers wait already' } },
+  offers: { '~zod/thing/kayak': { host: '~zod', id: 'thing/kayak', name: 'Kayak', mode: 'read' } },
+  shares: { 'thing/van': { '~bud': 'read' } },
+  accepted: {}, situation_shares: { 'situation/tax': { 'person/gran': { via: 'mail' } } },
+};
+const shPeer = (mode, extra) => ({ sphere_shares: { 'sphere/theirs': { '~pri': 'edit' } }, sphere_offers: {}, offer_answers: {}, situation_shares: {}, shares: {}, offers: {}, accepted: {},
+  sphere_follows: { '~pri|sphere/garden': Object.assign({ role: 'peer', host: '~pri', sphere: 'sphere/garden', local: 'sphere/theirs', mode: mode, last: '2026-12-24T07:55:00Z', error: '', pending: [] }, extra || {}) } });
+const shEdit = shPeer('edit'), shRead = shPeer('read');
+const shErr = shPeer('edit', { error: 'the feed could not be read' });
+const ow = render.offerWords;
+ok('no answer yet', ow({ mode: 'read' }, null, false).state === 'No answer yet' && ow({ mode: 'read' }, null, false).again === true);
+ok('refused, with their reason, and offer again', ow({ mode: 'read' }, { taken: false, why: 'five wait' }, false).state === 'Refused' && ow({ mode: 'read' }, { taken: false, why: 'five wait' }, false).note.includes('five wait') && ow({ mode: 'read' }, { taken: false, why: 'x' }, false).again);
+ok('their reason is escaped', !ow({ mode: 'read' }, { taken: false, why: '<b>x</b>' }, false).note.includes('<b>'));
+ok('taken, reads and adds, waits on their ship', ow({ mode: 'edit' }, { taken: true }, false).state === 'Waiting on their ship');
+ok('taken, reads only, never says accepted', ow({ mode: 'read' }, { taken: true }, false).state === 'Offered. Their ship has it.' && /older/.test(ow({ mode: 'read' }, { taken: true }, false).note) && !ow({ mode: 'read' }, { taken: true }, false).again);
+ok('accepted, from the word or from their feed read here', ow({ mode: 'read' }, { taken: true, accepted: true }, false).state === 'Accepted' && ow({ mode: 'edit' }, null, true).state === 'Accepted');
+ok('reads and adds is not accepted on the strength of an access change the peer has not answered', (() => {
+  const w = ow({ mode: 'edit' }, { taken: true, accepted: true }, false);
+  return w.state === 'Waiting on their ship' && /change of access/.test(w.note); })());
+ok('the downgrade is not claimed either', ow({ mode: 'read' }, { taken: true, accepted: true }, true).state === 'Waiting on their ship');
+ok('access words', render.accessWords('read') === 'Reads only' && render.accessWords('edit') === 'Reads and adds');
+const listH = render.sphereList(shS, shAll, NOWS);
+ok('what needs you comes first', listH.indexOf('Needs you') > -1 && listH.indexOf('Needs you') < listH.indexOf('Your spheres'));
+ok('needs you holds the offer, the held matches and the filing that waits', listH.includes('Ski &lt;b&gt;house&lt;/b&gt;') && listH.includes('data-sh-look="1"') && listH.includes('on hold until you answer 1 match')
+  && listH.includes('File Dr. Shah under Home') && listH.includes('data-move="f1:approved"') && listH.includes('Kayak') && listH.includes('data-accept-body="1"'));
+ok('one card per sphere, yours and followed, with their people', listH.includes('Home') && listH.includes('Money') && listH.includes('Garden club') && listH.includes('Shared with you') && listH.includes('Lena') && listH.includes('Theo'));
+ok('a sphere shared with no one says nobody is told it exists', listH.includes('Only you') && /No one you share with is told/.test(listH));
+ok('the people say how far each offer got', listH.includes('Offered. Their ship has it.') && listH.includes('Refused') && listH.includes('fifty offers wait already') && listH.includes('Accepted'));
+ok('a sphere the feed back is not listed as yours', !listH.includes('data-sh-share-for="sphere/theirs"'));
+ok('hostile names and offers come out escaped', !listH.includes('<i>Okafor') && !listH.includes('<b>house') && !render.peopleTable(shS, shAll).includes('<i>'));
+ok('the list shows its share error rather than saying nothing is shared', render.sphereList(shS, {}, NOWS).includes('did not answer') && !render.sphereList(shS, {}, NOWS).includes('Only you'));
+ok('an empty ship has a list', render.sphereList({ bodies: [] }, shPeer('read', {}), NOWS).includes('Home') && render.sphereList({ bodies: [] }, null, NOWS).includes('Your spheres'));
+ok('an offer for a sphere already followed says a change of access waits for the answer', (() => {
+  const h = render.sphereList(shS, Object.assign({}, shAll, { sphere_offers: { '~pri|sphere/garden': { host: '~pri', sphere: 'sphere/garden', name: 'Garden club', mode: 'read' } } }), NOWS);
+  return /change of access waits for your answer/.test(h) && h.includes('Reads only'); })());
+const pt = render.peopleTable(shS, shAll);
+ok('the table has one row per person across spheres and single shares', pt.includes('<th scope="col">Person</th>') && pt.includes('data-label="Can see"') && pt.includes('Home') && pt.includes('Garden club') && pt.includes('The van') && pt.includes('Tax documents') && pt.includes('Gran'));
+const ph = (tab, st, sh, ex) => render.spherePage(st || 'sphere/home', tab, shS, sh || shAll, ex || {});
+ok('a sphere page has its six tabs and a way back', ['People', 'What is in it', 'What stays here', 'Changes', 'Tasks', 'Manage'].every((t) => ph('people').includes(t)) && ph('people').includes('href="#sharing/spheres"') && ph('people').includes('href="#sharing/sphere/sphere/home/contents"'));
+ok('people: each person with access, answer and the buttons that fit', (() => { const h = ph('people');
+  return h.includes('Owner') && h.includes('Lena') && h.includes('Reads and adds') && h.includes('data-unshare-sphere="sphere/home" data-ship="~nec"') && h.includes('data-sh-access="1"') && h.includes('Their changes read 2026-12-24 08:40') && h.includes('data-sh-share-for="sphere/home"'); })());
+ok('people: a refused offer can be offered again', ph('people', 'sphere/work').includes('data-sh-again="1" data-sphere="sphere/work" data-ship="~zod"') && !ph('people').includes('data-sh-again'));
+ok('people: take back is named for an offer that is not accepted', ph('people').includes('Take it back') && ph('people').includes('Stop'));
+ok('what is in it lists why each thing is there and what others see', (() => { const h = ph('contents', 'sphere/work');
+  return h.includes('Tax documents') && h.includes('You filed it') && h.includes('S. Okafor') && h.includes('Its name only') && h.includes('S. Okafor filed it'); })());
+ok('things in Home only because they are filed nowhere are listed apart', ph('contents').includes('Filed nowhere') && ph('contents').includes('The van') && !ph('contents', 'sphere/work').includes('Filed nowhere'));
+ok('whyThere says who filed it', render.whyThere(shS.bodies[10], 'sphere/home', shS) === 'Filed nowhere else' && render.whyThere(shS.bodies[9], 'sphere/work', shS) === 'You filed it' && render.whyThere(shS.bodies[12], 'sphere/work', shS) === 'S. Okafor filed it');
+ok('things filed under the sphere by a proposal that waits show a decision', ph('contents').includes('Needs a decision') && ph('contents').includes('data-move="f1:approved"'));
+const stays = (ex) => ph('stays', 'sphere/work', shAll, ex);
+ok('what stays here waits for the preview with a sign of life, and counts when it comes', stays({}).includes('role="status"') && (() => { const h = stays({ preview: { members: 4, names_only: 1, facts: 31, tasks: 2, held: { private: 3, sensitive: 2, ship: 5 } } });
+  return h.includes('31') && h.includes('3 private') && h.includes('2 sensitive') && h.includes('5 from other ships') && h.includes('Work'); })());
+ok('a preview that failed says so in the ship\'s words', stays({ previewError: 'no such sphere' }).includes('no such sphere'));
+ok('private rows of the sphere can be shared again from here', stays({ priv: { ids: ['v1'], rows: [{ id: 'v1', subject: 'situation/tax', attr: 'colour', value: 'white' }, { id: 'v9', subject: 'person/me', attr: 'health', value: 'flu' }] } }).includes('data-private="v1" data-keep="0"')
+  && !stays({ priv: { ids: ['v9'], rows: [{ id: 'v9', subject: 'person/me', attr: 'health', value: 'flu' }] } }).includes('flu'));
+const ch = (ex) => ph('changes', 'sphere/work', shAll, ex);
+ok('changes come from the facts search, each person a chip', ch({}).includes('role="status"') && (() => { const h = ch({ found: { rows: [
+  { id: 'c1', subject: 'situation/tax', name: 'Tax documents', attr: 'status', value: 'open', seen: '2026-12-24T09:00:00Z', by: '~zod' },
+  { id: 'c2', subject: 'thing/van', name: 'The van', attr: 'colour', value: 'white', seen: '2026-12-24T09:30:00Z', by: 'owner' }] } });
+  return h.includes('Tax documents') && h.includes('status') && !h.includes('The van') && h.includes('data-sh-who="~zod"') && h.includes('Everyone'); })());
+ok('the facts of other ships can be struck as not true', ch({ found: { rows: [{ id: 'c1', subject: 'situation/tax', name: 'Tax', attr: 'status', value: 'open', seen: '2026-12-24T09:00:00Z', by: '~zod' }] } }).includes('data-correct="situation/tax"'));
+ok('tasks about its people, for you and for others', (() => { const h = ph('tasks', 'sphere/work'); return h.includes('Send the tax papers') && h.includes('Sam') && !h.includes('Done thing'); })() && ph('tasks', 'sphere/home').includes('Pick up the cake'));
+ok('stopping says what they keep, and deleting says what ends', (() => { const h = ph('manage', 'sphere/work'); return h.includes('keep what they already have') && h.includes('data-sh-stop-all="sphere/work"') && h.includes('data-sh-rename="1"') && h.includes('data-sh-del="sphere/work"'); })());
+ok('Home cannot be deleted, and a sphere shared with no one has nothing to stop', !ph('manage', 'sphere/home').includes('data-sh-del') && ph('manage', 'sphere/money').includes('disabled'));
+ok('an unknown sphere says so and links back', render.spherePage('sphere/nope', 'people', shS, shAll, {}).includes('No such sphere') && render.spherePage('sphere/nope', 'people', shS, shAll, {}).includes('#sharing/spheres'));
+ok('a followed sphere has now, matches, what goes back and leave', (() => { const h = render.spherePage('sphere/theirs', 'now', shS, shEdit, {});
+  return ['Now', 'Matches', 'What goes back', 'Leave'].every((t) => h.includes(t)) && h.includes('Shared with you by'); })());
+ok('What goes back only when you can add', render.spherePage('sphere/theirs', 'now', shS, shEdit, {}).includes('What goes back') && !render.spherePage('sphere/theirs', 'now', shS, shRead, {}).includes('What goes back'));
+ok('a feed error is shown in the ship\'s words with a way to try again', render.spherePage('sphere/theirs', 'now', shS, shErr, {}).includes('the feed could not be read') && render.spherePage('sphere/theirs', 'now', shS, shErr, {}).includes('data-sync="1"'));
+ok('what the last read brought is told', render.spherePage('sphere/theirs', 'now', shS, shAll, {}).includes('5 facts') && render.spherePage('sphere/theirs', 'now', shS, shAll, {}).includes('1 correction'));
+ok('held matches show, with same and different, and say reading waits', (() => { const h = render.spherePage('sphere/theirs', 'matches', shS, shAll, {});
+  return h.includes('S. Okafor') && h.includes('data-pair-same="1"') && h.includes('data-pair-same="0"') && h.includes('Reading waits'); })());
+ok('leaving says what stays', (() => { const h = render.spherePage('sphere/theirs', 'leave', shS, shAll, {}); return h.includes('data-sphere-leave="1" data-host="~pri" data-sphere="sphere/garden"') && /stays/.test(h); })());
+ok('a first read still out shows the wait, the seconds and that you can come back', (() => { const h = render.spherePage('sphere/theirs', 'now', shS, shPeer('read', { last: '', seq: 0 }), { seconds: 7 }); return h.includes('7 s') && h.includes('come back'); })());
+ok('a sphere page escapes hostile names', !render.spherePage('sphere/work', 'people', shS, shAll, {}).includes('<i>Okafor') && !render.spherePage('sphere/work', 'contents', shS, shAll, {}).includes('<i>'));
+ok('a co-owner ship may share and stop sharing', render.sphereList(shS, shAll, NOWS).includes('data-sh-new="1"'));
 // ---- checks: world ----
 // ---- checks: capture and journal ----
 // ---- checks: settings ----
