@@ -1609,7 +1609,7 @@
     var g = graphOf(state, true, true), linked = Object.create(null);
     g.nodes.forEach(function (n) { linked[n.id] = true; });
     var dupes = dupesOf(state).length, loose = g.all.filter(function (n) { return !linked[n.id] && n.id !== (state.me || 'person/me'); }).length;
-    if (dupes || loose) out.push('<p class="look"><a href="#bodies">' + dupes + ' possible duplicate' + (dupes === 1 ? '' : 's') + ' and ' + loose + ' with no connection</a> <span class="muted">on the Bodies page\'s tidy card</span></p>');
+    if (dupes || loose) out.push('<p class="look"><a href="#world/tidy">' + dupes + ' possible duplicate' + (dupes === 1 ? '' : 's') + ' and ' + loose + ' with no connection</a> <span class="muted">on the Tidy tab</span></p>');
     // the parts' own word on what went wrong
     var gen = rec.generator_last || {};
     if (gen.error) line('the generator\'s last pass: <strong>' + esc(clip(gen.error, 120)) + '</strong>', '<p class="muted">' + fmtTime(gen.at) + '</p>');
@@ -1885,11 +1885,318 @@
   Object.assign(render, {});
 
   // ---- area: world ----
-  SCREEN.world = function (tab) { return tab === 'graph' || tab === 'tidy' ? 'bodies' : 'explore'; };
-  TABS.world = [['everything', 'Everything'], ['graph', 'Graph']];
+  // small pieces World, Capture and Journal share. Named wc* so no other
+  // area's helpers meet them.
+  function wcPill(t, tone) { return '<span class="pill' + (tone ? ' ' + tone : '') + '">' + esc(t) + '</span>'; }
+  function wcBtn(t, attrs, cls) { return '<button type="button" class="btn' + (cls ? ' ' + cls : '') + '"' + (attrs ? ' ' + attrs : '') + '>' + esc(t) + '</button>'; }
+  // a row: a dot (a g w r) or an icon ("i:place"), a name and a line in html, the end in html
+  function wcRow(dot, name, sub, end, href) {
+    var lead = dot.indexOf('i:') === 0 ? '<span class="mut">' + icon(dot.slice(2)) + '</span>' : '<span class="dot ' + esc(dot) + '"></span>';
+    return '<' + (href ? 'a class="row" href="' + esc(href) + '"' : 'div class="row"') + '>' + lead + '<span class="m"><b>' + name + '</b>' + (sub ? '<div>' + sub + '</div>' : '') + '</span>' +
+      (end ? '<span class="e">' + end + '</span>' : '') + '</' + (href ? 'a' : 'div') + '>';
+  }
+  function wcRows(list, none) { return list.length ? '<div class="rows">' + list.join('') + '</div>' : '<p class="muted">' + esc(none) + '</p>'; }
+  function wcName(st, id) { var b = index(st || {})[id]; return b && b.name ? b.name : id; }
+  function wcIso(now) { return typeof now === 'number' ? new Date(now).toISOString() : (now || new Date().toISOString()); }
+  // a field: its words, then the control, in the page's form look
+  function wcField(label, ctl, hint) { return '<label class="f">' + esc(label) + ctl + (hint ? '<small>' + esc(hint) + '</small>' : '') + '</label>'; }
+  function wcInput(name, type, val, ph, attrs) {
+    return '<input class="i" name="' + esc(name) + '" type="' + (type || 'text') + '"' + (val ? ' value="' + esc(val) + '"' : '') + (ph ? ' placeholder="' + esc(ph) + '"' : '') + (attrs ? ' ' + attrs : '') + '>';
+  }
+  function wcSelect(name, opts, cur, attrs) {
+    return '<select class="i" name="' + esc(name) + '"' + (attrs ? ' ' + attrs : '') + '>' + opts.map(function (o) {
+      var v = Array.isArray(o) ? o[0] : o, t = Array.isArray(o) ? o[1] : o;
+      return '<option value="' + esc(v) + '"' + (String(v) === String(cur) ? ' selected' : '') + '>' + esc(t) + '</option>';
+    }).join('') + '</select>';
+  }
+  // the bodies as a datalist, value the id and label the name, so a field can take either
+  function wcDatalist(id, st) {
+    return '<datalist id="' + esc(id) + '">' + ((st && st.bodies) || []).filter(function (b) { return b.kind !== 'sphere'; }).slice(0, 2000).map(function (b) {
+      return '<option value="' + esc(b.id) + '" label="' + esc(b.name || b.id) + '"></option>';
+    }).join('') + '</datalist>';
+  }
+
+  var WVIEW = dict({ situations: 'wsituations', everything: 'weverything', watches: 'wwatches', map: 'wmap', graph: 'bodies', facts: 'wfacts', look: 'wlook', tidy: 'wtidy' });
+  var WLABEL = [['situations', 'Situations'], ['everything', 'People and things'], ['watches', 'Watches'], ['map', 'Map'], ['graph', 'Graph'], ['facts', 'Facts'], ['look', 'Needs a look'], ['tidy', 'Tidy']];
+  // the tabs that read the state, and so can be looked at as of an earlier time
+  var WASOF = dict({ situations: 1, everything: 1, graph: 1 });
+  // the tab a route draws: the screen and the tab shown are one
+  function worldTabFor(r) { var t = r && r.tab; return t && WVIEW[t] ? t : 'everything'; }
+  FIRST_TAB.world = 'situations';
+  SCREEN.world = function (tab) { return WVIEW[tab] || 'weverything'; };
+  TABS.world = function (state) {
+    var open = ((state && state.bodies) || []).filter(function (b) { return b.kind === 'situation' && !PAST[phase(b)]; }).length;
+    return WLABEL.map(function (t) { return [t[0], t[1], t[0] === 'situations' ? open : 0]; });
+  };
+  NEEDS.wsituations = function () { return ['/state']; };
+  NEEDS.weverything = function () { return ['/state']; };
+  NEEDS.wwatches = function () { return ['/watches', '/state']; };
+  NEEDS.wmap = function () { return ['/map', '/state']; };
+  NEEDS.wfacts = function () { return ['/state']; };
+  NEEDS.wlook = function () { return ['/state', '/actions?status=all', '/explore']; };
+  NEEDS.wtidy = function () { return ['/state']; };
   NEEDS.bodies = function () { return ['/state']; };
   NEEDS.body = function (id) { return ['/body/' + seg(id), '/state']; };
-  Object.assign(render, {});
+
+  function worldHead(asOf) {
+    return '<div class="bar"><h1>World</h1><span class="grow"></span>' +
+      (asOf ? '' : wcBtn('Record a fact', 'data-new-fact="1"') + wcBtn('New', 'data-new-body="1"', 'p')) + '</div>';
+  }
+  // look back: a date and time and a button, since each position costs the ship a full read
+  function asOfBar(asOf) {
+    return '<section class="card asof"><div class="bar"><b class="sm">As of</b>' +
+      '<input class="i" type="datetime-local" data-asof="1" aria-label="Show the world as of" value="' + esc(asOf || '') + '">' +
+      wcBtn('Look back', 'data-asof-go="1"', 's') + (asOf ? wcBtn('Back to now', 'data-asof-now="1"', 's') : '') + '</div>' +
+      (asOf ? '<p class="hint">Showing the world as of ' + esc(asOf.replace('T', ' ')) + '. Nothing can be changed while you look back.</p>' : '') + '</section>';
+  }
+
+  function worldSituations(st, iso) {
+    var byId = index(st), mine = [], theirs = [], coming = [], over = [], month = new Date(Date.parse(iso) - 30 * 86400000).toISOString();
+    (st.bodies || []).forEach(function (b) {
+      if (b.kind !== 'situation') return;
+      var ph = phase(b, iso);
+      if (PAST[ph]) { var end = timeOf(b, 'ended') || timeOf(b, 'ends') || ''; if (!end || end >= month) over.push([b, end]); return; }
+      if (rowsAt(b, 'waiting-on').length) theirs.push(b); else if (ph === 'upcoming') coming.push(b); else mine.push(b);
+    });
+    var startOf = function (b) { return timeOf(b, 'started') || timeOf(b, 'starts'); };
+    var byTime = function (a, b) { var x = startOf(a), y = startOf(b); if (x !== y) return !x ? 1 : !y ? -1 : x < y ? -1 : 1; return String(a.name || a.id).localeCompare(String(b.name || b.id)); };
+    var texts = function (b, attr) { return rowsAt(b, attr).map(function (r) { return plain(r.value, byId); }).filter(Boolean).join(', '); };
+    function line(b, tone) {
+      var needs = texts(b, 'needs'), wait = texts(b, 'waiting-on'), start = startOf(b), ph = phase(b, iso);
+      var sub = [needs ? 'Needs ' + esc(clip(needs, 80)) : '', wait ? 'Waiting on ' + esc(clip(wait, 60)) : '', start ? fmtTime(start) : ''].filter(Boolean).join('. ');
+      return wcRow(tone, esc(b.name || b.id), sub, wcPill(ph), '#body/' + b.id);
+    }
+    function col(title, tone, list) { return card(title, wcRows(list.sort(byTime).slice(0, 12).map(function (b) { return line(b, tone); }), 'None.') + (list.length > 12 ? '<p class="muted">and ' + (list.length - 12) + ' more</p>' : '')); }
+    if (!mine.length && !theirs.length && !coming.length && !over.length) return card('Situations', '<div class="empty">' + icon('situation') + '<p>Nothing is open. A situation appears here when something names a plan with a start, a need or a wait.</p></div>');
+    over.sort(function (a, b) { return a[1] < b[1] ? 1 : -1; });
+    return '<div class="g3">' + col('Your move', 'w', mine) + col('Waiting on someone', 'a', theirs) + col('Coming up', 'g', coming) + '</div>' +
+      (over.length ? card('Over', wcRows(over.slice(0, 10).map(function (x) {
+        var out = texts(x[0], 'outcome');
+        return wcRow(timeOf(x[0], 'status') === 'closed' ? 'g' : '', esc(x[0].name || x[0].id), out ? 'Outcome: ' + esc(clip(out, 100)) : 'No outcome known.', x[1] ? '<span class="pill">' + fmtTime(x[1]) + '</span>' : '', '#body/' + x[0].id);
+      }), 'None.'), { right: wcPill(over.length + ' in 30 days') }) : '');
+  }
+
+  var WATCH_KINDS = [['flight', 'Flight'], ['commitment', 'Commitment'], ['renewal', 'Renewal'], ['url', 'A number at a url'], ['page', 'A web page']];
+  function watchLine(w, st) {
+    var kind = w.type || w.kind || 'flight', last = w.last && typeof w.last === 'object' ? w.last : {};
+    var title = w.label || w.flight || w.url || w.subject || w.id, sub = '';
+    if (kind === 'flight') sub = [w.flight, w.date, w.from ? 'from ' + w.from : '', last.status, last.dep_gate ? 'gate ' + last.dep_gate : ''].filter(Boolean).join(' \u00b7 ');
+    else if (kind === 'page') sub = [w.url, w.look ? 'looking for "' + w.look + '"' : '', w.found ? 'found' : ''].filter(Boolean).join(' \u00b7 ');
+    else if (kind === 'url') sub = [w.url, w.json_path, w.interval_hours ? 'every ' + w.interval_hours + ' h' : '', w.last_val ? 'now ' + w.last_val : ''].filter(Boolean).join(' \u00b7 ');
+    else if (kind === 'commitment') sub = [w.from ? 'from ' + w.from : '', w.by ? 'by ' + String(w.by).slice(0, 10) : '', w.subject ? wcName(st, w.subject) : '', w.triggered_at ? 'triggered' : ''].filter(Boolean).join(' \u00b7 ');
+    else if (kind === 'renewal') sub = [w.renews_on ? 'renews ' + w.renews_on : '', w.lead_days ? 'tells you ' + w.lead_days + ' days before' : '', w.subject ? wcName(st, w.subject) : ''].filter(Boolean).join(' \u00b7 ');
+    var bad = w.note && !/^(changed|unchanged)$/.test(w.note);
+    if (bad) sub += (sub ? '. ' : '') + w.note;
+    return wcRow(bad ? 'r' : w.done ? '' : 'g', esc(title), esc(clip(sub, 220)), wcPill(kind) + (w.done ? wcPill('done') : '') + wcBtn('Stop', 'data-watch-drop="' + esc(w.id) + '"', 's d'), '');
+  }
+  function worldWatches(wj, st) {
+    wj = wj || {};
+    var list = Array.isArray(wj.watches) ? wj.watches : [], fa = wj.flight_api || {};
+    var forms = {
+      flight: wcField('Flight number', wcInput('flight', 'text', '', 'UA 1482')) + '<div class="f2">' + wcField('Date', wcInput('date', 'date')) + wcField('From airport', wcInput('from', 'text', '', 'optional, such as JAX')) + '</div>',
+      commitment: wcField('About', wcInput('subject', 'text', '', 'person/sam', 'list="w-subjects"')) + '<div class="f2">' + wcField('From whom', wcInput('from', 'text', '', 'a name')) + wcField('By when', wcInput('by', 'datetime-local')) + '</div>',
+      renewal: wcField('About', wcInput('subject', 'text', '', 'thing/van', 'list="w-subjects"')) + '<div class="f2">' + wcField('Renews on', wcInput('renews_on', 'date')) + wcField('Say so this many days ahead', wcInput('lead_days', 'number', '14')) + '</div>',
+      url: wcField('Web address', wcInput('url', 'url', '', 'https://')) + '<div class="f2">' + wcField('Path to the number', wcInput('json_path', 'text', '', '$.price')) + wcField('Look every, hours', wcInput('interval_hours', 'number', '6')) + '</div>',
+      page: wcField('Web address', wcInput('url', 'url', '', 'https://')) + wcField('Tell me when this appears', wcInput('look', 'text', '', 'a phrase')),
+    };
+    return '<div class="cols"><div class="col">' + card('Watching for you', wcRows(list.map(function (w) { return watchLine(w, st); }), 'Nothing is being watched. Add a flight, a page or a renewal beside this.'), { icon: 'eye' }) + '</div>' +
+      '<div class="col">' + card('Watch something new', '<div class="form" id="watch-new">' +
+        wcField('What kind', wcSelect('kind', WATCH_KINDS, 'flight', 'data-watch-kind="1"')) + wcField('A name for it', wcInput('label', 'text', '', 'Flight to Denver')) +
+        WATCH_KINDS.map(function (k, i) { return '<div class="form" data-watch-for="' + k[0] + '"' + (i ? ' hidden' : '') + '>' + forms[k[0]] + '</div>'; }).join('') + wcDatalist('w-subjects', st) +
+        wcBtn('Start watching', 'data-watch-add="1"', 'p') + '<p class="hint">A flight needs the flight service below. A url watch asks for the path to a number and how often to look. A web page tells you the first time a phrase appears on it.</p></div>') +
+      card('Flight service', '<div class="form" id="flight-api">' + wcField('Address', wcInput('fa-url', 'url', fa.url || '', 'https://prod.api.market/api/v1/aedbx/aerodatabox')) +
+        wcField('Key', wcInput('fa-key', 'password', '', fa.key_set ? 'set; leave blank to keep it' : 'not set', 'autocomplete="off"')) +
+        '<p class="hint">' + (fa.key_set ? 'A key is set. It is never shown here.' : 'No key is set.') + ' Changing the address clears the key unless you type it again.</p>' + wcBtn('Save', 'data-flight-save="1"', 'p') + '</div>') + '</div></div>';
+  }
+
+  // the map, scaled to its points with the longitude shrunk by the cosine
+  // of the middle latitude. Plain svg: no tile server learns where you look.
+  function mapSvg(geo) {
+    var fs = geo && Array.isArray(geo.features) ? geo.features : [], items = [], pts = [];
+    var ll = function (c) { return Array.isArray(c) && typeof c[0] === 'number' && typeof c[1] === 'number' && isFinite(c[0]) && isFinite(c[1]) ? [c[0], c[1]] : null; };
+    fs.forEach(function (f) {
+      var g = (f && f.geometry) || {}, p = (f && f.properties) || {};
+      if (g.type === 'Point') { var c = ll(g.coordinates); if (c) { items.push({ t: 'pt', c: c, p: p }); pts.push(c); } }
+      else if (g.type === 'Polygon' && g.coordinates && Array.isArray(g.coordinates[0])) {
+        var ring = g.coordinates[0].map(ll).filter(Boolean);
+        if (ring.length > 2) { items.push({ t: 'area', ring: ring, p: p }); pts = pts.concat(ring); }
+      }
+    });
+    if (!items.length) return '<p class="muted">No places with a known point yet.</p>';
+    var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    pts.forEach(function (c) { minX = Math.min(minX, c[0]); maxX = Math.max(maxX, c[0]); minY = Math.min(minY, c[1]); maxY = Math.max(maxY, c[1]); });
+    var W = 900, H = 400, pad = 60, k = Math.cos(((minY + maxY) / 2) * Math.PI / 180), spanX = (maxX - minX) * k, spanY = maxY - minY;
+    var scale = spanX > 0 || spanY > 0 ? Math.min(spanX > 0 ? (W - 2 * pad) / spanX : Infinity, spanY > 0 ? (H - 2 * pad) / spanY : Infinity) : 1;
+    var ox = (W - spanX * scale) / 2, oy = (H - spanY * scale) / 2;
+    var xy = function (c) { return [Math.round((ox + (c[0] - minX) * k * scale) * 10) / 10, Math.round((oy + (maxY - c[1]) * scale) * 10) / 10]; };
+    var out = '<div class="canvas"><svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Places and open situations">';
+    items.filter(function (i) { return i.t === 'area'; }).forEach(function (i) {
+      out += '<path class="mk-area" d="' + i.ring.map(function (c, j) { var q = xy(c); return (j ? 'L' : 'M') + q[0] + ' ' + q[1]; }).join('') + 'Z"><title>' + esc(i.p.name || '') + '</title></path>';
+    });
+    items.filter(function (i) { return i.t === 'pt'; }).forEach(function (i) {
+      var q = xy(i.c), nm = esc(clip(i.p.name || '', 28));
+      out += '<g>' + (i.p.kind === 'situation'
+        ? '<path class="mk-sit" d="M' + q[0] + ' ' + (q[1] - 9) + 'l9 9-9 9-9-9z"/>'
+        : '<circle class="mk-place" cx="' + q[0] + '" cy="' + q[1] + '" r="6"/>') + '<text x="' + (q[0] + 13) + '" y="' + (q[1] + 4) + '">' + nm + '</text></g>';
+    });
+    return out + '</svg></div>';
+  }
+  function worldMap(geo, st, kind) {
+    var fs = geo && Array.isArray(geo.features) ? geo.features : [];
+    var keep = kind && kind !== 'all' ? { type: 'FeatureCollection', features: fs.filter(function (f) { return f && f.properties && f.properties.kind === kind; }) } : geo;
+    var chips = [['all', 'Everything'], ['situation', 'Situations'], ['place', 'Places'], ['area', 'Areas']].map(function (c) {
+      return '<button type="button" class="chip" data-map-kind="' + c[0] + '" aria-pressed="' + ((kind || 'all') === c[0]) + '">' + c[1] + '</button>';
+    }).join('');
+    var shown = (keep && keep.features) || [], on = Object.create(null);
+    fs.forEach(function (f) { if (f && f.properties && f.properties.orrery) on[f.properties.orrery] = true; });
+    var list = shown.filter(function (f) { return f && f.geometry && f.geometry.type === 'Point'; }).map(function (f) {
+      var p = f.properties || {};
+      return wcRow(p.kind === 'situation' ? 'i:situation' : 'i:place', esc(p.name || p.orrery || ''), [esc(p.kind || ''), p.time ? fmtTime(p.time) : '', esc(p.note || '')].filter(Boolean).join(' \u00b7 '), '', p.orrery ? '#body/' + p.orrery : '');
+    });
+    var missing = ((st && st.bodies) || []).filter(function (b) { return (b.kind === 'place' || (b.kind === 'situation' && !PAST[phase(b)] && rowsAt(b, 'location').length)) && !on[b.id]; }).slice(0, 12);
+    return card('Map', '<div class="map-body">' + mapSvg(keep) + '</div><p class="hint">Circles are places, diamonds are open situations, shapes are zones. Drawn here with no outside map tiles, so no map company learns where you look.</p>',
+      { id: 'map-card', icon: 'place', right: '<span class="chips">' + chips + '</span>' }) +
+      (list.length ? card('On the map', wcRows(list, ''), { icon: 'world' }) : '') +
+      (missing.length ? card('Not on the map', wcRows(missing.map(function (b) { return wcRow('i:' + (b.kind === 'place' ? 'place' : 'situation'), esc(b.name || b.id), 'No point known yet.', '', '#body/' + b.id); }), ''), { icon: 'place' }) : '');
+  }
+
+  function worldGraph(st) {
+    var n = (st.bodies || []).length;
+    return '<section class="card"><div class="graph-bar"><input id="graph-find" placeholder="find a body by name" aria-label="find a body">' +
+      Object.keys(KIND_COLORS).map(function (k) {
+        return '<label class="box"><input type="checkbox" data-kind="' + k + '"' + (DEFAULT_HIDDEN[k] ? '' : ' checked') + '> <i class="dot" style="background:' + KIND_COLORS[k] + '"></i>' + esc(k) + '</label>';
+      }).join('') + '<label class="box"><input type="checkbox" id="graph-past"> past situations</label>' +
+      '<span class="muted">tap a body to centre on it; drag to move, pinch or wheel to zoom</span><span class="muted" id="graph-alone"></span></div>' +
+      '<div class="graph"><canvas id="graph" aria-label="the bodies and their connections"></canvas><aside id="graph-pane" class="card">' + emptyPane() + '</aside></div>' +
+      (n ? '' : '<p class="muted">Nothing observed yet.</p>') + '</section>';
+  }
+  function worldTidy(st, gone) {
+    var t = tidyCard(st, true, gone);
+    return (t === '<div id="tidy"></div>' ? card('Tidy', '<div id="tidy"></div><p class="muted">No likely duplicates and nothing without a connection.</p>', { icon: 'activity' }) : t) +
+      card('The clean-up that runs twice a day', '<p class="sm sec">It turns repeated situations into activities, reads people out of titles, proposes merges, runs the merges you approved, moves future facts to the schedule and closes what is over. Settings keeps its limits.</p><div style="margin-top:8px">' + wcBtn('Run it now', 'data-reconcile="1"', 's') + '</div>', { icon: 'activity' });
+  }
+  function worldLook(st, acts, rec, verdicts, iso) {
+    return card('Needs a look', '<div id="look">' + needsLook(st, acts, rec, verdicts, iso) + '</div><div id="radar-slot"></div>', { icon: 'eye' }) +
+      card('The parts', '<div id="parts">' + partsCard(rec, verdicts) + '</div>', { icon: 'job' });
+  }
+  function worldTab(tab, data, now) {
+    data = data || {};
+    var st = data.state || { bodies: [], actions: [] }, iso = wcIso(now);
+    tab = tab && WVIEW[tab] ? tab : 'everything';
+    var out = '<div class="wc">' + worldHead(data.asOf) + (WASOF[tab] ? asOfBar(data.asOf) : '');
+    if (tab === 'situations') out += worldSituations(st, iso);
+    else if (tab === 'everything') out += card('Search', searchCard(null, ''), { icon: 'search' }) + card('What the ship knows', exploreTable(st, exploreFilter, iso), { icon: 'world' });
+    else if (tab === 'watches') out += worldWatches(data.watches, st);
+    else if (tab === 'map') out += worldMap(data.map, st, data.mapKind);
+    else if (tab === 'graph') out += worldGraph(st);
+    else if (tab === 'facts') out += card('Facts, where they came from', factsCard(st, data.facts, factsFilter), { icon: 'note' });
+    else if (tab === 'look') { var ex = data.ex || {}; out += worldLook(st, data.acts || [], Object.assign({}, ex.records || {}, { trail: ex.trail || {} }), ex.verdicts || {}, iso); }
+    else out += worldTidy(st, data.gone);
+    return out + '</div>';
+  }
+
+  // ---- one thing: its standing, prep, actions, facts, timeline, who and
+  // what, filed pages, notes, sharing and the rest. tab names one section
+  // to draw alone; any other tab draws them all.
+  var THING_SECTIONS = ['facts', 'timeline', 'prep', 'pages', 'notes', 'sharing'];
+  function attrRows(v, a) { var r = v.attrs && v.attrs[a]; return (Array.isArray(r) ? r : r ? [r] : []).filter(Boolean); }
+  function thingOpen(v) { return v.kind === 'situation' && phase(v) !== 'closed' && phase(v) !== 'cancelled'; }
+  function thingStanding(v, st) {
+    var byId = index(st), say = function (a) { return attrRows(v, a).map(function (r) { return plain(r.value, byId); }).filter(Boolean).join(', '); };
+    var needs = say('needs'), wait = say('waiting-on'), start = timeOf(v, 'started') || timeOf(v, 'starts'), end = timeOf(v, 'ended') || timeOf(v, 'ends'), note = say('summary');
+    var cell3 = function (k, h) { return '<div><div class="mut xs">' + k + '</div><b>' + h + '</b></div>'; };
+    return card('Where it stands', '<div class="g3">' + cell3('Needs', needs ? esc(clip(needs, 120)) : 'Nothing') + cell3('Whose move', wait ? 'Waiting on ' + esc(clip(wait, 80)) : 'Yours') +
+      cell3('When', start || end ? (start ? fmtTime(start) : '') + (end ? ' to ' + fmtTime(end) : '') : 'No time set') + '</div>' + (note ? '<p class="sec" style="margin-top:12px">' + esc(clip(note, 400)) + '</p>' : ''), { icon: 'situation' });
+  }
+  function thingActions(v, st) {
+    if (!v.actions || !v.actions.length) return '';
+    var named = index(st);
+    return card('Open actions', wcRows(v.actions.map(function (a) { return wcRow(a.status === 'proposed' ? 'w' : 'a', namedText(a.title, named), esc(a.kind || ''), badge(a.status || ''), '#inbox'); }), ''), { icon: 'inbox' });
+  }
+  function thingFacts(v, st) {
+    var attrs = Object.keys(v.attrs || {}).sort(), out;
+    if (!attrs.length) out = '<p class="muted">No current facts.</p>';
+    else {
+      out = '<div class="scroll">' + thead(['attribute', 'value', 'since', 'by', 'source']);
+      attrs.forEach(function (a) {
+        attrRows(v, a).forEach(function (r) {
+          out += '<tr>' + cell('attribute', esc(a)) + cell('value', fmtValue(r.value) + notTrue(v.id, a, r.value)) + cell('since', fmtTime(r.at)) + cell('by', byWho(r.by, st)) + cell('source', source(r.source)) + '</tr>';
+        });
+      });
+      out += '</tbody></table></div>';
+    }
+    return card('What is known now', out, { id: 'thing-facts', icon: 'note', right: wcBtn('Record a fact', 'data-new-fact="1" data-about="' + esc(v.id) + '"', 's') });
+  }
+  function thingTimeline(v) {
+    var out;
+    if (!v.observations || !v.observations.length) out = '<p class="muted">Nothing recorded yet.</p>';
+    else {
+      out = '<div class="scroll">' + thead(['at', 'attribute', 'value', 'status', 'by', 'source', '']);
+      v.observations.forEach(function (o) {
+        out += '<tr class="' + esc(o.status) + '">' + cell('at', fmtTime(o.at)) + cell('attribute', esc(o.attr)) + cell('value', fmtValue(o.value)) +
+          cell('status', badge(o.status) + (o.note ? ' <span class="muted">' + esc(o.note) + '</span>' : '')) + cell('by', esc(o.by || '')) + cell('source', source(o.source)) +
+          cell('', o.status === 'live' ? '<button class="btn s d" data-retract="' + esc(o.id) + '">Take it back</button>' : '') + '</tr>';
+      });
+      out += '</tbody></table></div>';
+    }
+    return card('Timeline', out, { icon: 'clock' });
+  }
+  function thingWho(v, st) {
+    var named = index(st), seen = Object.create(null), rows = [];
+    (v.involved || []).forEach(function (id) { if (!seen[id]) { seen[id] = 1; rows.push(wcRow('i:' + (named[id] ? named[id].kind : 'situation'), esc(wcName(st, id)), 'Involved in', '', '#body/' + id)); } });
+    Object.keys(v.attrs || {}).sort().forEach(function (a) {
+      attrRows(v, a).forEach(function (r) {
+        var ref = r.value && typeof r.value === 'object' && typeof r.value.ref === 'string' ? r.value.ref : '';
+        if (ref && !seen[ref]) { seen[ref] = 1; rows.push(wcRow('i:' + (named[ref] ? named[ref].kind : 'thing'), esc(wcName(st, ref)), esc(a), '', '#body/' + ref)); }
+      });
+    });
+    return rows.length ? card('Who and what', wcRows(rows, ''), { icon: 'person' }) : '';
+  }
+  function thingPages(v) {
+    var rows = attrRows(v, 'research').map(function (r) {
+      var url = plain(r.value, {}), safe = /^https?:\/\//i.test(url);
+      return wcRow('i:note', safe ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(clip(url, 70)) + '</a>' : esc(clip(url, 70)), 'Filed by ' + esc(r.by || srcOf(r) || '') + ', ' + fmtTime(r.at),
+        '<button type="button" class="btn s q" data-browsing-unrelate="1" data-url="' + esc(url) + '" data-body="' + esc(v.id) + '">Not about this</button>', '');
+    });
+    return card('Pages about it', wcRows(rows, 'No pages filed under it.'), { id: 'thing-pages', icon: 'note', right: wcBtn('File a page', 'data-file-page="1" data-body="' + esc(v.id) + '"', 's') });
+  }
+  function thingNotes(v) {
+    var rows = attrRows(v, 'note').concat(attrRows(v, 'notes')).map(function (r) { return '<p>' + esc(clip(plain(r.value, {}), 600)) + ' <span class="muted">' + esc(r.by || '') + ' ' + fmtTime(r.at) + '</span></p>'; });
+    return card('Notes', (rows.length ? rows.join('') : '<p class="muted">No notes.</p>') + instructBox(v.id, '', 'Tell the ship what is wrong or what to do about ' + (v.name || v.id)), { icon: 'note' });
+  }
+  function thingMore(v, st) {
+    var same = ((st && st.bodies) || []).filter(function (b) { return b.kind === v.kind && b.id !== v.id; }).slice(0, 500);
+    var als = (v.aliases || []).map(function (a) { return '<span class="alias">' + esc(a) + '<button type="button" class="small" data-unalias="' + esc(a) + '" data-id="' + esc(v.id) + '" aria-label="remove the alias ' + esc(a) + '">&times;</button></span>'; }).join(' ');
+    return card('More', '<p class="sm">' + (als ? 'Also known as ' + als : 'No other names.') + '</p>' +
+      (same.length ? '<div class="bar" style="margin-top:8px"><select class="i" data-merge-into="1" aria-label="Fold this into"><option value="">Fold this into\u2026</option>' + same.map(function (b) { return '<option value="' + esc(b.id) + '">' + esc((b.name || b.id) + ' (' + b.id + ')') + '</option>'; }).join('') + '</select>' +
+        wcBtn('Merge', 'data-merge-this="' + esc(v.id) + '"', 's') + '</div><p class="hint">Moves its facts and links, then removes this one. There is no undo.</p>' : '') +
+      '<div class="bar" style="margin-top:8px"><a class="btn s" href="' + API + '/body/' + esc(seg(v.id)) + '" download="' + esc(String(v.id).replace(/\//g, '-')) + '.json">Download</a>' +
+      wcBtn('Delete', 'data-delete-body="' + esc(v.id) + '" data-name="' + esc(v.name || v.id) + '"', 's d') + '</div>');
+  }
+  function thingPage(tab, v, st, extra) {
+    st = st || {}; extra = extra || {};
+    var all = THING_SECTIONS.indexOf(tab) < 0, id = esc(v.id);
+    var prep = thingOpen(v) ? '<div id="body-prep" data-id="' + id + '"></div>' : card('Prep', '<p class="muted">Prep is made for an open situation.</p>', { icon: 'spark' });
+    var sharing = '<div class="card" id="body-sharing" data-id="' + id + '"><h2>Sharing</h2><p class="muted">Loading who this is shared with.</p></div>';
+    if (!all) return '<div class="wc">' + ({ facts: thingFacts(v, st), timeline: thingTimeline(v), prep: prep, pages: thingPages(v), notes: thingNotes(v), sharing: sharing }[tab]) + '</div>';
+    var ph = v.kind === 'situation' ? phase(v) : '';
+    var head = '<div class="bar"><a class="btn q" href="#world" aria-label="Back to World">' + icon('back') + '</a><div><div class="kick">' + esc(v.kind) + (v.ship ? ', ' + esc(v.ship) : '') + '</div><h1>' + esc(v.name || v.id) + '</h1></div>' +
+      (ph ? wcPill(ph, ph === 'under way' ? 'a' : '') : '') + '<span class="grow"></span><span class="muted mono xs">' + id + '</span></div>';
+    return '<div class="wc">' + head + '<div class="cols"><div class="col">' + (v.kind === 'situation' ? thingStanding(v, st) : '') + prep + thingActions(v, st) + thingFacts(v, st) + thingTimeline(v) + '</div>' +
+      '<div class="col">' + thingWho(v, st) + thingPages(v) + sharing + thingNotes(v) + thingMore(v, st) + '</div></div></div>';
+  }
+
+  // filing many things at once goes to /observe fifty at a time
+  function batches(list, n) { var out = []; for (var i = 0; i < list.length; i += n) out.push(list.slice(i, i + n)); return out; }
+  function filingWords(done, total, error) {
+    if (error) {
+      return '<p class="bad" role="status">Filed ' + done + ' of ' + total + ' before it stopped: ' + esc(error) + '.</p>' +
+        (done < total ? '<p><button type="button" class="btn p" data-file-rest="1">File the other ' + (total - done) + '</button></p>' : '');
+    }
+    if (done >= total) return '<p role="status">Filed all ' + total + '.</p>';
+    return '<p class="wait" role="status"><span class="wait-dot" aria-hidden="true"></span>Filing, ' + done + ' of ' + total + ' done.</p>';
+  }
+  Object.assign(render, { worldTab: worldTab, worldTabFor: worldTabFor, thingPage: thingPage, mapSvg: mapSvg, batches: batches, filingWords: filingWords });
 
   // ---- area: capture and journal ----
   SCREEN.capture = function () { return 'dump'; };
@@ -2397,6 +2704,7 @@
       // the answer is kept below, or every answer would look drawn
       var again = seen[v.here] === d && drawn === v.here;
       var s = v.name === 'body' ? d[1] : (v.name === 'explore' || v.name === 'sharing') ? d[0] : (v.name === 'bodies' || v.name === 'inbox' || v.name === 'spheres') ? d : null;
+      if (!s) s = stateOfView(v, d);
       if (awaitMove > 0 && s) {
         var still = awaitGone ? (s.bodies || []).some(function (x) { return awaitGone.indexOf(x.id) >= 0; }) : s.rev === before;
         if (still) { awaitMove -= 1; if (awaitMove > 0) setTimeout(function () { refresh(!dirty); }, 1000); }
@@ -3839,22 +4147,234 @@
     if (drewEx) fillRadar();
     return drewEx;
   }
-  DRAW.world = function (v, d, show) {
-    if (v.name === 'body') { var drewBody = show(body(d[0], d[1])); if (drewBody) { fillBodySharing(); fillBodyPrep(); } return drewBody; }
-    if (v.name === 'explore') return drawExplore(v, d, show);
-    // the graph drawn already takes the new state in place: a redraw
-    // would drop the hand on it and the find box's words
-    if (drawn === v.here && document.getElementById('graph')) {
-      var count = view.querySelector('h1 .muted'), tidy = document.getElementById('tidy');
-      if (count) count.textContent = String((d.bodies || []).length);
-      if (tidy) tidy.outerHTML = tidyCard(d, tidy.open, tidyGone);
-      mountGraph(d);
-      return true;
+  // looking back: the state as of an earlier time, held while World is open
+  var worldAsOf = null, mapKind = 'all', mapHeld = null;
+  function findState(d) {
+    var l = Array.isArray(d) ? d : [d];
+    for (var i = 0; i < l.length; i++) if (l[i] && Array.isArray(l[i].bodies)) return l[i];
+    return null;
+  }
+  // the screens of mine that carry the state, so the page's one copy of it follows them
+  var STATE_VIEWS = { wsituations: 1, weverything: 1, wwatches: 1, wmap: 1, wfacts: 1, wlook: 1, wtidy: 1, cpages: 1 };
+  function stateOfView(v, d) { return STATE_VIEWS[v.name] ? findState(d) : null; }
+  // the whole of World: each tab drawn from its answers by worldTab, so the
+  // tab on the bar and the screen are always the same
+  function drawWorld(v, d, show) {
+    if (v.name === 'body') {
+      var drewBody = show(thingPage('', d[0], d[1]));
+      if (drewBody) { unmountGraph(); fillBodySharing(); fillBodyPrep(); }
+      return drewBody;
     }
-    if (show(bodies(d, tidyGone))) mountGraph(d);
-    return true;
-  };
+    var tab = worldTabFor(v.r), st = findState(d) || { bodies: [], actions: [] };
+    if (tab !== 'graph') unmountGraph();
+    var data = { state: worldAsOf ? worldAsOf.state : st, asOf: worldAsOf ? worldAsOf.at : '', gone: tidyGone };
+    if (tab === 'watches') data.watches = d[0];
+    if (tab === 'map') { mapHeld = d[0]; data.map = d[0]; data.mapKind = mapKind; }
+    if (tab === 'facts') data.facts = factsHeld;
+    if (tab === 'look') { data.acts = d[1]; data.ex = d[2]; }
+    // the graph drawn already takes a new state in place: a redraw would
+    // drop the hand on it and the find box's words
+    if (tab === 'graph' && drawn === v.here && document.getElementById('graph') && !worldAsOf) { mountGraph(data.state); return true; }
+    var drew = show(worldTab(tab, data));
+    if (drew && tab === 'graph') mountGraph(data.state);
+    if (drew && tab === 'look') fillRadar();
+    return drew;
+  }
+  DRAW.world = drawWorld;
+  // leaving World ends a look back
+  window.addEventListener('hashchange', function () { if (worldAsOf && route(location.hash).area !== 'world') worldAsOf = null; });
+  // the datetime-local value is the reader's clock; the ship wants UTC
+  function asOfIso(local) { var t = new Date(local); return isNaN(t.getTime()) ? '' : t.toISOString().replace(/\.\d+Z$/, 'Z'); }
+  // drawn again from the answer held, as when a move to a view seen before is made
+  function redrawKept() {
+    var v = viewNow();
+    if (!v.cached || !seen[v.here]) { refresh(true); return; }
+    drawn = '';
+    drawSeen(v);
+  }
+  function dlgSay(msg) { var el = dlgEl.querySelector('#dlg-err'); if (el) { el.textContent = msg; el.hidden = !msg; } }
+  function dlgVal(name) { var el = dlgEl.querySelector('[name="' + name + '"]'); return el ? el.value.trim() : ''; }
+  function slugOf(t) { return String(t).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60); }
+  function isoNow() { return new Date().toISOString().replace(/\.\d+Z$/, 'Z'); }
+  function knownAttrs(st) {
+    var m = Object.create(null), kinds = (st && st.schema && st.schema.kinds) || {};
+    ((st && st.bodies) || []).forEach(function (b) { Object.keys(b.attrs || {}).forEach(function (a) { m[a] = 1; }); });
+    Object.keys(kinds).forEach(function (k) { ((kinds[k] && kinds[k].attrs) || []).forEach(function (a) { m[a] = 1; }); });
+    return Object.keys(m).sort();
+  }
+  var DLG_ERR = '<p class="bad" id="dlg-err" role="alert" hidden></p>';
+  function factDialog(about) {
+    openDialog('Record a fact', '<div class="form">' + wcField('About', wcInput('about', 'text', about || '', 'a name or an id', 'list="dlg-bodies" autocomplete="off"')) +
+      '<div class="f2">' + wcField('Attribute', wcInput('attr', 'text', '', 'needs, location, phone', 'list="dlg-attrs" autocomplete="off"')) + wcField('Value', wcInput('value', 'text', '', 'text, a date, or a person or place id')) + '</div>' +
+      '<div class="f2">' + wcField('True since', wcInput('since', 'date')) + wcField('How sure', wcSelect('conf', [['100', 'Certain'], ['80', 'Fairly sure'], ['50', 'A guess']], '100')) + '</div>' +
+      wcDatalist('dlg-bodies', lastState) + '<datalist id="dlg-attrs">' + knownAttrs(lastState).map(function (a) { return '<option value="' + esc(a) + '"></option>'; }).join('') + '</datalist>' + DLG_ERR + '</div>',
+      [{ label: 'Record it', attr: 'data-fact-save' }, { label: 'Cancel', attr: 'data-close' }]);
+  }
+  function saveFact(btn) {
+    var st = lastState || {}, about = dlgVal('about'), attr = dlgVal('attr'), value = dlgVal('value');
+    var byName = (st.bodies || []).filter(function (b) { return String(b.name || '').toLowerCase() === about.toLowerCase(); });
+    if (byName.length === 1) about = byName[0].id;
+    if (!(st.bodies || []).some(function (b) { return b.id === about; })) { dlgSay('The ship does not know "' + about + '". Pick one of the names it offers, or add it first.'); return; }
+    if (!attr || !value) { dlgSay('Say which attribute, and what its value is.'); return; }
+    var since = dlgVal('since'), at = since ? asOfIso(since + 'T00:00:00') : isoNow();
+    var val = (st.bodies || []).some(function (b) { return b.id === value; }) ? { ref: value } : value;
+    btn.disabled = true; dlgSay('');
+    post('/observe', { bodies: [], observations: [{ subject: about, attr: attr, value: val, at: at, by: 'owner', source: { kind: 'user', id: 'page' }, conf: parseInt(dlgVal('conf'), 10) || 100 }] }).then(function (res) {
+      var r = res && res.observations && res.observations[0];
+      if (r && r.error) { btn.disabled = false; dlgSay('The ship refused it: ' + r.error); return; }
+      closeDialog(); say(r && r.existing ? 'the ship already held that' : 'recorded'); later();
+    }).catch(function (e) { btn.disabled = false; dlgSay('It was not recorded: ' + e.message + '. What you typed is still here.'); });
+  }
+  function bodyDialog() {
+    var kinds = ['situation', 'person', 'place', 'org', 'thing', 'activity', 'note'];
+    openDialog('Add to the world', '<div class="form">' + wcField('What is it', wcSelect('kind', kinds.map(function (k) { return [k, k.replace(/^./, function (c) { return c.toUpperCase(); })]; }), 'situation')) +
+      wcField('Name', wcInput('name', 'text', '', '', 'autocomplete="off"')) + wcField('Also known as', wcInput('aliases', 'text', '', 'email, phone, nickname, with commas')) +
+      wcField('Or several at once', '<textarea class="i" name="many" rows="4" placeholder="One name a line. They are all made as the kind above."></textarea>', 'Sent fifty at a time.') +
+      '<p class="hint">A name the ship already holds is left alone.</p><div id="file-progress"></div>' + DLG_ERR + '</div>', [{ label: 'Add it', attr: 'data-body-save' }, { label: 'Close', attr: 'data-close' }]);
+  }
+  // filing: batches of fifty to /observe, one after another. A stop says
+  // how far it got; going on reads the state again first, so nothing is filed twice
+  var filing = null;
+  function makeBodies(kind, names, aliases, st) {
+    var have = Object.create(null), out = [];
+    ((st && st.bodies) || []).forEach(function (b) { have[b.id] = true; });
+    var day = isoNow().slice(0, 10);
+    names.forEach(function (nm) {
+      var slug = slugOf(nm); if (!slug) return;
+      var id = kind + '/' + (kind === 'situation' ? day + '-' : '') + slug;
+      if (have[id]) return;
+      have[id] = true;
+      out.push({ id: id, kind: kind, name: nm.slice(0, 200), aliases: names.length === 1 ? aliases : [] });
+    });
+    return out;
+  }
+  function fileProgress() {
+    var el = dlgEl.querySelector('#file-progress'); if (!el || !filing) return;
+    el.innerHTML = filingWords(filing.done, filing.list.length, filing.error);
+  }
+  function fileNext() {
+    if (!filing) return;
+    var batch = batches(filing.list.slice(filing.done), 50)[0];
+    if (!batch) { filing.error = ''; fileProgress(); closeSoon(); return; }
+    filing.error = ''; fileProgress();
+    post('/observe', { bodies: batch, observations: [] }).then(function (res) {
+      var rs = (res && res.bodies) || [], bad = rs.filter(function (r) { return r && r.ok === false; })[0];
+      filing.done += batch.length;
+      if (bad) { filing.error = bad.error || 'the ship refused one'; fileProgress(); return; }
+      fileProgress(); fileNext();
+    }).catch(function (e) { filing.error = e.message; fileProgress(); });
+  }
+  function closeSoon() { say('filed'); later(); }
+  function saveBodies(btn) {
+    var kind = dlgVal('kind'), many = dlgVal('many'), name = dlgVal('name');
+    var names = (many ? many.split(/\r?\n/) : [name]).map(function (x) { return x.trim(); }).filter(Boolean);
+    if (!names.length) { dlgSay('Give it a name.'); return; }
+    dlgSay('');
+    var aliases = dlgVal('aliases').split(',').map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 32);
+    var list = makeBodies(kind, names, aliases, lastState);
+    if (!list.length) { dlgSay('The ship already holds all of those.'); return; }
+    filing = { list: list, done: 0, error: '' };
+    btn.disabled = true; fileNext();
+  }
+  function fileRest() {
+    if (!filing) return;
+    api('/state').then(function (s) {
+      var have = Object.create(null); (s.bodies || []).forEach(function (b) { have[b.id] = true; });
+      filing.list = filing.list.filter(function (b) { return !have[b.id]; }); filing.done = 0;
+      lastState = s;
+      if (!filing.list.length) { var pr = dlgEl.querySelector('#file-progress'); if (pr) pr.innerHTML = '<p role="status">All of it was filed already.</p>'; closeSoon(); return; }
+      fileNext();
+    }).catch(function (e) { filing.error = e.message; fileProgress(); });
+  }
+  dlgEl.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.factSave) saveFact(b);
+    else if (b.dataset.bodySave) saveBodies(b);
+    else if (b.dataset.fileRest) fileRest();
+    else if (b.dataset.pageSave) savePage(b);
+    else if (b.dataset.pageLook) lookPage();
+  });
+  // a page filed under a plan by hand, or made the place for it
+  function pageDialog(body) {
+    var plans = ((lastState && lastState.bodies) || []).filter(function (b) { return b.kind === 'situation' || b.kind === 'activity'; });
+    openDialog('File a page', '<div class="form">' + wcField('Web address', wcInput('url', 'url', '', 'https://')) +
+      wcField('Under', wcSelect('plan', plans.map(function (b) { return [b.id, (b.name || b.id) + ' (' + b.id + ')']; }), body || '')) +
+      '<label class="tog"><input type="checkbox" name="place" role="switch"><span>This page is where it happens<small>Sets the location from the page.</small></span></label>' +
+      '<div class="bar"><button type="button" class="btn s" data-page-look="1">What does it say now?</button></div><div id="page-look"></div>' + DLG_ERR + '</div>', [{ label: 'File it', attr: 'data-page-save' }, { label: 'Cancel', attr: 'data-close' }]);
+  }
+  function lookPage() {
+    var url = dlgVal('url'), out = dlgEl.querySelector('#page-look');
+    if (!/^https?:\/\//i.test(url)) { dlgSay('Type a web address first.'); return; }
+    dlgSay(''); out.innerHTML = '<p class="muted">Looking\u2026</p>';
+    api('/browsing/page?url=' + encodeURIComponent(url)).then(function (p) {
+      var names = function (l) { return (l || []).map(function (x) { return esc(x.name || x.id); }).join(', ') || 'nothing'; };
+      out.innerHTML = '<p class="sm">' + (p.skipped ? 'The ship never reads this site. ' : '') + 'Tied to: ' + names(p.tied) + '. Filed under: ' + names(p.filed) + '.</p>';
+    }).catch(function (e) { out.innerHTML = '<p class="bad">' + esc(e.message) + '</p>'; });
+  }
+  function savePage(btn) {
+    var url = dlgVal('url'), plan = dlgVal('plan'), place = dlgEl.querySelector('[name="place"]');
+    if (!/^https?:\/\//i.test(url) || !plan) { dlgSay('A web address and a plan are needed.'); return; }
+    btn.disabled = true;
+    (place && place.checked ? post('/browsing/place', { url: url, title: '', plan: plan }) : post('/browsing/file', { url: url, body: plan }))
+      .then(function () { closeDialog(); say(place && place.checked ? 'made the place for it' : 'filed'); later(); })
+      .catch(function (e) { btn.disabled = false; dlgSay('It was not filed: ' + e.message); });
+  }
+
   // clicks: world
+  view.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('button');
+    if (!b) return;
+    var ds = b.dataset;
+    if (ds.newFact) factDialog(ds.about);
+    else if (ds.newBody) bodyDialog();
+    else if (ds.filePage) pageDialog(ds.body);
+    else if (ds.browsingUnrelate) {
+      post('/browsing/unrelate', { url: ds.url, body: ds.body }).then(function () { say('taken back: it is not about that'); later(); setTimeout(function () { refresh(true); }, 800); }).catch(oops);
+    } else if (ds.deleteBody && viewNow().name === 'body') {
+      // the shared handler asks and deletes; once the body is gone its page has nothing to show
+      [1500, 4000].forEach(function (ms) { setTimeout(function () { if (tidyGone[ds.deleteBody] && viewNow().name === 'body') location.hash = '#world'; }, ms); });
+    }
+    else if (ds.asofGo) {
+      var inp = view.querySelector('[data-asof]'), iso = inp && inp.value ? asOfIso(inp.value) : '';
+      if (!iso) { say('pick a date and time to look back to', true); return; }
+      say('reading the world as of then\u2026');
+      api('/state?at=' + encodeURIComponent(iso)).then(function (s) { worldAsOf = { at: inp.value, state: s }; dirty = false; say(''); redrawKept(); }).catch(oops);
+    } else if (ds.asofNow) { worldAsOf = null; dirty = false; redrawKept(); }
+    else if (ds.mapKind !== undefined) {
+      mapKind = ds.mapKind;
+      var card = document.getElementById('map-card');
+      if (card && mapHeld) { var st = lastState; var tmp = document.createElement('div'); tmp.innerHTML = worldMap(mapHeld, st, mapKind); if (tmp.firstChild) card.outerHTML = tmp.firstChild.outerHTML; }
+    } else if (ds.mergeThis) {
+      var into = (view.querySelector('[data-merge-into]') || {}).value;
+      if (!into) { say('pick the one to fold this into', true); return; }
+      if (!confirm('Merge ' + ds.mergeThis + ' into ' + into + '? Its facts move, what pointed at it points at ' + into + ', and ' + ds.mergeThis + ' goes. There is no undo.')) return;
+      working(b, 'merging');
+      post('/merge', { from: ds.mergeThis, into: into }).then(function () { tidyGone[ds.mergeThis] = true; say('merged'); location.hash = '#body/' + into; }).catch(function (er) { unsettled(b); oops(er); });
+    } else if (ds.watchAdd) {
+      var f = document.getElementById('watch-new'), kind = f.querySelector('[name="kind"]').value, w = { id: 'w' + Date.now().toString(36), type: kind };
+      var lab = f.querySelector('[name="label"]').value.trim(); if (lab) w.label = lab;
+      Array.prototype.forEach.call(f.querySelectorAll('[data-watch-for="' + kind + '"] [name]'), function (el) {
+        var x = el.value.trim(); if (!x) return;
+        w[el.name] = el.type === 'number' ? Number(x) : el.type === 'datetime-local' ? asOfIso(x) : x;
+      });
+      say('starting the watch');
+      post('/watches', w).then(function () { dirty = false; say('watching ' + (w.label || kind)); refresh(true); }).catch(oops);
+    } else if (ds.watchDrop) {
+      if (!confirm('Stop watching this? Nothing else changes.')) return;
+      api('/watches/' + encodeURIComponent(ds.watchDrop), { method: 'DELETE' }).then(function () { say('stopped'); refresh(true); }).catch(oops);
+    } else if (ds.flightSave) {
+      var fa = { url: field('#flight-api', 'fa-url') };
+      var key = field('#flight-api', 'fa-key'); if (key) fa.key = key;
+      post('/watches', { flight_api: fa }, 'PUT').then(function () { dirty = false; say('flight service saved'); refresh(true); }).catch(oops);
+    }
+  });
+  view.addEventListener('change', function (e) {
+    var el = e.target;
+    if (el && el.dataset && el.dataset.watchKind) {
+      Array.prototype.forEach.call(view.querySelectorAll('[data-watch-for]'), function (g) { g.hidden = g.dataset.watchFor !== el.value; });
+    }
+  });
 
   // ---- area: capture and journal ----
   DRAW.capture = function (v, d, show) {

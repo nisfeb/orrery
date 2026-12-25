@@ -927,7 +927,7 @@ Object.assign(COVER, {
 });
 // ---- COVER: world ----
 Object.assign(COVER, {
-  'GET /map': { stage: 10 },
+  'GET /map': "'/map'",
   'GET /state': "'/state'",
   'GET /body/@/@': "'/body/' +",
   'GET /body/@/@/prep': "'/prep'",
@@ -942,14 +942,14 @@ Object.assign(COVER, {
   'POST /correct': "'/correct'",
   'GET /corrections': "'/corrections/'",
   'DELETE /corrections/@': "'/corrections/' +",
-  'GET /watches': { stage: 10 },
-  'PUT /watches': { stage: 10 },
+  'GET /watches': "'/watches'",
+  'PUT /watches': "'/watches'",
   'GET /verdicts': { skip: "its answer comes inside GET /explore" },
   'GET /explore': "'/explore'",
   'GET /rows': "'/rows?",
   'GET /world': { skip: "for agents and keys" },
-  'POST /watches': { stage: 10 },
-  'DELETE /watches/@': { stage: 10 },
+  'POST /watches': "'/watches'",
+  'DELETE /watches/@': "'/watches/' +",
 });
 // ---- COVER: capture and journal ----
 Object.assign(COVER, {
@@ -1079,6 +1079,88 @@ ok('each row is a text, a skip with a reason, or a stage', Object.values(COVER).
 // ---- checks: today and inbox ----
 // ---- checks: sharing ----
 // ---- checks: world ----
+{
+  const pt = (n, lon, lat, kind) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { name: n, kind: kind || 'place', orrery: 'place/x' } });
+  const zone = (n) => ({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[-71, 41], [-70.9, 41], [-70.9, 41.1], [-71, 41]]] }, properties: { name: n, kind: 'area', orrery: 'place/z' } });
+  ok('one place draws in the middle, not at NaN', !/NaN|Infinity/.test(render.mapSvg({ features: [pt('Home', -71, 41)] })));
+  ok('no places says so', /No places/.test(render.mapSvg({ features: [] })) && /No places/.test(render.mapSvg({})) && /No places/.test(render.mapSvg(null)));
+  ok('map names are escaped', !render.mapSvg({ features: [pt('<img>', 1, 1)] }).includes('<img>'));
+  ok('the map asks nobody outside', !/https?:\/\/(?!www\.w3\.org)/.test(render.mapSvg({ features: [pt('Home', -71, 41)] })));
+  const mapAll = render.mapSvg({ features: [pt('Home', -71, 41), pt('Dinner', -70.95, 41.05, 'situation'), zone('Yard')] });
+  ok('a place, a situation and an area each have their own mark, none at NaN', /<circle/.test(mapAll) && /<path[^>]*class="mk-sit"/.test(mapAll) && /<path[^>]*class="mk-area"/.test(mapAll) && !/NaN|Infinity/.test(mapAll));
+  ok('a point with no numbers is left off, not drawn at NaN', !/NaN/.test(render.mapSvg({ features: [pt('Home', -71, 41), { type: 'Feature', geometry: { type: 'Point', coordinates: ['x', null] }, properties: { name: 'Bad' } }] })));
+  ok('filing goes fifty at a time', render.batches([...Array(120).keys()], 50).map((b) => b.length).join() === '50,50,20' && render.batches([], 50).length === 0);
+  ok('filing that stops says how far it got', (() => { const h = render.filingWords(50, 120, 'timed out'); return h.includes('50 of 120') && h.includes('File the other 70') && h.includes('timed out') && h.includes('data-file-rest'); })());
+  ok('filing under way and done say so, and escape the ship\'s words', /Filing/.test(render.filingWords(0, 120, '')) && /Filed all 120/.test(render.filingWords(120, 120, '')) && !render.filingWords(1, 3, '<b>x</b>').includes('<b>x</b>'));
+  const sitBody = (id, name, a) => ({ id, kind: 'situation', name, aliases: [], ship: null, involved: [], attrs: Object.assign({ status: { value: 'open', at: '2026-10-01T00:00:00Z', by: 'user', source: { kind: 'user' } } }, a || {}) });
+  const rowV = (v) => ({ value: v, at: '2026-10-17T00:00:00Z', by: 'mail', conf: 80, source: { kind: 'mail', id: 'm1' } });
+  const wState = Object.assign({}, state, { bodies: state.bodies.concat([
+    sitBody('situation/2026-10-10-denver', 'Denver <i>trip</i>', { needs: rowV('a rental car') }),
+    sitBody('situation/2026-10-11-kitchen', 'Kitchen repair', { 'waiting-on': rowV('Harbor Plumbing'), needs: rowV('a part number') }),
+    sitBody('situation/2026-12-30-dinner', 'Christmas dinner', { starts: rowV('2099-12-30T17:00:00Z') }),
+    { id: 'thing/van', kind: 'thing', name: 'The van', aliases: [], ship: null, involved: [], attrs: {} },
+    sitBody('situation/2026-10-01-washer', 'Washer replaced', { status: { value: 'closed', at: '2026-10-15T00:00:00Z', by: 'user', source: { kind: 'user' } }, outcome: rowV('new washer in'), ended: rowV('2026-10-15T00:00:00Z') }),
+  ]) });
+  const wt = (tab, d) => render.worldTab(tab, Object.assign({ state: wState }, d || {}), NOW);
+  ok('every world tab draws from the state', ['situations', 'everything', 'watches', 'map', 'graph', 'facts', 'look', 'tidy'].every((t) => { const h = wt(t); return typeof h === 'string' && h.length > 100 && h.includes('<h1>World</h1>'); }));
+  ok('an unknown tab draws Everything', wt('nonsense') === wt('everything'));
+  const sit = wt('situations');
+  ok('situations sort by whose move: yours, theirs, coming up, and what is over', /Your move[\s\S]*Denver/.test(sit) && /Waiting on someone[\s\S]*Kitchen repair/.test(sit) && /Coming up[\s\S]*Christmas dinner/.test(sit) && /Over[\s\S]*Washer replaced/.test(sit));
+  ok('a situation links to its page and its name is escaped', sit.includes('href="#body/situation/2026-10-10-denver"') && !sit.includes('<i>trip</i>'));
+  ok('situations with none open say so', /Nothing is open/.test(wt('situations', { state: { bodies: [], actions: [] } })));
+  ok('the header offers a fact and a new thing', wt('everything').includes('data-new-fact') && wt('everything').includes('data-new-body'));
+  ok('looking back is said on screen and writes are off', (() => { const h = wt('everything', { asOf: '2026-09-16T00:00' }); return h.includes('As of') && !h.includes('data-new-body') && !h.includes('data-new-fact') && h.includes('data-asof-now'); })());
+  ok('the as-of bar has a date and time field and a button', wt('everything').includes('type="datetime-local"') && wt('everything').includes('data-asof-go'));
+  const ev = wt('everything');
+  ok('Everything keeps the explorer filters and the search box', ev.includes('data-explore-kind') && ev.includes('data-explore="find"') && ev.includes('data-search="q"') && ev.includes('id="explore-table"'));
+  const fx = wt('facts');
+  ok('Facts keeps its filters, its show button and its rows slot', fx.includes('data-facts="source"') && fx.includes('data-facts-show') && fx.includes('id="facts-rows"'));
+  const gr = wt('graph');
+  ok('the graph tab holds the canvas, the finder, the kinds and the pane', gr.includes('<canvas id="graph"') && gr.includes('id="graph-find"') && gr.includes('data-kind="person"') && gr.includes('id="graph-pane"'));
+  const td = wt('tidy', { gone: {} });
+  ok('Tidy keeps merge, delete and run-now', td.includes('id="tidy"') && td.includes('data-reconcile'));
+  const tidyDupes = render.worldTab('tidy', { state: { me: 'person/me', bodies: [
+    { id: 'person/sam-okafor', kind: 'person', name: 'Sam Okafor', aliases: [], ship: null, attrs: { a: {}, b: {} }, involved: [] },
+    { id: 'person/sam-okafor-2', kind: 'person', name: 'Sam Okafor', aliases: [], ship: null, attrs: {}, involved: [] },
+    { id: 'thing/blue-suitcase', kind: 'thing', name: 'Blue <u>suitcase</u>', aliases: [], ship: null, attrs: { color: rowV('blue') }, involved: [] }] }, gone: {} }, NOW);
+  ok('Tidy offers each duplicate a merge and each loose body a delete, and says what is gone', tidyDupes.includes('data-merge="person/sam-okafor-2"') && tidyDupes.includes('data-into="person/sam-okafor"') && tidyDupes.includes('data-delete-body="thing/blue-suitcase"') && !tidyDupes.includes('<u>suitcase</u>'));
+  ok('Tidy with nothing to tidy still offers the clean-up', render.worldTab('tidy', { state: { bodies: [] }, gone: {} }, NOW).includes('data-reconcile'));
+  const lk = wt('look', { acts: [], ex: { records: {}, verdicts: {}, trail: {} } });
+  ok('Needs a look holds the radar slot and the parts, and says when nothing needs one', lk.includes('id="radar-slot"') && lk.includes('id="parts"') && lk.includes('id="look"'));
+  const wch = { flight_api: { url: 'https://flights.example/api', host: 'flights.example', key_set: true }, watches: [
+    { id: 'w1', type: 'flight', label: 'UA <b>1482</b>', flight: 'UA1482', date: '2026-12-25', note: '', last: { status: 'On time', dep_gate: 'B22' } },
+    { id: 'w2', type: 'page', label: 'School closures', url: 'https://school.example/closures', look: 'closed', note: 'page answered 500' },
+    { id: 'w3', type: 'renewal', label: 'Van registration', subject: 'thing/van', renews_on: '2027-02-14', lead_days: 21 },
+    { id: 'w4', type: 'commitment', label: 'Slides from Sam', subject: 'person/sam', from: 'Sam', by: '2026-12-28T00:00:00Z' },
+    { id: 'w5', type: 'url', label: 'Ski lift price', url: 'https://ski.example/p', json_path: '$.price', interval_hours: 6, done: true }] };
+  const wa = wt('watches', { watches: wch });
+  ok('watches list each one with its kind, a Stop, and the ship\'s note', ['w1', 'w2', 'w3', 'w4', 'w5'].every((i) => wa.includes('data-watch-drop="' + i + '"')) && wa.includes('page answered 500') && wa.includes('On time') && !wa.includes('<b>1482</b>'));
+  ok('the add form offers every kind the ship knows', ['flight', 'commitment', 'renewal', 'url', 'page'].every((k) => wa.includes('value="' + k + '"')) && wa.includes('data-watch-add'));
+  ok('the flight service shows that a key is set and never the key', wa.includes('data-flight-save') && /key is set/.test(wa) && !/name="key"[^>]*value="[^"]/.test(wa));
+  ok('no watches says so', /Nothing is being watched/.test(wt('watches', { watches: { watches: [], flight_api: {} } })) && /Nothing is being watched/.test(wt('watches', {})));
+  const wm = wt('map', { map: { type: 'FeatureCollection', features: [pt('Home', -71, 41), pt('Dinner <b>x</b>', -70.9, 41.1, 'situation')] } });
+  ok('the map tab draws the svg, lists the same places and filters by kind', wm.includes('<svg') && wm.includes('data-map-kind') && wm.includes('Home') && !wm.includes('<b>x</b>'));
+  ok('the map tab with no answer says so', /No places/.test(wt('map', {})));
+  const tp = (tab, v, extra) => render.thingPage(tab, v, wState, extra || {});
+  const thing = tp('', view);
+  ok('a thing shows what is known now with a not-true button, its timeline with a retract, and its sharing slot', thing.includes('data-retract="3-c"') && thing.includes('data-correct=') && thing.includes('id="body-sharing"') && thing.includes('data-id="thing/subaru"'));
+  ok('a thing keeps its aliases with a remove, its open actions and what it is involved in', thing.includes('data-unalias="the car"') && thing.includes('Call the shop') && thing.includes('href="#body/situation/2026-09-16-breakdown"'));
+  ok('a thing offers a fact, a merge and a delete, and links back to World', thing.includes('data-new-fact') && thing.includes('data-delete-body="thing/subaru"') && thing.includes('data-merge-this') && thing.includes('href="#world"'));
+  ok('a thing keeps the tell box', thing.includes('data-instruct-text'));
+  ok('a thing asks for nothing hostile unescaped', !render.thingPage('', Object.assign({}, view, { name: '<script>x</script>' }), wState).includes('<script>x'));
+  ok('an open situation holds the prep slot, a closed one does not', tp('', { id: 'situation/2026-10-10-denver', kind: 'situation', name: 'Denver', aliases: [], attrs: {}, involved: [], actions: [], observations: [] }).includes('id="body-prep"') && !tp('', { id: 'situation/x', kind: 'situation', name: 'Done', aliases: [], attrs: { status: { value: 'closed' } }, involved: [], actions: [], observations: [] }).includes('id="body-prep"'));
+  ok('a thing page can show one section alone', ['facts', 'timeline', 'prep', 'pages', 'notes', 'sharing'].every((s) => tp(s, view).length > 20) && !tp('timeline', view).includes('id="body-sharing"') && tp('sharing', view).includes('id="body-sharing"'));
+  ok('a thing with no facts and no observations says so', /No current facts/.test(tp('', { id: 'thing/x', kind: 'thing', name: 'x', aliases: [], attrs: {}, involved: [], actions: [], observations: [] })) && /Nothing recorded/.test(tp('', { id: 'thing/x', kind: 'thing', name: 'x', aliases: [], attrs: {}, involved: [], actions: [], observations: [] })));
+  ok('filed pages come from the research rows', tp('pages', Object.assign({}, view, { attrs: { research: [{ value: 'https://hotel.example/parking', at: '2026-10-17T00:00:00Z', by: 'browsing', source: { kind: 'browsing', id: 'p' } }] } })).includes('https://hotel.example/parking'));
+  ok('the tab shown and the screen agree for every address, old and new', ['#bodies', '#explore', '#world', '#world/graph', '#world/map', '#world/watches', '#world/nonsense', '#world/constructor'].every((h) => { const r = render.route(h); const t = render.worldTabFor(r); return (render.tabList('world', state).some((x) => x[0] === t)) && (r.tab === t || !render.tabList('world', state).some((x) => x[0] === r.tab)); }));
+  ok('the old addresses open Everything, drawn as Everything', render.worldTabFor(render.route('#bodies')) === 'everything' && render.worldTabFor(render.route('#explore')) === 'everything' && render.route('#bodies').tab === 'everything');
+  ok('World opens on Situations and lists its tabs', render.route('#world').tab === 'situations' && render.tabList('world', state).map((x) => x[0]).join() === 'situations,everything,watches,map,graph,facts,look,tidy');
+  ok('the old graph address bug is gone: World draws the tab the route names', /DRAW\.world = drawWorld;/.test(src) && /function drawWorld[\s\S]*?worldTabFor\(v\.r\)/.test(src) && !/show\(bodies\(d, tidyGone\)\)/.test(src));
+  ok('each world tab asks for what it shows and no more', render.needs('world', 'map', '').join() === '/map,/state' && render.needs('world', 'watches', '').join() === '/watches,/state' && render.needs('world', 'situations', '').join() === '/state' && render.needs('world', 'look', '').length <= 3 && render.needs('world', 'graph', '').join() === '/state' && render.needs('world', 'thing', 'thing/x', 'body')[0] === '/body/thing/x');
+  ok('a thing page leaves a deleted body, and Not about this works from it', /ds\.deleteBody && viewNow\(\)\.name === 'body'/.test(src) && /else if \(ds\.browsingUnrelate\)/.test(src));
+  ok('the held map and the look-back state are declared', /var worldAsOf = null, mapKind = 'all', mapHeld = null;/.test(src) && /hashchange', function \(\) \{ if \(worldAsOf/.test(src));
+  ok('World opens with no more requests than the explorer did', render.needs('world', 'everything', '').length <= 3);
+}
 // ---- checks: capture and journal ----
 // ---- checks: settings ----
 
