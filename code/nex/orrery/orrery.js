@@ -269,7 +269,8 @@
       .sort(function (x, y) { return (y.strong ? 1 : 0) - (x.strong ? 1 : 0); });
   }
   // what the tidy section offers: each likely duplicate with a merge, and
-  // each body with no connection at all with a delete
+  // each body with no connection at all with a open and a delete. Different
+  // is not offered: the ship has no place to remember that two are not the same
   function tidyCard(state, open, gone) {
     // what the owner merged or deleted from this page is gone from the
     // list at once, whatever a refresh caught mid-way brings back
@@ -278,23 +279,18 @@
     var linked = Object.create(null);
     g.nodes.forEach(function (n) { linked[n.id] = true; });
     var loose = g.all.filter(function (n) { return !linked[n.id] && !gone[n.id] && n.id !== (state.me || 'person/me'); });
-    if (!dupes.length && !loose.length) return '<div id="tidy"></div>';
-    var out = '<details class="card" id="tidy"' + (open ? ' open' : '') + '><summary>Tidy: ' + dupes.length + ' possible duplicate' + (dupes.length === 1 ? '' : 's') +
-      ', ' + loose.length + ' with no connection</summary>';
-    if (dupes.length) {
-      out += '<h3>Possible duplicates</h3><ul class="links">' + dupes.map(function (d) {
-        return '<li><a href="#body/' + esc(d.from.id) + '">' + esc(d.from.name || d.from.id) + '</a> into <a href="#body/' + esc(d.into.id) + '">' + esc(d.into.name || d.into.id) + '</a> ' +
-          '<span class="muted">' + esc(d.into.kind) + ', ' + esc(d.why) + '</span> <button class="small" data-merge="' + esc(d.from.id) + '" data-into="' + esc(d.into.id) + '">merge</button></li>';
-      }).join('') + '</ul>';
-    }
-    if (loose.length) {
-      out += '<h3>No connection</h3><p class="muted">Nothing links these to anything else. Some are worth keeping for what they say; the rest can go.</p><ul class="links">' + loose.map(function (n) {
+    var nm = function (b) { return esc(b.name || b.id); };
+    return '<div id="tidy" class="g2">' +
+      card('Probably the same', wcRows(dupes.map(function (d) {
+        return wcRow('i:' + d.into.kind, '<a href="#body/' + esc(d.from.id) + '">' + nm(d.from) + '</a> and <a href="#body/' + esc(d.into.id) + '">' + nm(d.into) + '</a>',
+          esc(d.why.replace(/^./, function (c) { return c.toUpperCase(); })) + '. Merging folds ' + nm(d.from) + ' into ' + nm(d.into) + '.',
+          wcBtn('Merge', 'data-merge="' + esc(d.from.id) + '" data-into="' + esc(d.into.id) + '"', 's p'));
+      }), 'Nothing looks like the same one twice.')) +
+      card('Connected to nothing', (loose.length ? '<p class="hint">Nothing links these to anything else. Some are worth keeping for what they say; the rest can go.</p>' : '') + wcRows(loose.map(function (n) {
         var facts = Object.keys(n.body.attrs || {}).length;
-        return '<li><a href="#body/' + esc(n.id) + '">' + esc(n.name) + '</a> <span class="muted">' + esc(n.kind) + ' &middot; ' + facts + (facts === 1 ? ' fact' : ' facts') + '</span> ' +
-          '<button class="small danger" data-delete-body="' + esc(n.id) + '" data-name="' + esc(n.name) + '">delete</button></li>';
-      }).join('') + '</ul>';
-    }
-    return out + '</details>';
+        return wcRow('i:' + n.kind, '<a href="#body/' + esc(n.id) + '">' + esc(n.name) + '</a>', esc(n.kind) + ' \u00b7 ' + facts + (facts === 1 ? ' fact' : ' facts'),
+          '<a class="btn s" href="#body/' + esc(n.id) + '">Open</a>' + wcBtn('Delete', 'data-delete-body="' + esc(n.id) + '" data-name="' + esc(n.name) + '"', 's d'));
+      }), 'Everything is connected to something.')) + '</div>';
   }
   // the pane with nothing picked: what to do, and what the colours are
   function emptyPane() {
@@ -356,10 +352,11 @@
 
   // a value struck as wrong goes from every source and the writer
   // refuses it after; a correction names a string or a ref, nothing else
-  function notTrue(id, attr, value) {
+  function notTrue(id, attr, value, big) {
     var named = typeof value === 'string' ? value : (value && typeof value === 'object' && typeof value.ref === 'string' ? value.ref : '');
     if (!named) return '';
-    return ' <button class="small" data-correct="' + esc(id) + '" data-attr="' + esc(attr) + '" data-value="' + esc(named) + '" aria-label="not true">not true</button>';
+    return big ? ' <button type="button" class="btn s" data-correct="' + esc(id) + '" data-attr="' + esc(attr) + '" data-value="' + esc(named) + '">Not true</button>' :
+      ' <button class="small" data-correct="' + esc(id) + '" data-attr="' + esc(attr) + '" data-value="' + esc(named) + '" aria-label="not true">not true</button>';
   }
   // the owner's own words, which the ship turns into actions: filed as
   // proposals, or done at once. On a body it is about that body; under
@@ -760,6 +757,14 @@
     });
     return via.length ? via : ['sphere/home'];
   }
+  // is a body in a sphere: a situation by its own or its people's and
+  // places' spheres, a sphere as itself, anything else by its own, else Home
+  function inSphere(b, sphere, byId) {
+    if (!sphere) return true;
+    if (b.kind === 'sphere') return b.id === sphere;
+    var sp = b.kind === 'situation' ? situationSpheres(b, byId) : sphereRefs(b).length ? sphereRefs(b) : ['sphere/home'];
+    return sp.indexOf(sphere) >= 0;
+  }
   function kindCounts(list) {
     var n = Object.create(null);
     list.forEach(function (b) { n[b.kind] = (n[b.kind] || 0) + 1; });
@@ -1026,25 +1031,43 @@
   // the table, a kind at a time: one row per body, the columns the
   // attributes most of its kind carry, each value's source on hover;
   // filters and sorting redraw it from the state held
-  var exploreFilter = { kind: 'situation', find: '', phase: 'open', sphere: '', source: '', by: '', conf: '', since: '', attr: '', has: 'has', sort: '', desc: false };
+  var exploreFilter = { kind: '', find: '', phase: 'open', sphere: '', source: '', by: '', conf: '', since: '', attr: '', has: 'has', sort: '', desc: false };
+  function cap(t) { t = String(t); return t.charAt(0).toUpperCase() + t.slice(1); }
+  // kind '' is everyone and everything; a kind the ship does not have is the same
   function exploreKind(state, f) {
     var kinds = Object.create(null);
     (state.bodies || []).forEach(function (b) { kinds[b.kind] = (kinds[b.kind] || 0) + 1; });
-    var kind = kinds[f.kind] ? f.kind : kinds.situation ? 'situation' : Object.keys(kinds).sort()[0] || '';
-    return { kinds: kinds, kind: kind, mine: (state.bodies || []).filter(function (b) { return b.kind === kind; }) };
+    var kind = f.kind && kinds[f.kind] ? f.kind : '';
+    return { kinds: kinds, kind: kind, mine: (state.bodies || []).filter(function (b) { return !kind || b.kind === kind; }) };
   }
   function exploreCols(k) {
     var counts = Object.create(null);
     k.mine.forEach(function (b) { Object.keys(b.attrs || {}).forEach(function (a) { counts[a] = (counts[a] || 0) + 1; }); });
     var attrs = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a] || (a < b ? -1 : 1); });
-    return { attrs: attrs, cols: (k.kind === 'situation' ? ['phase'] : []).concat(attrs.slice(0, k.kind === 'situation' ? 8 : 7)) };
+    return { attrs: attrs, cols: !k.kind ? [] : (k.kind === 'situation' ? ['phase'] : []).concat(attrs.slice(0, k.kind === 'situation' ? 8 : 7)) };
   }
+  // what a body is known for, in a few words: the first of the attributes
+  // that say it, else its first fact
+  var KNOWN_FOR = [['summary', ''], ['relationship', ''], ['description', ''], ['waiting-on', 'Waiting on '], ['needs', 'Needs '], ['starts', 'Starts '], ['renews-on', 'Renews '], ['address', ''], ['phone', ''], ['email', '']];
+  function knownFor(b, byId) {
+    for (var i = 0; i < KNOWN_FOR.length; i++) {
+      var t = rowsAt(b, KNOWN_FOR[i][0]).map(function (r) { return plain(r.value, byId); }).filter(Boolean).join(', ');
+      if (t) return KNOWN_FOR[i][1] + ownClock(t);
+    }
+    var x = allRows(b)[0];
+    return x ? x.attr + ' ' + ownClock(plain(x.r.value, byId)) : '';
+  }
+  function lastHeard(b) { return allRows(b).reduce(function (m, x) { return x.r.at && x.r.at > m ? x.r.at : m; }, ''); }
   function exploreRows(state, f, now) {
     state = state || {}; f = f || exploreFilter; now = now || new Date().toISOString();
     var byId = index(state), k = exploreKind(state, f), c = exploreCols(k);
     var since = f.since ? new Date(Date.parse(now) - Number(f.since) * 86400000).toISOString() : '';
     var rows = k.mine.filter(function (b) {
-      if (f.find && String(b.name || b.id).toLowerCase().indexOf(String(f.find).toLowerCase()) < 0) return false;
+      if (f.find) {
+        var w = String(f.find).toLowerCase();
+        var hay = [b.name || b.id].concat(b.aliases || [], allRows(b).map(function (x) { return plain(x.r.value, byId); })).join('\n').toLowerCase();
+        if (hay.indexOf(w) < 0) return false;
+      }
       if (k.kind === 'situation' && f.phase !== 'all' && !!PAST[phase(b, now)] !== (f.phase === 'past')) return false;
       var xs = allRows(b);
       if (f.source && !xs.some(function (x) { return srcOf(x.r) === f.source; })) return false;
@@ -1052,58 +1075,62 @@
       if (f.conf && !xs.some(function (x) { return typeof x.r.conf === 'number' && x.r.conf < Number(f.conf); })) return false;
       if (since && !xs.some(function (x) { return x.r.at && x.r.at >= since; })) return false;
       if (f.attr && (rowsAt(b, f.attr).length > 0) !== (f.has !== 'lacks')) return false;
-      if (f.sphere) {
-        var sp = k.kind === 'situation' ? situationSpheres(b, byId) : sphereRefs(b).length ? sphereRefs(b) : ['sphere/home'];
-        if (sp.indexOf(f.sphere) < 0) return false;
-      }
-      return true;
+      return inSphere(b, f.sphere, byId);
     });
-    var text = function (b, col) { return col === '@name' ? String(b.name || b.id) : col === 'phase' ? phase(b, now) : rowsAt(b, col).map(function (r) { return plain(r.value, byId); }).join(', '); };
-    var key = f.sort || (k.kind === 'situation' ? 'starts' : ''), dir = f.desc ? -1 : 1;
+    var spheresOf = function (b) { return b.kind === 'sphere' ? [] : b.kind === 'situation' ? situationSpheres(b, byId) : sphereRefs(b).length ? sphereRefs(b) : ['sphere/home']; };
+    var sphereNames = function (b) { return spheresOf(b).map(function (id) { return byId[id] && byId[id].name ? byId[id].name : id.replace(/^sphere\//, '').replace(/^./, function (ch) { return ch.toUpperCase(); }); }); };
+    var text = function (b, col) {
+      return col === '@name' ? String(b.name || b.id) : col === '@kind' ? b.kind : col === '@known' ? knownFor(b, byId) : col === '@sphere' ? sphereNames(b).join(', ') : col === '@last' ? lastHeard(b) :
+        col === 'phase' ? phase(b, now) : rowsAt(b, col).map(function (r) { return plain(r.value, byId); }).join(', ');
+    };
+    var key = f.sort || (k.kind === 'situation' ? 'starts' : '@last'), dir = f.sort ? (f.desc ? -1 : 1) : key === '@last' ? -1 : 1;
     rows.sort(function (a, b) {
-      var x = key ? text(a, key) : '', y = key ? text(b, key) : '';
+      var x = text(a, key), y = text(b, key);
       if (x !== y) { if (!x) return 1; if (!y) return -1; return (x < y ? -1 : 1) * dir; }
       return String(a.name || a.id).localeCompare(String(b.name || b.id));
     });
     var head = function (col, label) { return '<th scope="col"><button class="link" data-explore-sort="' + esc(col) + '">' + esc(label) + (key === col && f.sort ? (f.desc ? ' ↓' : ' ↑') : '') + '</button></th>'; };
-    var out = '<div id="explore-rows"><p class="muted">' + rows.length + ' of ' + k.mine.length + ' ' + esc(plural(k.kind, k.mine.length)) + (rows.length > 200 ? ', the first 200 shown' : '') + '</p>';
+    var out = '<div id="explore-rows"><p class="muted">' + rows.length + ' of ' + k.mine.length + ' ' + esc(k.kind ? plural(k.kind, k.mine.length) : 'people and things') + (rows.length > 200 ? ', the first 200 shown' : '') + '</p>';
     if (!rows.length) return out + '</div>';
-    out += '<table class="explore"><thead><tr>' + head('@name', 'name') + c.cols.map(function (col) { return head(col, col); }).join('') + '</tr></thead><tbody>';
+    out += '<table class="explore"><thead><tr>' + head('@name', 'Name') + head('@kind', 'Kind') + head('@known', 'Known for') + head('@sphere', 'Sphere') + head('@last', 'Last heard') +
+      c.cols.map(function (col) { return head(col, col); }).join('') + '</tr></thead><tbody>';
     rows.slice(0, 200).forEach(function (b) {
-      out += '<tr>' + cell('name', '<a href="#body/' + esc(b.id) + '">' + esc(b.name || b.id) + '</a>') + c.cols.map(function (col) {
-        if (col === 'phase') return cell(col, esc(phase(b, now)));
-        return cell(col, rowsAt(b, col).map(function (r) {
-          var t = esc(clip(ownClock(plain(r.value, byId)), 80)), low = typeof r.conf === 'number' && r.conf < 80;
-          var inner = r.value && typeof r.value === 'object' && typeof r.value.ref === 'string' ? '<a href="#body/' + esc(r.value.ref) + '">' + t + '</a>' : t;
-          return '<span class="v' + (low ? ' low' : '') + '" title="' + esc(whence(r)) + '">' + inner + '</span>';
-        }).join(', '));
-      }).join('') + '</tr>';
+      var heard = lastHeard(b);
+      out += '<tr>' + cell('Name', '<a class="who" href="#body/' + esc(b.id) + '">' + icon(b.kind) + ' ' + esc(b.name || b.id) + '</a>') + cell('Kind', esc(cap(b.kind))) +
+        cell('Known for', esc(clip(knownFor(b, byId), 90))) + cell('Sphere', sphereNames(b).map(function (n) { return '<span class="pill">' + esc(n) + '</span>'; }).join(' ')) +
+        cell('Last heard', heard ? '<span class="mut">' + fmtTime(heard) + '</span>' : '') + c.cols.map(function (col) {
+          if (col === 'phase') return cell(col, esc(phase(b, now)));
+          return cell(col, rowsAt(b, col).map(function (r) {
+            var t = esc(clip(ownClock(plain(r.value, byId)), 80)), low = typeof r.conf === 'number' && r.conf < 80;
+            var inner = r.value && typeof r.value === 'object' && typeof r.value.ref === 'string' ? '<a href="#body/' + esc(r.value.ref) + '">' + t + '</a>' : t;
+            return '<span class="v' + (low ? ' low' : '') + '" title="' + esc(whence(r)) + '">' + inner + '</span>';
+          }).join(', '));
+        }).join('') + '</tr>';
     });
     return out + '</tbody></table></div>';
   }
   function exploreTable(state, f, now) {
     state = state || {}; f = f || exploreFilter;
-    var byId = index(state), k = exploreKind(state, f), c = exploreCols(k);
+    var k = exploreKind(state, f), c = exploreCols(k);
     var seenSrc = Object.create(null), seenBy = Object.create(null);
     k.mine.forEach(function (b) { allRows(b).forEach(function (x) { var s = srcOf(x.r); if (s) seenSrc[s] = true; if (x.r.by) seenBy[x.r.by] = true; }); });
-    var spheresHere = [['sphere/home', 'Home']].concat((state.bodies || []).filter(function (b) { return b.kind === 'sphere' && b.id !== 'sphere/home'; }).map(function (b) { return [b.id, b.name || b.id]; }));
     var pick = function (name, label, values, cur, none) {
       return '<label class="field">' + label + ' <select data-explore="' + name + '">' + (none === false ? '' : '<option value="">' + (none || 'any') + '</option>') +
         values.map(function (v) { var val = Array.isArray(v) ? v[0] : v, txt = Array.isArray(v) ? v[1] : v; return '<option value="' + esc(val) + '"' + (String(val) === String(cur) ? ' selected' : '') + '>' + esc(txt) + '</option>'; }).join('') + '</select></label> ';
     };
-    var out = '<div id="explore-table"><p class="kinds">' + Object.keys(k.kinds).sort(function (a, b) { return k.kinds[b] - k.kinds[a]; }).map(function (kd) {
-      return '<button data-explore-kind="' + esc(kd) + '"' + (kd === k.kind ? ' class="on"' : '') + '>' + esc(plural(kd, k.kinds[kd])) + ' ' + k.kinds[kd] + '</button>';
-    }).join(' ') + '</p><p>' +
-      '<label class="field">name <input data-explore="find" value="' + esc(f.find || '') + '" placeholder="any"></label> ' +
+    var chips = '<button type="button" class="chip" data-explore-kind="" aria-pressed="' + !k.kind + '">Everyone and everything ' + (state.bodies || []).length + '</button>' +
+      Object.keys(k.kinds).sort(function (a, b) { return k.kinds[b] - k.kinds[a] || (a < b ? -1 : 1); }).map(function (kd) {
+        return '<button type="button" class="chip" data-explore-kind="' + esc(kd) + '" aria-pressed="' + (kd === k.kind) + '">' + esc(cap(plural(kd, k.kinds[kd]))) + ' ' + k.kinds[kd] + '</button>';
+      }).join('');
+    return '<div id="explore-table"><div class="chips kinds" role="group" aria-label="Kind">' + chips + '</div>' + searchCard(null, f.find) +
+      '<details class="more"><summary>More filters</summary><p>' +
       (k.kind === 'situation' ? pick('phase', 'phase', [['open', 'open'], ['past', 'past'], ['all', 'all']], f.phase || 'open', false) : '') +
-      pick('sphere', 'sphere', spheresHere, f.sphere) +
       pick('source', 'a value from', Object.keys(seenSrc).sort(), f.source) +
       pick('by', 'said by', Object.keys(seenBy).sort(), f.by) +
       pick('conf', 'a value under', [['95', '95 confidence'], ['80', '80 confidence']], f.conf) +
       pick('since', 'a value since', [['1', 'a day ago'], ['7', 'a week ago'], ['30', 'a month ago']], f.since) +
       pick('has', '', [['has', 'has'], ['lacks', 'lacks']], f.has || 'has', false) + pick('attr', '', c.attrs, f.attr, 'any attribute') +
-      '</p>' + exploreRows(state, f, now) + '</div>';
-    return out;
+      '</p></details>' + card('Recently changed', exploreRows(state, f, now), { icon: 'clock' }) + '</div>';
   }
 
   // the parts: what each last did, by its own record, and for each reader
@@ -1135,60 +1162,86 @@
   // asked of the ship on a press, never on a refresh, since it folds
   // every body. Counts by source and status say how often each source
   // is taken back; a source's id lists everything that one message gave
-  var factsFilter = { source: '', source_id: '', by: '', attr: '', kind: '', status: '', since: '', offset: 0 };
+  var factsFilter = { about: '', source: '', source_id: '', by: '', attr: '', kind: '', status: '', from: '', to: '', since: '', offset: 0 };
   // struck: a retraction the owner made, apart from the ship's own
   // housekeeping, which on ricsul was most of what was taken back
   // (version 134)
   var STATUSES = ['live', 'superseded', 'expired', 'retracted', 'struck', 'future'];
-  function factsQuery(f, now) {
-    now = now || new Date().toISOString();
-    return Object.keys(f).filter(function (k) { return k !== 'offset' && f[k]; }).map(function (k) {
-      var v = k === 'since' ? new Date(Date.parse(now) - Number(f[k]) * 86400000).toISOString() : f[k];
-      return encodeURIComponent(k) + '=' + encodeURIComponent(v);
-    }).concat(['offset=' + (f.offset || 0), 'limit=100']).join('&');
+  var STATUS_WORDS = { live: 'Live only', superseded: 'Replaced', expired: 'Expired', retracted: 'Retired by the ship', struck: 'Struck by you', future: 'Not yet true' };
+  // About is a name or an id: the page names the subject the ship wants
+  function subjectOf(about, state) {
+    var t = String(about).trim(), low = t.toLowerCase(), bodies = (state && state.bodies) || [];
+    var byId = bodies.filter(function (b) { return b.id === t; })[0];
+    if (byId) return byId.id;
+    var named = bodies.filter(function (b) { return String(b.name || '').toLowerCase() === low || (b.aliases || []).some(function (a) { return String(a).toLowerCase() === low; }); });
+    return named.length ? named[0].id : t;
   }
-  function factsRows(ans, state) {
-    if (!ans) return '<p class="muted">Pick what to see and press show.</p>';
-    if (ans.error) return '<p class="bad">' + esc(ans.error) + '</p>';
+  function factsQuery(f, now, state) {
+    now = now || new Date().toISOString();
+    var day = /^\d{4}-\d\d-\d\d$/, pairs = [];
+    Object.keys(f).forEach(function (k) {
+      if (k === 'offset' || k === 'about' || k === 'from' || k === 'to' || !f[k]) return;
+      if (k === 'since' && day.test(f.from || '')) return;
+      pairs.push([k, k === 'since' ? new Date(Date.parse(now) - Number(f[k]) * 86400000).toISOString() : f[k]]);
+    });
+    if (day.test(f.from || '')) pairs.push(['since', f.from + 'T00:00:00Z']);
+    if (day.test(f.to || '')) pairs.push(['until', f.to + 'T23:59:59Z']);
+    if (String(f.about || '').trim()) pairs.push(['subject', subjectOf(f.about, state)]);
+    return pairs.map(function (x) { return encodeURIComponent(x[0]) + '=' + encodeURIComponent(x[1]); }).concat(['offset=' + (f.offset || 0), 'limit=100']).join('&');
+  }
+  function factsRows(ans, state, sphere) {
+    if (!ans) return card('Facts', '<p class="muted">Pick what to see and press Search.</p>', { icon: 'note' });
+    if (ans.error) return card('Facts', '<p class="bad">' + esc(ans.error) + '</p>', { icon: 'note' });
     var byId = index(state), out = '';
     var src = ans.by_source || {}, total = function (k) { return Object.keys(src[k]).reduce(function (n, x) { return n + src[k][x]; }, 0); };
     var kinds = Object.keys(src).sort(function (a, b) { return total(b) - total(a); });
+    var counts = '';
     if (kinds.length) {
-      out += thead(['source'].concat(STATUSES.map(function (x) { return x === 'retracted' ? 'retired by the ship' : x === 'struck' ? 'struck by you' : x; }), ['you struck'])) + kinds.map(function (k) {
+      counts += thead(['source'].concat(STATUSES.map(function (x) { return x === 'retracted' ? 'retired by the ship' : x === 'struck' ? 'struck by you' : x; }), ['you struck'])) + kinds.map(function (k) {
         var c = src[k], all = total(k);
         return '<tr>' + cell('source', esc(k || '(none)')) + STATUSES.map(function (x) { return cell(x, String(c[x] || 0)); }).join('') +
           cell('you struck', all ? Math.round(100 * (c.struck || 0) / all) + '%' : '') + '</tr>';
       }).join('') + '</tbody></table>';
     }
     var who = ans.by || {}, ws = Object.keys(who).sort(function (a, b) { return who[b] - who[a]; });
-    if (ws.length) out += '<p class="muted">by ' + ws.map(function (w) { return esc(w) + ' ' + who[w]; }).join(' \u00b7 ') + '</p>';
-    var rows = ans.rows || [], from = ans.offset || 0;
-    out += '<p class="muted">' + (rows.length ? (from + 1) + ' to ' + (from + rows.length) + ' of ' : '') + (ans.total || 0) + ' facts, newest recorded first</p>';
+    if (ws.length) counts += '<p class="muted">by ' + ws.map(function (w) { return esc(w) + ' ' + who[w]; }).join(' \u00b7 ') + '</p>';
+    if (counts) out += '<details class="more"><summary>Counts by source and writer</summary><div class="scroll">' + counts + '</div></details>';
+    var all = ans.rows || [], from = ans.offset || 0, rows = all;
+    if (sphere) rows = all.filter(function (r) { return byId[r.subject] && inSphere(byId[r.subject], sphere, byId); });
+    out += '<p class="muted">' + (all.length ? (from + 1) + ' to ' + (from + all.length) + ' of ' : '') + (ans.total || 0) + ' facts, newest recorded first</p>';
+    if (sphere && rows.length < all.length) out += '<p class="hint">Narrowed to ' + esc(wcName(state, sphere)) + ': the page hid ' + (all.length - rows.length) + ' of the ' + all.length + ' rows read, which belong to other spheres.</p>';
     if (rows.length) {
-      out += thead(['recorded', 'body', 'attribute', 'value', 'status', 'source', 'by', 'conf']) + rows.map(function (r) {
-        var s = r.source || {};
-        return '<tr>' + cell('recorded', fmtTime(r.seen)) + cell('body', '<a href="#body/' + esc(r.subject) + '">' + esc(r.name || r.subject) + '</a>') +
-          cell('attribute', esc(r.attr)) + cell('value', esc(clip(plain(r.value, byId), 80))) + cell('status', badge(r.class || r.status)) +
-          cell('source', '<button class="link" data-facts-source="' + esc((s.kind || '') + '|' + (s.id || '')) + '" title="everything from this source">' + esc(clip((s.kind || '') + (s.id ? ' ' + s.id : ''), 60)) + '</button>') +
-          cell('by', esc(r.by || '')) + cell('conf', String(r.conf)) + '</tr>';
-      }).join('') + '</tbody></table>';
-      out += '<p>' + (from > 0 ? '<button data-facts-page="-1">newer</button>' : '') + (from + rows.length < (ans.total || 0) ? '<button data-facts-page="1">older</button>' : '') + '</p>';
+      out += '<div class="scroll">' + thead(['Fact', 'From', 'Sure', 'When', '']) + rows.map(function (r) {
+        var s = r.source || {}, live = r.status === 'live', val = r.value;
+        return '<tr>' + cell('Fact', '<a href="#body/' + esc(r.subject) + '">' + esc(r.name || r.subject) + '</a> <b>' + esc(r.attr) + '</b> ' + esc(clip(ownClock(plain(val, byId)), 80)) + (live ? '' : ' ' + badge(r.class || r.status))) +
+          cell('From', '<button class="link" data-facts-source="' + esc((s.kind || '') + '|' + (s.id || '')) + '" title="everything from this source">' + esc(clip((s.kind || '') + (s.id ? ' ' + s.id : ''), 60)) + '</button>' + (r.by && r.by !== s.kind ? '<span class="sec">, ' + esc(r.by) + '</span>' : '')) +
+          cell('Sure', '<span class="sec">' + esc(String(r.conf)) + '%</span>') + cell('When', '<span class="sec">' + fmtTime(r.seen) + '</span>') +
+          cell('', live ? (notTrue(r.subject, r.attr, val, true) + ' <button type="button" class="btn s q" data-private="' + esc(r.id) + '" data-keep="1">Keep private</button>') : '') + '</tr>';
+      }).join('') + '</tbody></table></div>';
     }
-    return out;
+    if (all.length) out += '<p>' + (from > 0 ? '<button data-facts-page="-1">newer</button>' : '') + (from + all.length < (ans.total || 0) ? '<button data-facts-page="1">older</button>' : '') + '</p>';
+    return card((ans.total || 0) + ' fact' + (ans.total === 1 ? '' : 's'), out, { icon: 'note' });
   }
-  function factsCard(state, ans, f) {
+  function factsCard(state, ans, f, sphere) {
     state = state || {}; f = f || factsFilter;
     var kinds = Object.keys((state.bodies || []).reduce(function (m, b) { m[b.kind] = true; return m; }, {})).sort();
-    var sel = function (name, label, values, cur) {
-      return '<label class="field">' + label + ' <select data-facts="' + name + '"><option value="">any</option>' + values.map(function (v) {
-        var val = Array.isArray(v) ? v[0] : v, txt = Array.isArray(v) ? v[1] : v;
-        return '<option value="' + esc(val) + '"' + (String(val) === String(cur) ? ' selected' : '') + '>' + esc(txt) + '</option>';
-      }).join('') + '</select></label> ';
-    };
-    var box = function (name, label) { return '<label class="field">' + label + ' <input data-facts="' + name + '" value="' + esc(f[name] || '') + '" placeholder="any"></label> '; };
-    return '<div id="facts-card"><p>' + box('source', 'source') + box('source_id', 'source id') + box('by', 'said by') + box('attr', 'attribute') +
-      sel('kind', 'of a', kinds, f.kind) + sel('status', 'status', STATUSES, f.status) + sel('since', 'recorded since', [['1', 'a day ago'], ['7', 'a week ago'], ['30', 'a month ago']], f.since) +
-      '<button data-facts-show="1">show</button></p><div id="facts-rows">' + factsRows(ans, state) + '</div></div>';
+    var seenSrc = Object.create(null), seenBy = Object.create(null);
+    (state.bodies || []).forEach(function (b) { allRows(b).forEach(function (x) { var k = srcOf(x.r); if (k) seenSrc[k] = true; if (x.r.by) seenBy[x.r.by] = true; }); });
+    // a value picked earlier stays offered, whatever the state now holds
+    var opts = function (list, cur) { return (cur && list.indexOf(cur) < 0 ? list.concat([cur]) : list).sort(); };
+    var any = function (label, list) { return [['', label]].concat(list.map(function (v) { return Array.isArray(v) ? v : [v, v]; })); };
+    var sel = function (name, label, values, cur, anyWord) { return wcField(label, wcSelect(name, any(anyWord || 'Any', values), cur, 'data-facts="' + name + '"')); };
+    var grid = '<div class="g4 form">' +
+      wcField('About', wcInput('about', 'text', f.about || '', 'Anyone', 'data-facts="about" list="facts-bodies" autocomplete="off"')) +
+      sel('attr', 'Attribute', opts(knownAttrs(state), f.attr), f.attr) + sel('by', 'Filed by', opts(Object.keys(seenBy), f.by), f.by, 'Anyone') + sel('source', 'Source', opts(Object.keys(seenSrc), f.source), f.source) +
+      wcField('From', wcInput('from', 'date', f.from || '', '', 'data-facts="from"')) + wcField('To', wcInput('to', 'date', f.to || '', '', 'data-facts="to"')) +
+      wcField('Show', wcSelect('status', [['', 'Live and history']].concat(STATUSES.map(function (x) { return [x, STATUS_WORDS[x]]; })), f.status || '', 'data-facts="status"')) +
+      '<div class="fbtn">' + wcBtn('Search', 'data-facts-show="1"', 'p') + '</div></div>';
+    var more = '<details class="more"><summary>More filters</summary><div class="g4 form">' +
+      wcField('Source id', wcInput('source_id', 'text', f.source_id || '', 'any', 'data-facts="source_id"')) +
+      wcField('Of a', wcSelect('kind', [['', 'Any']].concat(kinds), f.kind || '', 'data-facts="kind"')) +
+      wcField('Recorded since', wcSelect('since', [['', 'Any'], ['1', 'A day ago'], ['7', 'A week ago'], ['30', 'A month ago']], f.since || '', 'data-facts="since"')) + '</div></details>';
+    return '<div id="facts-card"><section class="card">' + grid + more + wcDatalist('facts-bodies', state) + '</section><div id="facts-rows">' + factsRows(ans, state, sphere) + '</div></div>';
   }
   function searchResults(ans) {
     if (!ans) return '';
@@ -1209,39 +1262,57 @@
     }
     return out;
   }
+  // the one search field: it narrows the table as you type, and Enter
+  // (or the button) asks the ship's own search too, for facts and actions
   function searchCard(ans, q) {
-    return '<div id="explore-search"><p><input data-search="q" value="' + esc(q || '') + '" placeholder="search bodies, facts, actions\u2026" aria-label="search orrery"> ' +
-      '<button data-search-go="1">search</button></p><div id="search-results">' + searchResults(ans) + '</div></div>';
+    return '<div id="explore-search"><div class="cmd">' + icon('search') + '<input data-explore="find" data-search="q" value="' + esc(q || '') + '" placeholder="Name, alias, email, phone or any fact" aria-label="Search" autocomplete="off">' +
+      '<button type="button" class="btn s" data-search-go="1">Search facts too</button></div><div id="search-results">' + searchResults(ans) + '</div></div>';
   }
-  function prepCard(p) {
-    if (!p) return '';
+  // the prep card: who is in it, what is owed and what is waited on, each
+  // a lead-in and a line. It is always a card, so a press of Prep me
+  // shows an answer even when the ship has nothing to say
+  function prepCard(p, id) {
+    p = p || {};
     var parts = p.participants || [], wait = p.waiting_on_them || [], owe = p.owe_them || [];
-    if (!parts.length && !wait.length && !owe.length) return '';
-    var out = '<div class="card" id="body-prep"><h2>Prep dossier</h2>';
+    var open = '<section class="card" id="body-prep"' + (id ? ' data-id="' + esc(id) + '"' : '') + '><header>' + icon('spark') + '<h2>Prep</h2></header>';
+    if (!parts.length && !wait.length && !owe.length) return open + '<p class="muted">Nothing to prepare yet: no people, nothing owed and nothing waited on.</p></section>';
+    var out = open;
     if (parts.length) {
-      out += '<h3>People</h3><ul>' + parts.map(function (x) {
+      out += '<p><b>People.</b> ' + parts.map(function (x) {
         var meta = [x.relationship, x.employer, x.status].filter(Boolean).join(' \u00b7 ');
-        return '<li><a href="#body/' + esc(x.id) + '">' + esc(x.name || x.id) + '</a>' + (meta ? ' <span class="muted">' + esc(meta) + '</span>' : '') + '</li>';
-      }).join('') + '</ul>';
+        return '<a href="#body/' + esc(x.id) + '">' + esc(x.name || x.id) + '</a>' + (meta ? ' <span class="muted">' + esc(meta) + '</span>' : '');
+      }).join(', ') + '.</p>';
     }
-    if (owe.length) {
-      out += '<h3>You owe / open</h3><ul>' + owe.map(function (x) { return '<li>' + esc(x.title || '') + '</li>'; }).join('') + '</ul>';
-    }
-    if (wait.length) {
-      out += '<h3>Waiting on them</h3><ul>' + wait.map(function (x) { return '<li>' + fmtValue(x.value) + ' <span class="muted">since ' + fmtTime(x.since) + '</span></li>'; }).join('') + '</ul>';
-    }
-    return out + '</div>';
+    if (owe.length) out += '<p class="sec"><b>You owe.</b> ' + owe.map(function (x) { return esc(x.title || ''); }).join('; ') + '.</p>';
+    if (wait.length) out += '<p class="sec"><b>Waiting on them.</b> ' + wait.map(function (x) { return fmtValue(x.value) + ' <span class="muted">since ' + fmtTime(x.since) + '</span>'; }).join('; ') + '.</p>';
+    return out + '<p class="hint">Made from ' + parts.length + ' ' + (parts.length === 1 ? 'person' : 'people') + ' and ' + (owe.length + wait.length) + ' open ' + (owe.length + wait.length === 1 ? 'item' : 'items') + '.</p></section>';
   }
-  function radarCard(r) {
-    if (!r) return '';
-    var sw = r.stale_waiting || [], ss = r.stale_situations || [], st = r.stale_tasks || [], rn = r.upcoming_renewals || [];
-    if (!sw.length && !ss.length && !st.length && !rn.length) return '';
-    var out = '<div id="radar-card">';
-    if (sw.length) out += '<details class="look"><summary>' + sw.length + ' overdue waiting-on</summary><ul>' + sw.map(function (x) { return '<li><a href="#body/' + esc(x.id) + '">' + esc(x.name || x.id) + '</a>: ' + esc(x.waiting_on || '') + ' <span class="muted">since ' + fmtTime(x.since) + '</span></li>'; }).join('') + '</ul></details>';
-    if (ss.length) out += '<details class="look"><summary>' + ss.length + ' quiet situation' + (ss.length === 1 ? '' : 's') + ' (14+ days)</summary><ul>' + ss.map(function (x) { return '<li><a href="#body/' + esc(x.id) + '">' + esc(x.name || x.id) + '</a> <span class="muted">last activity ' + fmtTime(x.last_activity) + '</span></li>'; }).join('') + '</ul></details>';
-    if (st.length) out += '<details class="look"><summary>' + st.length + ' stale approved task' + (st.length === 1 ? '' : 's') + ' (7+ days)</summary><ul>' + st.map(function (x) { return '<li>' + esc(x.title || '') + ' <span class="muted">since ' + fmtTime(x.last_change) + '</span></li>'; }).join('') + '</ul></details>';
-    if (rn.length) out += '<details class="look"><summary>' + rn.length + ' upcoming renewal' + (rn.length === 1 ? '' : 's') + '</summary><ul>' + rn.map(function (x) { return '<li><a href="#body/' + esc(x.id) + '">' + esc(x.name || x.id) + '</a> <span class="muted">renews ' + esc(x.renews_on || '') + (x.amount ? ' \u00b7 ' + esc(x.amount) : '') + '</span></li>'; }).join('') + '</ul></details>';
-    return out + '</div>';
+  // what the ship's radar says is waiting too long, quiet, forgotten or
+  // about to renew, as four cards in two columns. A card with nothing says
+  // so in a line; before the answer each says it is reading. The row
+  // helpers are the World area's, drawn below.
+  function radarCard(r, st, now) {
+    var wait = !r, nowT = Date.parse(wcIso(now));
+    r = r || {};
+    var sw = r.stale_waiting || [], ss = r.stale_situations || [], tasks = r.stale_tasks || [], rn = r.upcoming_renewals || [];
+    var ago = function (iso) { var t = Date.parse(iso); return isNaN(t) ? 0 : Math.max(1, Math.round((nowT - t) / 86400000)); };
+    var days = function (n) { return n ? n + (n === 1 ? ' day' : ' days') : ''; };
+    var link = function (x) { return '<a href="#body/' + esc(x.id) + '">' + esc(x.name || x.id) + '</a>'; };
+    var none = function (t) { return wait ? 'Reading what the ship knows\u2026' : t; };
+    return '<div class="g2">' +
+      card('Waiting too long', wcRows(sw.map(function (x) {
+        var who = wcName(st, x.waiting_on || '');
+        return wcRow('w', link(x), 'Waiting on ' + esc(who) + (x.since ? ' for ' + days(ago(x.since)) : ''), wcBtn('Draft a chaser', 'data-chase="' + esc(x.id) + '" data-who="' + esc(who) + '" data-name="' + esc(x.name || x.id) + '"', 's'));
+      }), none('Nothing has waited too long.'))) +
+      card('Gone quiet', wcRows(ss.map(function (x) {
+        return wcRow('', link(x), 'Nothing heard for ' + days(ago(x.last_activity)), wcBtn('Say how it ended', 'data-outcome="' + esc(x.id) + '" data-name="' + esc(x.name || x.id) + '"', 's'));
+      }), none('Nothing has gone quiet.'))) +
+      card('Approved and forgotten', wcRows(tasks.map(function (x) {
+        return wcRow('w', esc(x.title || x.id), 'Approved, untouched for ' + days(ago(x.last_change)), wcBtn('Done', 'data-move="' + esc(x.id) + ':done"', 's') + wcBtn('Drop', 'data-move="' + esc(x.id) + ':dismissed"', 's d'));
+      }), none('Nothing approved is forgotten.'))) +
+      card('Renewing soon', wcRows(rn.map(function (x) {
+        return wcRow('a', link(x), esc([x.renews_on, x.amount, x.cadence].filter(Boolean).join(' \u00b7 ')), '<a class="btn s" href="#world/watches">Watch</a>');
+      }), none('Nothing renews soon.'))) + '</div>';
   }
 
   var render = { fmtTime: fmtTime, when: when,
@@ -2267,6 +2338,8 @@
   var WLABEL = [['situations', 'Situations'], ['everything', 'People and things'], ['watches', 'Watches'], ['map', 'Map'], ['graph', 'Graph'], ['facts', 'Facts'], ['look', 'Needs a look'], ['tidy', 'Tidy']];
   // the tabs that read the state, and so can be looked at as of an earlier time
   var WASOF = dict({ situations: 1, everything: 1, graph: 1 });
+  // the tabs that can be narrowed to one sphere, in the page
+  var WSPHERE = dict({ situations: 1, everything: 1, map: 1, graph: 1, facts: 1 });
   // the tab a route draws: the screen and the tab shown are one
   function worldTabFor(r) { var t = r && r.tab; return t && WVIEW[t] ? t : 'everything'; }
   FIRST_TAB.world = 'situations';
@@ -2286,6 +2359,11 @@
   NEEDS.bodies = function () { return ['/state']; };
   NEEDS.body = function (id) { return ['/body/' + seg(id), '/state']; };
 
+  // the state with only the bodies of one sphere in it
+  function sphereOnly(st, sphere) {
+    var byId = index(st || {});
+    return Object.assign({}, st, { bodies: ((st && st.bodies) || []).filter(function (b) { return inSphere(b, sphere, byId); }) });
+  }
   function worldHead(asOf) {
     return '<div class="bar"><h1>World</h1><span class="grow"></span>' +
       (asOf ? '' : wcBtn('Record a fact', 'data-new-fact="1"') + wcBtn('New', 'data-new-body="1"', 'p')) + '</div>';
@@ -2294,12 +2372,21 @@
   function knownThen(st) {
     return Object.assign({}, st, { bodies: ((st && st.bodies) || []).filter(function (b) { return Object.keys(b.attrs || {}).some(function (k) { return attrRows(b, k).length; }); }) });
   }
-  // look back: a date and time and a button, since each position costs the ship a full read
-  function asOfBar(asOf) {
-    return '<section class="card asof"><div class="bar"><b class="sm">As of</b>' +
+  // the spheres to choose from: Home, then each the ship has
+  function sphereOptions(st, cur) {
+    var list = [['sphere/home', 'Home']].concat(((st && st.bodies) || []).filter(function (b) { return b.kind === 'sphere' && b.id !== 'sphere/home'; }).map(function (b) { return [b.id, b.name || b.id]; }));
+    return '<select class="i" data-world-sphere="1" aria-label="Sphere"><option value="">All spheres</option>' + list.map(function (x) {
+      return '<option value="' + esc(x[0]) + '"' + (x[0] === cur ? ' selected' : '') + '>' + esc(x[1]) + '</option>';
+    }).join('') + '</select>';
+  }
+  // look back: a date and time and a button, since each position costs the ship a full read;
+  // the sphere choice sits beside it and narrows what is drawn, in the page
+  function asOfBar(asOf, tab, st, sphere) {
+    var back = WASOF[tab] ? '<b class="sm">As of</b>' +
       '<input class="i" type="datetime-local" data-asof="1" aria-label="Show the world as of" value="' + esc(asOf || '') + '">' +
-      wcBtn('Look back', 'data-asof-go="1"', 's') + (asOf ? wcBtn('Back to now', 'data-asof-now="1"', 's') : '') + '</div>' +
-      (asOf ? '<p class="hint">Showing the world as of ' + esc(asOf.replace('T', ' ')) + '. Things with no facts by then are left out. Nothing can be changed while you look back.</p>' : '') + '</section>';
+      wcBtn('Look back', 'data-asof-go="1"', 's') + (asOf ? wcBtn('Back to now', 'data-asof-now="1"', 's') : '') : '';
+    return '<section class="card asof"><div class="bar">' + (back || '<b class="sm">Sphere</b>') + '<span class="grow"></span>' + (WSPHERE[tab] ? sphereOptions(st, sphere) : '') + '</div>' +
+      (asOf && back ? '<p class="hint">Showing the world as of ' + esc(asOf.replace('T', ' ')) + '. Things with no facts by then are left out. Nothing can be changed while you look back.</p>' : '') + '</section>';
   }
 
   // open one that was closed again, or say how one ended
@@ -2308,10 +2395,10 @@
     return (p === 'closed' || p === 'cancelled' ? wcBtn('Reopen', 'data-reopen="' + esc(b.id) + '"', 's') : '') +
       (out ? '' : wcBtn('Say how it ended', 'data-outcome="' + esc(b.id) + '" data-name="' + esc(b.name || b.id) + '"', 's'));
   }
-  function worldSituations(st, iso, looking) {
+  function worldSituations(st, iso, looking, sphere) {
     var byId = index(st), mine = [], theirs = [], coming = [], over = [], month = new Date(Date.parse(iso) - 30 * 86400000).toISOString();
     (st.bodies || []).forEach(function (b) {
-      if (b.kind !== 'situation') return;
+      if (b.kind !== 'situation' || !inSphere(b, sphere, byId)) return;
       var ph = phase(b, iso);
       if (PAST[ph]) { var end = timeOf(b, 'ended') || timeOf(b, 'ends') || ''; if (!end || end >= month) over.push([b, end]); return; }
       if (rowsAt(b, 'waiting-on').length) theirs.push(b); else if (ph === 'upcoming') coming.push(b); else mine.push(b);
@@ -2409,57 +2496,85 @@
     });
     return out + '</svg></div>';
   }
-  function worldMap(geo, st, kind) {
-    var fs = geo && Array.isArray(geo.features) ? geo.features : [];
-    var keep = kind && kind !== 'all' ? { type: 'FeatureCollection', features: fs.filter(function (f) { return f && f.properties && f.properties.kind === kind; }) } : geo;
+  function worldMap(geo, st, kind, sphere) {
+    var byId = index(st || {}), fs = geo && Array.isArray(geo.features) ? geo.features : [];
+    var mine = function (f) { var id = f && f.properties && f.properties.orrery; return !sphere || !!(id && byId[id] && inSphere(byId[id], sphere, byId)); };
+    var inKind = function (f) { return !kind || kind === 'all' || (f && f.properties && f.properties.kind === kind); };
+    var keep = { type: 'FeatureCollection', features: fs.filter(function (f) { return mine(f) && inKind(f); }) };
     var chips = [['all', 'Everything'], ['situation', 'Situations'], ['place', 'Places'], ['area', 'Areas']].map(function (c) {
       return '<button type="button" class="chip" data-map-kind="' + c[0] + '" aria-pressed="' + ((kind || 'all') === c[0]) + '">' + c[1] + '</button>';
     }).join('');
-    var shown = (keep && keep.features) || [], on = Object.create(null);
+    var shown = keep.features, on = Object.create(null);
     fs.forEach(function (f) { if (f && f.properties && f.properties.orrery) on[f.properties.orrery] = true; });
     var list = shown.filter(function (f) { return f && f.geometry && f.geometry.type === 'Point'; }).map(function (f) {
       var p = f.properties || {};
       return wcRow(p.kind === 'situation' ? 'i:situation' : 'i:place', esc(p.name || p.orrery || ''), [esc(p.kind || ''), p.time ? fmtTime(p.time) : '', esc(p.note || '')].filter(Boolean).join(' \u00b7 '), '', p.orrery ? '#body/' + p.orrery : '');
     });
-    var missing = ((st && st.bodies) || []).filter(function (b) { return (b.kind === 'place' || (b.kind === 'situation' && !PAST[phase(b)] && rowsAt(b, 'location').length)) && !on[b.id]; }).slice(0, 12);
+    var missing = ((st && st.bodies) || []).filter(function (b) { return (b.kind === 'place' || (b.kind === 'situation' && !PAST[phase(b)] && rowsAt(b, 'location').length)) && !on[b.id] && inSphere(b, sphere, byId); }).slice(0, 12);
+    // a place is looked up for every place at once: the ship has a route to run its lookups, and none for one place
+    var gap = missing.map(function (b) {
+      if (b.kind !== 'place') return wcRow('i:situation', esc(b.name || b.id), 'No point known yet.', '', '#body/' + b.id);
+      var addr = rowsAt(b, 'address').map(function (r) { return plain(r.value, byId); }).filter(Boolean)[0];
+      return wcRow('i:place', '<a href="#body/' + esc(b.id) + '">' + esc(b.name || b.id) + '</a>', addr ? 'Address: ' + esc(clip(addr, 80)) + '. No point known for it yet.' : 'No address yet',
+        wcBtn('Look it up', 'data-map-lookup="' + esc(b.id) + '"', 's') + wcBtn(addr ? 'Fix the address' : 'Add the address', 'data-new-fact="1" data-about="' + esc(b.id) + '" data-attr="address"', 's'));
+    });
     return '<div id="map-all" class="stack">' + card('Map', '<div class="map-body">' + mapSvg(keep) + '</div><p class="hint">Circles are places, diamonds are open situations, shapes are zones. Drawn here with no outside map tiles, so no map company learns where you look. A new place shows within five minutes.</p>',
       { id: 'map-card', icon: 'place', right: '<span class="chips">' + chips + '</span>' }) +
       (list.length ? card('On the map', wcRows(list, ''), { icon: 'world' }) : '') +
-      (missing.length ? card('Not on the map', wcRows(missing.map(function (b) { return wcRow('i:' + (b.kind === 'place' ? 'place' : 'situation'), esc(b.name || b.id), 'No point known yet.', '', '#body/' + b.id); }), ''), { icon: 'place' }) : '') + '</div>';
+      (gap.length ? card('Missing from the map', wcRows(gap, '') + '<p class="hint">Look it up asks the ship to run its place lookups now, for every place that lacks a point, not just one. It needs the Mapbox token for a point or the Brave Search key for an address, both set in Settings; without them nothing is found.</p>', { id: 'map-missing', icon: 'place' }) : '') + '</div>';
   }
 
-  function worldGraph(st) {
-    var n = (st.bodies || []).length;
-    return '<section class="card"><div class="graph-bar"><input id="graph-find" placeholder="find a body by name" aria-label="find a body">' +
-      Object.keys(KIND_COLORS).map(function (k) {
-        return '<label class="box"><input type="checkbox" data-kind="' + k + '"' + (DEFAULT_HIDDEN[k] ? '' : ' checked') + '> <i class="dot" style="background:' + KIND_COLORS[k] + '"></i>' + esc(k) + '</label>';
-      }).join('') + '<label class="box"><input type="checkbox" id="graph-past"> past situations</label>' +
-      '<span class="muted">tap a body to centre on it; drag to move, pinch or wheel to zoom</span><span class="muted" id="graph-alone"></span></div>' +
-      '<div class="graph"><canvas id="graph" aria-label="the bodies and their connections"></canvas><aside id="graph-pane" class="card">' + emptyPane() + '</aside></div>' +
-      (n ? '' : '<p class="muted">Nothing observed yet.</p>') + '</section>';
+  // the quick kinds: all of them, or one alone; which is on follows what is hidden
+  var GRAPH_CHIPS = [['all', 'All kinds'], ['person', 'People'], ['place', 'Places'], ['situation', 'Situations']];
+  function graphChipOn(k, hidden) {
+    var shown = Object.keys(KIND_COLORS).filter(function (x) { return !hidden[x]; });
+    return k === 'all' ? shown.length === Object.keys(KIND_COLORS).length : shown.length === 1 && shown[0] === k;
   }
-  function worldTidy(st, gone) {
-    var t = tidyCard(st, true, gone);
-    return (t === '<div id="tidy"></div>' ? card('Tidy', '<div id="tidy"></div><p class="muted">No likely duplicates and nothing without a connection.</p>', { icon: 'activity' }) : t) +
-      card('The clean-up that runs twice a day', '<p class="sm sec">It turns repeated situations into activities, reads people out of titles, proposes merges, runs the merges you approved, moves future facts to the schedule and closes what is over. Settings keeps its limits.</p><div style="margin-top:8px">' + wcBtn('Run it now', 'data-reconcile="1"', 's') + '</div>', { icon: 'activity' });
+  function worldGraph(st, hidden) {
+    var n = (st.bodies || []).length;
+    hidden = hidden || DEFAULT_HIDDEN;
+    var chips = '<span class="chips">' + GRAPH_CHIPS.map(function (c) {
+      return '<button type="button" class="chip" data-graph-kinds="' + c[0] + '" aria-pressed="' + graphChipOn(c[0], hidden) + '">' + c[1] + '</button>';
+    }).join('') + '</span>';
+    return card('Graph', '<div class="graph-bar"><input id="graph-find" placeholder="find a body by name" aria-label="find a body">' +
+      '<span class="muted">tap a body to centre on it; drag to move, pinch or wheel to zoom</span><span class="muted" id="graph-alone"></span></div>' +
+      '<details class="more"><summary>More kinds</summary><div class="graph-bar">' + Object.keys(KIND_COLORS).map(function (k) {
+        return '<label class="box"><input type="checkbox" data-kind="' + k + '"' + (DEFAULT_HIDDEN[k] ? '' : ' checked') + '> <i class="dot" style="background:' + KIND_COLORS[k] + '"></i>' + esc(k) + '</label>';
+      }).join('') + '<label class="box"><input type="checkbox" id="graph-past"> past situations</label></div></details>' +
+      '<div class="graph"><canvas id="graph" aria-label="the bodies and their connections"></canvas><aside id="graph-pane" class="card">' + emptyPane() + '</aside></div>' +
+      (n ? '' : '<p class="muted">Nothing observed yet.</p>'), { icon: 'share', right: chips });
+  }
+  // what the last clean-up did, in words, from the record the page holds
+  function cleanWords(rc) {
+    var n = function (k, one, many) { var v = rc[k] || 0; return v ? v + ' ' + (v === 1 ? one : many) : ''; };
+    var bits = [n('times', 'time row fixed', 'time rows fixed'), (rc.activities || []).length ? 'activities made: ' + (rc.activities || []).join(', ') : '', n('people_made', 'person made', 'people made'),
+      n('participants', 'participant added', 'participants added'), n('proposed', 'merge proposed', 'merges proposed'), n('merged', 'merged', 'merged'), n('retired', 'retired', 'retired'), n('pruned', 'pruned', 'pruned')].filter(Boolean);
+    return 'Last ran ' + fmtTime(rc.at) + '. ' + (bits.length ? bits.join(', ') : 'It had nothing to do') + '.';
+  }
+  function worldTidy(st, gone, clean) {
+    return tidyCard(st, true, gone) +
+      card('The clean-up that runs twice a day', '<p class="sm sec">' + (clean && clean.at ? esc(cleanWords(clean)) : 'The page holds no record of the last run yet. Run it now and the Settings page lists what it did.') + '</p>' +
+        '<p class="hint">It turns repeated situations into activities, reads people out of titles, proposes merges, runs the merges you approved, moves future facts to the schedule and closes what is over. Settings keeps its limits.</p><div style="margin-top:8px">' + wcBtn('Run it now', 'data-reconcile="1"', 's') + '</div>', { icon: 'activity' });
   }
   function worldLook(st, acts, rec, verdicts, iso) {
-    return card('Needs a look', '<div id="look">' + needsLook(st, acts, rec, verdicts, iso) + '</div><div id="radar-slot"></div>', { icon: 'eye' }) +
-      card('The parts', '<div id="parts">' + partsCard(rec, verdicts) + '</div>', { icon: 'job' });
+    return '<div id="radar-slot">' + radarCard(null, st, iso) + '</div>' +
+      '<details class="card fold"><summary>Tallies and everything else that needs a look</summary><div id="look">' + needsLook(st, acts, rec, verdicts, iso) + '</div></details>' +
+      '<details class="card fold"><summary>The parts</summary><div id="parts">' + partsCard(rec, verdicts) + '</div></details>';
   }
   function worldTab(tab, data, now) {
     data = data || {};
     var st = data.state || { bodies: [], actions: [] }, iso = wcIso(now);
     tab = tab && WVIEW[tab] ? tab : 'everything';
-    var out = '<div class="wc">' + worldHead(data.asOf) + (WASOF[tab] ? asOfBar(data.asOf) : '');
-    if (tab === 'situations') out += worldSituations(st, iso, !!data.asOf);
-    else if (tab === 'everything') out += card('Search', searchCard(null, ''), { icon: 'search' }) + card('What the ship knows', exploreTable(st, exploreFilter, iso), { icon: 'world' });
+    var sphere = data.sphere || '';
+    var out = '<div class="wc">' + worldHead(data.asOf) + (WASOF[tab] || WSPHERE[tab] ? asOfBar(data.asOf, tab, st, sphere) : '');
+    if (tab === 'situations') out += worldSituations(st, iso, !!data.asOf, sphere);
+    else if (tab === 'everything') out += exploreTable(st, Object.assign({}, exploreFilter, { sphere: sphere }), iso);
     else if (tab === 'watches') out += worldWatches(data.watches, st);
-    else if (tab === 'map') out += worldMap(data.map, st, data.mapKind);
-    else if (tab === 'graph') out += worldGraph(st);
-    else if (tab === 'facts') out += card('Facts, where they came from', factsCard(st, data.facts, factsFilter), { icon: 'note' });
+    else if (tab === 'map') out += worldMap(data.map, st, data.mapKind, sphere);
+    else if (tab === 'graph') out += worldGraph(st, data.hidden);
+    else if (tab === 'facts') out += factsCard(st, data.facts, factsFilter, sphere);
     else if (tab === 'look') { var ex = data.ex || {}; out += worldLook(st, data.acts || [], Object.assign({}, ex.records || {}, { trail: ex.trail || {} }), ex.verdicts || {}, iso); }
-    else out += worldTidy(st, data.gone);
+    else out += worldTidy(st, data.gone, data.clean);
     return out + '</div>';
   }
 
@@ -2481,31 +2596,39 @@
     var named = index(st);
     return card('Open actions', wcRows(v.actions.map(function (a) { return wcRow(a.status === 'proposed' ? 'w' : 'a', namedText(a.title, named), esc(a.kind || ''), badge(a.status || ''), '#inbox'); }), ''), { icon: 'inbox' });
   }
+  // what is known now: each current value, where it came from and how sure,
+  // with Not true to strike it and Edit to file another
   function thingFacts(v, st) {
     var attrs = Object.keys(v.attrs || {}).sort(), named = index(st), out;
     if (!attrs.length) out = '<p class="muted">No current facts.</p>';
     else {
-      out = '<div class="scroll">' + thead(['attribute', 'value', 'since', 'by', 'source']);
+      out = '<div class="scroll">' + thead(['Attribute', 'Value', 'From', '']);
       attrs.forEach(function (a) {
         attrRows(v, a).forEach(function (r) {
-          out += '<tr>' + cell('attribute', esc(a)) + cell('value', namedValue(r.value, named) + notTrue(v.id, a, r.value)) + cell('since', fmtTime(r.at)) + cell('by', byWho(r.by, st)) + cell('source', source(r.source)) + '</tr>';
+          var from = srcOf(r) || r.by || '', edit = typeof r.value === 'string' || (r.value && typeof r.value === 'object' && typeof r.value.ref === 'string');
+          out += '<tr>' + cell('Attribute', esc(a)) + cell('Value', namedValue(r.value, named)) +
+            cell('From', '<span class="sec" title="' + esc(whence(r)) + '">' + esc(from) + (typeof r.conf === 'number' ? ', ' + r.conf + '%' : '') + '</span>') +
+            cell('', notTrue(v.id, a, r.value, true) + (edit ? ' ' + wcBtn('Edit', 'data-new-fact="1" data-about="' + esc(v.id) + '" data-attr="' + esc(a) + '" data-value="' + esc(plain(r.value, {}) ) + '"', 's q') : '')) + '</tr>';
         });
       });
       out += '</tbody></table></div>';
     }
     return card('What is known now', out, { id: 'thing-facts', icon: 'note', right: wcBtn('Record a fact', 'data-new-fact="1" data-about="' + esc(v.id) + '"', 's') });
   }
+  // the timeline: newest first as the ship lists them, a dot each, what was
+  // replaced or struck crossed out. A live one can be taken back or kept private
   function thingTimeline(v, st) {
     var named = index(st), out;
     if (!v.observations || !v.observations.length) out = '<p class="muted">Nothing recorded yet.</p>';
     else {
-      out = '<div class="scroll">' + thead(['at', 'attribute', 'value', 'status', 'by', 'source', '']);
-      v.observations.forEach(function (o) {
-        out += '<tr class="' + esc(o.status) + '">' + cell('at', fmtTime(o.at)) + cell('attribute', esc(o.attr)) + cell('value', namedValue(o.value, named)) +
-          cell('status', badge(o.status) + (o.note ? ' <span class="muted">' + esc(o.note) + '</span>' : '')) + cell('by', esc(o.by || '')) + cell('source', source(o.source)) +
-          cell('', o.status === 'live' ? '<button class="btn s d" data-retract="' + esc(o.id) + '">Take it back</button>' : '') + '</tr>';
-      });
-      out += '</tbody></table></div>';
+      out = '<div class="tl">' + v.observations.map(function (o) {
+        var live = o.status === 'live', struck = o.status === 'retracted' && /^struck by the owner/.test(o.note || '');
+        var why = String(o.note || '').replace(/^struck by the owner:?\s*/, '');
+        var said = live ? '' : struck ? ' You struck this' + (why ? ': ' + esc(why) : '') + '.' : ' ' + badge(o.status) + (o.note ? ' <span class="muted">' + esc(o.note) + '</span>' : '');
+        var btns = live ? ' <button type="button" class="lnk" data-retract="' + esc(o.id) + '">Take back</button> <button type="button" class="lnk" data-private="' + esc(o.id) + '" data-keep="1">Keep private</button>' :
+          struck ? ' <button type="button" class="lnk" data-undo-strike="1" data-subject="' + esc(v.id) + '" data-attr="' + esc(o.attr) + '" data-value="' + esc(typeof o.value === 'string' ? o.value : (o.value && o.value.ref) || '') + '">Undo</button>' : '';
+        return '<div' + (live ? '' : ' class="old"') + '><b>' + esc(o.attr) + '</b> <span class="v">' + namedValue(o.value, named) + '</span><div class="xs mut">' + fmtTime(o.at) + ', ' + source(o.source) + (o.by && o.by !== (o.source || {}).kind ? ', ' + esc(o.by) : '') + '.' + said + btns + '</div></div>';
+      }).join('') + '</div>';
     }
     return card('Timeline', out, { icon: 'clock' });
   }
@@ -2536,14 +2659,24 @@
     var rows = attrRows(v, 'note').concat(attrRows(v, 'notes')).map(function (r) { return '<p>' + esc(clip(plain(r.value, {}), 600)) + ' <span class="muted">' + esc(r.by || '') + ' ' + fmtTime(r.at) + '</span></p>'; });
     return card('Notes', (rows.length ? rows.join('') : '<p class="muted">No notes.</p>') + instructBox(v.id, '', 'Tell the ship what is wrong or what to do about ' + (v.name || v.id)), { icon: 'note' });
   }
+  // the rest, as buttons: merge and the names open their panels under the row
   function thingMore(v, st) {
     var same = ((st && st.bodies) || []).filter(function (b) { return b.kind === v.kind && b.id !== v.id; }).slice(0, 500);
     var als = (v.aliases || []).map(function (a) { return '<span class="alias">' + esc(a) + '<button type="button" class="small" data-unalias="' + esc(a) + '" data-id="' + esc(v.id) + '" aria-label="remove the alias ' + esc(a) + '">&times;</button></span>'; }).join(' ');
-    return card('More', '<p class="sm">' + (als ? 'Also known as ' + als : 'No other names.') + '</p>' +
-      (same.length ? '<div class="bar" style="margin-top:8px"><select class="i" data-merge-into="1" aria-label="Fold this into"><option value="">Fold this into\u2026</option>' + same.map(function (b) { return '<option value="' + esc(b.id) + '">' + esc((b.name || b.id) + ' (' + b.id + ')') + '</option>'; }).join('') + '</select>' +
-        wcBtn('Merge', 'data-merge-this="' + esc(v.id) + '"', 's') + '</div><p class="hint">Moves its facts and links, then removes this one. There is no undo.</p>' : '') +
-      '<div class="bar" style="margin-top:8px"><a class="btn s" href="' + API + '/body/' + esc(seg(v.id)) + '" download="' + esc(String(v.id).replace(/\//g, '-')) + '.json">Download</a>' +
-      wcBtn('Delete', 'data-delete-body="' + esc(v.id) + '" data-name="' + esc(v.name || v.id) + '"', 's d') + '</div>');
+    return card('More', '<div class="chips">' + (same.length ? wcBtn('Merge into another', 'data-open-panel="merge"', 's') : '') + wcBtn('Names and aliases', 'data-open-panel="alias"', 's') +
+      '<a class="btn s" href="' + API + '/body/' + esc(seg(v.id)) + '" download="' + esc(String(v.id).replace(/\//g, '-')) + '.json">Download</a>' +
+      wcBtn('Delete', 'data-delete-body="' + esc(v.id) + '" data-name="' + esc(v.name || v.id) + '"', 's d') + '</div>' +
+      (same.length ? '<div data-more-panel="merge" hidden><div class="bar" style="margin-top:8px"><select class="i" data-merge-into="1" aria-label="Fold this into"><option value="">Fold this into\u2026</option>' + same.map(function (b) { return '<option value="' + esc(b.id) + '">' + esc((b.name || b.id) + ' (' + b.id + ')') + '</option>'; }).join('') + '</select>' +
+        wcBtn('Merge', 'data-merge-this="' + esc(v.id) + '"', 's') + '</div><p class="hint">Moves its facts and links, then removes this one. There is no undo.</p></div>' : '') +
+      '<div data-more-panel="alias" hidden><p class="sm" style="margin-top:8px">' + (als ? 'Also known as ' + als : 'No other names.') + '</p></div>');
+  }
+  // the buttons at the head of a page: prep and a word to the ship for what is open, closing or reopening
+  function thingHead(v) {
+    var id = esc(v.id), name = esc(v.name || v.id), ph = v.kind === 'situation' ? phase(v) : '';
+    var tell = wcBtn('Tell it something', 'data-tell="' + id + '"', '');
+    if (!ph) return tell;
+    if (thingOpen(v)) return wcBtn('Prep me', 'data-prep-me="' + id + '"', '') + tell + wcBtn('Close it', 'data-outcome="' + id + '" data-name="' + name + '"', '');
+    return tell + endBtns(v, attrRows(v, 'outcome').length);
   }
   function thingPage(tab, v, st, extra) {
     st = st || {}; extra = extra || {};
@@ -2552,8 +2685,8 @@
     var sharing = '<div class="card" id="body-sharing" data-id="' + id + '"><h2>Sharing</h2><p class="muted">Loading who this is shared with.</p></div>';
     if (!all) return '<div class="wc">' + ({ facts: thingFacts(v, st), timeline: thingTimeline(v, st), prep: prep, pages: thingPages(v), notes: thingNotes(v), sharing: sharing }[tab]) + '</div>';
     var ph = v.kind === 'situation' ? phase(v) : '';
-    var head = '<div class="bar"><a class="btn q" href="#world" aria-label="Back to World">' + icon('back') + '</a><div><div class="kick">' + esc(v.kind) + (v.ship ? ', ' + esc(v.ship) : '') + '</div><h1>' + esc(v.name || v.id) + '</h1></div>' +
-      (ph ? wcPill(ph, ph === 'under way' ? 'a' : '') : '') + '<span class="grow"></span>' + (ph ? endBtns(v, attrRows(v, 'outcome').length) : '') + '<span class="muted mono xs">' + id + '</span></div>';
+    var head = '<div class="bar"><a class="btn q" href="#world" aria-label="Back to World">' + icon('back') + '</a><div><div class="kick">' + esc(v.kind) + (v.ship ? ', ' + esc(v.ship) : '') + ' <span class="mono">' + id + '</span></div><h1>' + esc(v.name || v.id) + '</h1></div>' +
+      (ph ? wcPill(ph, ph === 'under way' ? 'a' : '') : '') + '<span class="grow"></span>' + thingHead(v) + '</div>';
     return '<div class="wc">' + head + '<div class="cols"><div class="col">' + (v.kind === 'situation' ? thingStanding(v, st) : '') + prep + thingActions(v, st) + thingFacts(v, st) + thingTimeline(v, st) + '</div>' +
       '<div class="col">' + thingWho(v, st) + thingPages(v) + sharing + thingNotes(v) + thingMore(v, st) + '</div></div></div>';
   }
@@ -3925,9 +4058,9 @@
   function fetchFacts() {
     var slot = document.getElementById('facts-rows');
     if (slot) slot.innerHTML = '<p class="muted">Reading the facts\u2026</p>';
-    api('/rows?' + factsQuery(factsFilter)).then(function (a) { factsHeld = a; })
+    api('/rows?' + factsQuery(factsFilter, undefined, lastState)).then(function (a) { factsHeld = a; })
       .catch(function (e) { factsHeld = { error: String(e.message || e) }; })
-      .then(function () { var el = document.getElementById('facts-rows'); if (el) el.innerHTML = factsRows(factsHeld, lastState); });
+      .then(function () { var el = document.getElementById('facts-rows'); if (el) el.innerHTML = factsRows(factsHeld, lastState, worldSphere); });
   }
   // the explorer's filters redraw its rows from the answer held; a new
   // kind redraws its controls too. Nothing is fetched
@@ -4033,7 +4166,7 @@
   // that follows comes back (each costs the ship seconds)
   function working(b, what) { b.disabled = true; b.dataset.was = b.textContent; b.textContent = what + '\u2026'; say(what + '\u2026'); }
   function settled(b, what) {
-    var li = b.closest('li');
+    var li = b.closest('li') || b.closest('.row');
     if (li) { li.classList.add('done'); b.remove(); li.insertAdjacentHTML('beforeend', ' <span class="muted">' + what + '</span>'); }
     say(what);
   }
@@ -4145,7 +4278,7 @@
   function bodySharingCard(v, state, shares, priv) {
     v = v || {}; shares = obj(shares);
     var people = shipPeople(state), everyone = ((state && state.bodies) || []).filter(function (b) { return b.kind === 'person' && b.id !== 'person/me'; });
-    var out = '<div class="card sh" id="body-sharing" data-id="' + esc(v.id) + '"><h2>Sharing</h2>';
+    var out = '<div class="card sh" id="body-sharing" data-id="' + esc(v.id) + '"><h2>Sharing</h2>', cut = out.length, said = [];
     if (v.kind === 'sphere') {
       var ppl = shPeople(shModel(state, shares), v.id);
       out += ppl.length ? '<p>This sphere is shared with ' + ppl.map(function (p) { return esc(p.name); }).join(', ') + '.</p>' + shRows(ppl.map(function (p) { return shPersonRow(v.id, p); })) : '<p class="muted">Not shared.</p>';
@@ -4157,6 +4290,7 @@
       var bw = obj(obj(shares.shares)[v.id]);
       var sitWith = obj(obj(shares.situation_shares)[v.id]);
       var bs = Object.keys(bw).filter(function (s) { return !Object.keys(sitWith).some(function (p) { return obj(sitWith[p]).ship === s; }); });
+      if (bs.length) said.push('Shared alone with ' + bs.map(function (x) { return esc(nameOfShip(x, state)) + ' (' + (bw[x] === 'edit' ? 'can edit' : 'read only') + ')'; }).join(', ') + '.');
       out += bs.length ? '<p>Shared alone with ' + bs.map(function (s) {
         return esc(nameOfShip(s, state)) + ' <span class="muted">' + (bw[s] === 'edit' ? 'can edit' : 'read only') + refusedText(shares, v.id, s) + '</span> <button type="button" class="btn s d" data-unshare-body="' + esc(v.id) + '" data-ship="' + esc(s) + '">Stop</button>';
       }).join('; ') + '</p>' : '';
@@ -4166,6 +4300,7 @@
     if (v.kind === 'situation') {
       var rows = (function (r) { return !r ? [] : Array.isArray(r) ? r : [r]; })((v.attrs || {})['shared-with']);
       var how = obj(obj(shares.situation_shares)[v.id]);
+      if (rows.length) said.push('Shared with ' + rows.map(function (r) { return bodyLink(r.value && r.value.ref, state); }).join(', ') + ', just this situation.');
       out += '<h3>Shared with, just this situation</h3>';
       out += rows.length ? '<ul>' + rows.map(function (r) {
         var p = r.value && r.value.ref, e = obj(how[p]);
@@ -4175,7 +4310,7 @@
       if (everyone.length) out += '<div id="share-situation-form"><p><label class="field">share with ' + personPicker('who', everyone) + '</label> ' +
         '<button type="button" class="btn s p" data-share-situation="' + esc(v.id) + '">Add</button></p></div>';
     }
-    if (v.id === 'person/me') out += '<p class="muted">Your own record is not shared on its own.</p>';
+    if (v.id === 'person/me') { said.push('Your own record is not shared on its own.'); out += '<p class="muted">Your own record is not shared on its own.</p>'; }
     // a body in a shared sphere: the owner's own rows may be kept back
     var shared = Object.keys(obj(shares.sphere_shares)).filter(function (s) { return Object.keys(obj(shares.sphere_shares[s])).length; });
     var filed = (function (r) { return !r ? [] : Array.isArray(r) ? r : [r]; })((v.attrs || {}).sphere).map(function (r) { return r.value && r.value.ref; });
@@ -4187,6 +4322,7 @@
         if (a === 'twin' || a === 'sphere') return;
         (function (r) { return !r ? [] : Array.isArray(r) ? r : [r]; })(v.attrs[a]).forEach(function (r) { if (r && r.obs && String(r.by || '').charAt(0) !== '~') own.push({ a: a, r: r }); });
       });
+      said.push('In a shared sphere: your rows go to who you share it with.');
       out += '<h3>In a shared sphere</h3><p class="muted">Your rows go to who you share it with. Keep one to yourself and it never goes.</p>';
       out += own.length ? '<ul>' + own.map(function (x) {
         var kept = ids.indexOf(x.r.obs) >= 0;
@@ -4194,7 +4330,8 @@
           '<button type="button" class="btn s" data-private="' + esc(x.r.obs) + '" data-keep="' + (kept ? '0' : '1') + '">' + (kept ? 'share it' : 'keep to myself') + '</button></li>';
       }).join('') + '</ul>' : '<p class="muted">No rows of yours here.</p>';
     }
-    return out + '</div>';
+    // the card is a line and a button; the controls open under it, in full
+    return out.slice(0, cut) + '<p class="sm sec">' + (said.length ? said.join(' ') : 'Not shared.') + '</p><details class="share-more"><summary class="btn s">Share with someone</summary>' + out.slice(cut) + '</details></div>';
   }
   function fillReins(force) {
     var slot = document.getElementById('reins-slot');
@@ -4232,21 +4369,24 @@
       if (now) now.innerHTML = setTemplates(t);
     }).catch(function () {});
   }
-  function fillBodyPrep() {
+  function fillBodyPrep(pressed) {
     var slot = document.getElementById('body-prep');
     if (!slot || !slot.dataset.id) return;
     var id = slot.dataset.id;
     api('/body/' + seg(id) + '/prep').then(function (p) {
       var now = document.getElementById('body-prep');
-      if (now && now.dataset.id === id) now.outerHTML = prepCard(p);
-    }).catch(function () {});
+      if (now && now.dataset.id === id) now.outerHTML = prepCard(p, id);
+    }).catch(function (e) {
+      var now = document.getElementById('body-prep');
+      if (pressed && now) now.innerHTML = '<p class="bad">The ship could not make the dossier: ' + esc(e.message) + '</p>';
+    });
   }
   function fillRadar() {
     var slot = document.getElementById('radar-slot');
     if (!slot) return;
     api('/radar').then(function (r) {
       var now = document.getElementById('radar-slot');
-      if (now) now.innerHTML = radarCard(r);
+      if (now) now.innerHTML = radarCard(r, drawnState());
     }).catch(function () {});
   }
   function fillBodySharing() {
@@ -4255,7 +4395,11 @@
     var id = slot.dataset.id;
     Promise.all([api('/body/' + seg(id)), api('/shares'), api('/private')]).then(function (d) {
       var now = document.getElementById('body-sharing');
-      if (now && now.dataset.id === id) now.outerHTML = bodySharingCard(d[0], lastState, d[1], d[2]);
+      if (!now || now.dataset.id !== id) return;
+      var wasOpen = !!now.querySelector('details.share-more[open]');
+      now.outerHTML = bodySharingCard(d[0], lastState, d[1], d[2]);
+      var fresh = document.getElementById('body-sharing'), more = fresh && fresh.querySelector('details.share-more');
+      if (wasOpen && more) more.open = true;
     }).catch(function () { /* the card keeps its words */ });
   }
   // after a share moves: the view again, and the body card
@@ -5074,7 +5218,7 @@
   function isFilterControl(el) {
     if (!el) return false;
     if (el.id === 'graph-find' || el.id === 'graph-past') return true;
-    return !!(el.dataset && (el.dataset.explore !== undefined || el.dataset.facts !== undefined || el.dataset.kind !== undefined || el.dataset.search !== undefined ||
+    return !!(el.dataset && (el.dataset.explore !== undefined || el.dataset.facts !== undefined || el.dataset.kind !== undefined || el.dataset.search !== undefined || el.dataset.worldSphere !== undefined ||
       el.dataset.inboxSel !== undefined || el.dataset.inboxPick !== undefined || el.dataset.barMode !== undefined || el.dataset.barGo !== undefined || el.dataset.shFind !== undefined));
   }
   view.addEventListener('input', function (e) {
@@ -5113,6 +5257,11 @@
     });
   }
   view.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.target && e.target.dataset && e.target.dataset.facts !== undefined && e.target.tagName === 'INPUT') {
+      e.preventDefault();
+      factsFilter.offset = 0;
+      fetchFacts();
+    }
     if (e.key === 'Enter' && e.target && e.target.dataset && e.target.dataset.search === 'q') {
       e.preventDefault();
       runSearch();
@@ -5135,7 +5284,7 @@
         var kv = b.dataset.factsSource.split('|');
         factsFilter.source = kv[0]; factsFilter.source_id = kv.slice(1).join('|');
         var card = document.getElementById('facts-card');
-        if (card) card.outerHTML = factsCard(lastState, null, factsFilter);
+        if (card) card.outerHTML = factsCard(lastState, null, factsFilter, worldSphere);
       }
     }
     fetchFacts();
@@ -5967,6 +6116,8 @@
   // ---- area: world ----
   // looking back: the state as of an earlier time, held while World is open
   var worldAsOf = null, mapKind = 'all', mapHeld = null;
+  // the sphere World is narrowed to, '' for all; it filters in the page and is kept while World is open
+  var worldSphere = '';
   function findState(d) {
     var l = Array.isArray(d) ? d : [d];
     for (var i = 0; i < l.length; i++) if (l[i] && Array.isArray(l[i].bodies)) return l[i];
@@ -5988,11 +6139,15 @@
     }
     var tab = worldTabFor(v.r), st = findState(d) || { bodies: [], actions: [] };
     if (!WASOF[tab]) worldAsOf = null;
-    var data = { state: worldAsOf ? worldAsOf.state : st, asOf: worldAsOf ? worldAsOf.at : '', gone: tidyGone };
+    var data = { state: worldAsOf ? worldAsOf.state : st, asOf: worldAsOf ? worldAsOf.at : '', gone: tidyGone, sphere: worldSphere };
     if (tab === 'watches') data.watches = d[0];
     if (tab === 'map') { mapHeld = d[0]; data.map = d[0]; data.mapKind = mapKind; }
     if (tab === 'facts') data.facts = factsHeld;
+    if (tab === 'graph') data.hidden = graphView.hidden;
+    if (tab === 'graph' && worldSphere) data.state = sphereOnly(data.state, worldSphere);
     if (tab === 'look') { data.acts = d[1]; data.ex = d[2]; }
+    // what the last clean-up did, from a record the page already holds
+    if (tab === 'tidy') data.clean = (todayHeld && todayHeld.reconcile_last) || (extrasHeld && extrasHeld[1] && extrasHeld[1].records && extrasHeld[1].records.reconcile_last) || null;
     // the graph drawn already takes a new state in place: a redraw would
     // drop the hand on it and the find box's words
     if (tab === 'graph' && drawn === v.here && document.getElementById('graph') && !worldAsOf) { mountGraph(data.state); return true; }
@@ -6004,6 +6159,14 @@
   DRAW.world = drawWorld;
   // leaving World ends a look back
   window.addEventListener('hashchange', function () { if (worldAsOf && route(location.hash).area !== 'world') worldAsOf = null; });
+  window.addEventListener('hashchange', function () { if (worldSphere && route(location.hash).area !== 'world') { worldSphere = ''; exploreFilter.sphere = ''; } });
+  // the sphere choice narrows what is drawn, from the answers held
+  view.addEventListener('change', function (e) {
+    var el = e.target;
+    if (!el || !el.dataset || el.dataset.worldSphere === undefined) return;
+    worldSphere = el.value; exploreFilter.sphere = worldSphere; dirty = false;
+    redrawKept();
+  });
   // the datetime-local value is the reader's clock; the ship wants UTC
   function asOfIso(local) { var t = new Date(local); return isNaN(t.getTime()) ? '' : t.toISOString().replace(/\.\d+Z$/, 'Z'); }
   // drawn again from the answer held, as when a move to a view seen before is made
@@ -6024,9 +6187,11 @@
     return Object.keys(m).sort();
   }
   var DLG_ERR = '<p class="bad" id="dlg-err" role="alert" hidden></p>';
-  function factDialog(about) {
-    openDialog('Record a fact', '<div class="form">' + wcField('About', wcInput('about', 'text', about || '', 'a name or an id', 'list="dlg-bodies" autocomplete="off"')) +
-      '<div class="f2">' + wcField('Attribute', wcInput('attr', 'text', '', 'needs, location, phone', 'list="dlg-attrs" autocomplete="off"')) + wcField('Value', wcInput('value', 'text', '', 'text, a date, or a person or place id')) + '</div>' +
+  // about, and an attribute or a value to start from: Edit and Fix the address open it so
+  function factDialog(about, attr, value) {
+    openDialog(value ? 'Edit a fact' : 'Record a fact', '<div class="form">' + wcField('About', wcInput('about', 'text', about || '', 'a name or an id', 'list="dlg-bodies" autocomplete="off"')) +
+      '<div class="f2">' + wcField('Attribute', wcInput('attr', 'text', attr || '', 'needs, location, phone', 'list="dlg-attrs" autocomplete="off"')) + wcField('Value', wcInput('value', 'text', value || '', 'text, a date, or a person or place id')) + '</div>' +
+      (value ? '<p class="hint">This files the new value. If the old one is wrong, strike it with Not true.</p>' : '') +
       '<div class="f2">' + wcField('True since', wcInput('since', 'date')) + wcField('How sure', wcSelect('conf', [['100', 'Certain'], ['80', 'Fairly sure'], ['50', 'A guess']], '100')) + '</div>' +
       wcDatalist('dlg-bodies', lastState) + '<datalist id="dlg-attrs">' + knownAttrs(lastState).map(function (a) { return '<option value="' + esc(a) + '"></option>'; }).join('') + '</datalist>' + DLG_ERR + '</div>',
       [{ label: 'Record it', attr: 'data-fact-save' }, { label: 'Cancel', attr: 'data-close' }]);
@@ -6185,7 +6350,42 @@
     var b = e.target.closest && e.target.closest('button');
     if (!b) return;
     var ds = b.dataset;
-    if (ds.newFact) factDialog(ds.about);
+    if (ds.newFact) factDialog(ds.about, ds.attr, ds.value);
+    else if (ds.chase) {
+      working(b, 'drafting');
+      post('/instruct', { text: 'Draft a short message chasing ' + ds.who + ' about ' + ds.name + '.', about: [ds.chase], apply: false }).then(function (d) {
+        unsettled(b);
+        var n = ((d && d.actions) || []).length;
+        say(n ? 'proposed: see the inbox' : String((d && d.reply) || 'answered'));
+        if (n) later();
+      }).catch(function (e) { unsettled(b); oops(e); });
+    } else if (ds.mapLookup) {
+      // the ship has one route for its lookups and it runs them all; it cannot look up a single place
+      working(b, 'asking');
+      post('/geocode/wake', {}).then(function () { unsettled(b); say('the ship is running its place lookups for every place; the map updates when it finishes'); setTimeout(refresh, 15000); }).catch(function (e) { unsettled(b); oops(e); });
+    } else if (ds.undoStrike) {
+      working(b, 'undoing');
+      api('/corrections').then(function (list) {
+        var c = (Array.isArray(list) ? list : []).filter(function (x) { return x.subject === ds.subject && x.attr === ds.attr && String(x.value) === ds.value; })[0];
+        if (!c) throw new Error('the ship holds no strike on that value to take back');
+        return api('/corrections/' + seg(c.id), { method: 'DELETE' });
+      }).then(function () { say('taken back: the value may be written again'); later(); }).catch(function (e) { unsettled(b); oops(e); });
+    } else if (ds.openPanel) {
+      var panel = view.querySelector('[data-more-panel="' + ds.openPanel + '"]');
+      if (panel) panel.hidden = !panel.hidden;
+    } else if (ds.prepMe) {
+      var slot = document.getElementById('body-prep');
+      if (slot) { slot.innerHTML = '<p class="muted">Putting the dossier together\u2026</p>'; fillBodyPrep(true); }
+    } else if (ds.tell) {
+      var box = Array.prototype.filter.call(view.querySelectorAll('[data-instruct-text]'), function (t) { return t.dataset.instructText.indexOf(ds.tell + '|') === 0; })[0];
+      if (box) { box.scrollIntoView({ block: 'center' }); box.focus(); }
+    } else if (ds.graphKinds) {
+      var only = ds.graphKinds;
+      graphView.hidden = {};
+      if (only !== 'all') Object.keys(KIND_COLORS).forEach(function (k) { if (k !== only) graphView.hidden[k] = true; });
+      Array.prototype.forEach.call(view.querySelectorAll('[data-graph-kinds]'), function (c) { c.setAttribute('aria-pressed', String(graphChipOn(c.dataset.graphKinds, graphView.hidden))); });
+      unmountGraph(); mountGraph(graphState);
+    }
     else if (ds.newBody) bodyDialog();
     else if (ds.filePage) pageDialog(ds.body);
     else if (ds.reopen) reopen(ds.reopen, b);

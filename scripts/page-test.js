@@ -178,8 +178,8 @@ const mintedHtml = render.keys(keyRows, { kinds: {} }, { id: 'n3w', name: 'phone
 ok('a minted token is shown once, escaped, with copy and dismiss', mintedHtml.includes('<code id="token">n3w.s3cr3t&lt;x&gt;</code>') && mintedHtml.includes('data-copy="token"') && mintedHtml.includes('data-dismiss-token'));
 ok('a minted token card sits above the table and is shown once', mintedHtml.indexOf('id="token"') < mintedHtml.indexOf('<th scope="col">Name</th>') && !render.keys(keyRows, { kinds: {} }, null).includes('n3w.s3cr3t'));
 ok('every table has a head row and labels each cell with its column, for the stacked phone layout',
-  body.includes('<table><thead><tr><th scope="col">attribute</th>') && body.includes('<td data-label="value"><a href="#body/place/johns-machine-shop"')
-  && body.includes('<td data-label="at">' + T('2026-09-17T02:10:00Z') + '</td>') && body.includes('<td data-label="">' + '<button class="btn s d" data-retract="3-c"')
+  body.includes('<table><thead><tr><th scope="col">Attribute</th>') && body.includes('<td data-label="Value"><a href="#body/place/johns-machine-shop"')
+  && body.includes('<td data-label="From"><span class="sec"') && body.includes('data-retract="3-c"')
   && (body.match(/<td(?![^>]*data-label=)/g) || []).length === 0 && (keysHtml.match(/<td(?![^>]*data-label=)/g) || []).length === 0);
 ok('an empty key list says so and the form falls back to the five action kinds', render.keys([], { kinds: {} }).includes('No keys yet') && render.keys([], {}).includes('name="actions" value="calendar"'));
 const hostile = render.inbox([{ id: 'h1', kind: 'task', title: 'Call <b>the</b> shop', status: 'proposed', proposed: '2026-09-17T02:10:00Z', by: '<i>who</i>', about: [], history: [] }]);
@@ -225,7 +225,7 @@ ok('needs a look: a situation ended with no outcome, a value under 80 confidence
   look.includes('1 situation that waited on something ended in the last thirty days with no outcome') && look.includes('href="#body/situation/recital"') && !look.includes('situation/concert')
   && look.includes('1 value under 80 confidence') && look.includes('mail m9') && look.includes('the model answered 504') && look.includes('Mail the school'));
 ok('needs a look says so when nothing does', render.needsLook({ bodies: [] }, [], {}, {}, XNOW) === '<p class="muted">Nothing needs a look.</p>');
-const xt = function (f) { return render.exploreRows(xState, Object.assign({}, render.exploreFilter, f || {}), XNOW); };
+const xt = function (f) { return render.exploreRows(xState, Object.assign({}, render.exploreFilter, { kind: 'situation' }, f || {}), XNOW); };
 const open0 = xt();
 ok('the table opens on open situations, soonest first, with the phase and the attributes most of them carry',
   open0.includes('2 of 4 situations') && open0.indexOf('Book fair') < open0.indexOf('Swim meet') && !open0.includes('Recital')
@@ -240,8 +240,8 @@ const parts = render.partsCard(xRec, xVerdicts);
 ok('the parts: each one\'s last record in numbers and notes, and a reader\'s days by outcome',
   parts.includes('<strong>generator</strong>') && parts.includes('filed 3') && parts.includes('1 note') && parts.includes('2026-10-29: 12 items (12 stranger)'));
 const xHtml = render.worldTab('everything', { state: xState }) + render.worldTab('facts', { state: xState }) + render.worldTab('look', { state: xState, acts: xActs, ex: { records: xRec, verdicts: xVerdicts } }, XNOW);
-ok('each part of the old explorer has its tab', xHtml.includes('What the ship knows') && xHtml.includes('Facts, where they came from') && xHtml.includes('<h2>Needs a look')
-  && xHtml.includes('data-explore-kind="situation"') && xHtml.includes('data-explore="find"') && xHtml.includes('<h2>The parts'));
+ok('each part of the old explorer has its tab', xHtml.includes('Recently changed') && xHtml.includes('data-facts-show="1"') && xHtml.includes('<h2>Gone quiet</h2>') && xHtml.includes('<summary>The parts</summary>')
+  && xHtml.includes('data-explore-kind="situation"') && xHtml.includes('data-explore="find"') && xHtml.includes('id="parts"'));
 const fAns = { total: 150, offset: 0, limit: 100, by_source: { mail: { live: 2, retracted: 1, struck: 1 }, user: { live: 6 } }, by: { mail: 4, owner: 6 },
   rows: [{ id: 'r1', subject: 'person/kid', name: 'Kid', kind: 'person', attr: 'school', value: 'Elm', status: 'retracted', source: { kind: 'mail', id: 'm1' }, by: 'mail', conf: 90, seen: '2026-10-29T10:00:00Z' }] };
 const fHtml = render.factsRows(fAns, xState);
@@ -249,7 +249,7 @@ ok('the facts: counts by source and status with the share you struck apart from 
   fHtml.includes('25%') && fHtml.includes('struck by you') && fHtml.includes('retired by the ship') && fHtml.includes('by owner 6') && fHtml.includes('data-facts-source="mail|m1"') && fHtml.includes('1 to 1 of 150 facts') && fHtml.includes('data-facts-page="1"') && !fHtml.includes('data-facts-page="-1"'));
 ok('the facts are asked for with the filters set, the time as an instant, and the page',
   render.factsQuery({ source: 'mail', source_id: '', since: '7', offset: 100 }, XNOW) === 'source=mail&since=2026-10-23T12%3A00%3A00.000Z&offset=100&limit=100');
-ok('before any is asked for, the card says how', render.factsRows(null, xState).includes('press show') && render.factsCard(xState, null).includes('data-facts-show="1"'));
+ok('before any is asked for, the card says how', render.factsRows(null, xState).includes('press Search') && render.factsCard(xState, null).includes('data-facts-show="1"'));
 ok('seg encodes each segment and keeps the slash', render.seg('situation/2026-09-16 breakdown') === 'situation/2026-09-16%20breakdown');
 const gen = { enabled: true, url: 'https://openrouter.ai/api/v1', model: 'moonshotai/kimi-k3', api_key_set: true, reasoning: { effort: 'high' }, max_tokens: 32000, max_actions: 5, timezone: '', cooldown_minutes: 60, max_daily: 24, max_urgent: 5 };
 const genLast = { at: '2026-09-19T01:07:41Z', filed: 3, dropped: 1, skipped: false, notes: ['model note: the trip is stale'], usage: { cost: 0.0229, prompt_tokens: 6621, completion_tokens: 1404 }, seconds: 17, error: null, calls_today: 4, urgent_today: 1, month: '2026-09', spend_month_micro: 1234567 };
@@ -499,7 +499,7 @@ ok('the owner is offered as into only on a ship the other holds as its own, not 
 const tidy = render.tidyCard(tidyState, false);
 ok('the tidy section offers each duplicate a merge and each body with no connection a delete, names escaped',
   tidy.includes('data-merge="person/martyr" data-into="person/lena"') && tidy.includes('data-delete-body="org/lone"') && tidy.includes('Lone &lt;Co&gt;')
-  && !tidy.includes('data-delete-body="person/me"') && !tidy.includes('data-delete-body="place/home"') && tidy.includes('1 possible duplicate, 2 with no connection'));
+  && !tidy.includes('data-delete-body="person/me"') && !tidy.includes('data-delete-body="place/home"') && tidy.includes('<h2>Probably the same</h2>') && tidy.includes('<h2>Connected to nothing</h2>'));
 const prefs = render.settingsTab('assistant', { schema: { style: 'No em dashes.', preferences: ['Never a todo for attending'] }, reasons: [{ reason: 'never a todo for attending', count: 3 }, { reason: 'a refund, not a bill', count: 2 }] }, null);
 ok('the preferences card holds the style and one preference a line, and offers each reason not kept already',
   prefs.includes('No em dashes.</textarea>') && prefs.includes('Never a todo for attending</textarea>') && prefs.includes('data-prefer="a refund, not a bill"')
@@ -707,8 +707,8 @@ const radarHtml = render.radarCard({
   upcoming_renewals: [{ id: 'org/cloud', name: 'Cloud', renews_on: '2026-12-20', amount: '$99' }],
 });
 ok('prepCard and radarCard render dossier and radar alerts',
-  prepHtml.includes('Prep dossier') && prepHtml.includes('review deck')
-  && radarHtml.includes('overdue waiting-on') && radarHtml.includes('upcoming renewal'));
+  prepHtml.includes('<h2>Prep</h2>') && prepHtml.includes('review deck')
+  && radarHtml.includes('Roof') && radarHtml.includes('Cloud') && radarHtml.includes('data-chase="situation/s1"'));
 const tmplHtml = render.setTemplates({ trip: { name: 'Trip', steps: [{ title: 'Book' }, { title: 'Pack' }] } });
 const waitInbox = render.inbox([{ id: 'w1', kind: 'task', title: 'Pack bags', status: 'waiting', proposed: '', by: 'owner', about: [], payload: { depends_on: 'step-1' }, history: [] }]);
 ok('templatesCard renders templates and inbox shows waiting prerequisite',
@@ -1465,6 +1465,92 @@ ok('a long name without a space wraps', /\.sh h1[^}]*overflow-wrap: anywhere/.te
   ok('a thing page leaves a deleted body, and Not about this works from it', /ds\.deleteBody && viewNow\(\)\.name === 'body'/.test(src) && /else if \(ds\.browsingUnrelate\)/.test(src));
   ok('the held map and the look-back state are declared', /var worldAsOf = null, mapKind = 'all', mapHeld = null;/.test(src) && /hashchange', function \(\) \{ if \(worldAsOf/.test(src));
   ok('a look back stays on the tabs that say so', /if \(!WASOF\[tab\]\) worldAsOf = null;/.test(src));
+  // ---- round 2: World as the approved mockups draw it ----
+  const evAll = wt('everything');
+  ok('People and things opens on everyone and everything, with a chip for each kind', render.exploreFilter.kind === '' && /data-explore-kind="" aria-pressed="true">Everyone and everything \d+</.test(evAll) && evAll.includes('data-explore-kind="person"') && evAll.includes('data-explore-kind="situation"'));
+  ok('it is a Recently changed table of Name, Kind, Known for, Sphere and Last heard', evAll.includes('<h2>Recently changed</h2>') && ['Name', 'Kind', 'Known for', 'Sphere', 'Last heard'].every((h) => evAll.includes('>' + h + '</button></th>')) && evAll.includes('The van') && evAll.includes('Denver &lt;i&gt;trip&lt;/i&gt;'));
+  ok('one search field, which also asks the ship for facts and actions', (evAll.match(/placeholder="Name, alias, email, phone or any fact"/g) || []).length === 1 && /<input[^>]*data-explore="find"[^>]*data-search="q"/.test(evAll) && evAll.includes('data-search-go'));
+  ok('the powerful filters stay, folded under More filters', /<details[^>]*>\s*<summary>More filters<\/summary>[\s\S]*data-explore="source"[\s\S]*data-explore="by"[\s\S]*data-explore="conf"[\s\S]*data-explore="since"[\s\S]*data-explore="attr"/.test(evAll));
+  const evRows = (f) => render.exploreRows(wState, Object.assign({}, render.exploreFilter, f), NOW);
+  ok('every kind is in the table until one is picked, with what each is known for', evRows({}).includes('data-label="Kind">Thing</td>') && evRows({}).includes('data-label="Kind">Situation</td>') && evRows({}).includes('Needs a rental car') && evRows({}).includes('Waiting on Harbor Plumbing') && evRows({}).includes('data-label="Name"><a class="who" href="#body/thing/van">'));
+  ok('one kind picked still sorts by its own attribute columns', evRows({ kind: 'situation' }).includes('data-explore-sort="needs"') && !evRows({ kind: 'situation' }).includes('The van'));
+  const sphState = Object.assign({}, wState, { bodies: wState.bodies.concat([
+    { id: 'sphere/work', kind: 'sphere', name: 'Work', aliases: [], attrs: {}, involved: [] },
+    { id: 'place/office', kind: 'place', name: 'The Office', aliases: [], attrs: { sphere: rowV({ ref: 'sphere/work' }), geo: rowV('1,2') }, involved: [] },
+    { id: 'place/lake', kind: 'place', name: 'The lake house', aliases: [], attrs: { address: rowV('9 Shore Rd') }, involved: [] },
+    { id: 'place/cafe', kind: 'place', name: 'Cedar Cafe', aliases: [], attrs: {}, involved: [] },
+    sitBody('situation/2026-10-12-audit', 'Audit', { sphere: rowV({ ref: 'sphere/work' }) })]) });
+  const ws = (tab, d) => render.worldTab(tab, Object.assign({ state: sphState }, d || {}), NOW);
+  ok('All spheres sits beside As of where the date works', ['situations', 'everything', 'graph'].every((t) => ws(t).includes('data-world-sphere="1"') && ws(t).includes('data-asof="1"') && ws(t).includes('<option value="">All spheres</option>') && ws(t).includes('<option value="sphere/work">Work</option>')));
+  ok('Map and Facts get the sphere choice with no date, since the ship answers them for now only', ['map', 'facts'].every((t) => ws(t).includes('data-world-sphere="1"') && !ws(t).includes('data-asof=')) && ['watches', 'look', 'tidy'].every((t) => !ws(t).includes('data-world-sphere')));
+  ok('the chosen sphere is kept on screen', ws('situations', { sphere: 'sphere/work' }).includes('<option value="sphere/work" selected>Work</option>'));
+  ok('a sphere narrows situations and People and things in the page', ws('situations', { sphere: 'sphere/work' }).includes('Audit') && !ws('situations', { sphere: 'sphere/work' }).includes('Kitchen repair') && ws('everything', { sphere: 'sphere/work' }).includes('Audit') && !ws('everything', { sphere: 'sphere/work' }).includes('The van') && ws('everything', { sphere: 'sphere/work' }).includes('The Office'));
+  ok('the Over card shows once something ended in the last month', /<h2>Over<\/h2>[\s\S]*Washer replaced/.test(wt('situations')) && /\d+ in 30 days/.test(wt('situations')));
+  const wf = (name, lon, lat, orrery, kind) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { name, kind: kind || 'place', orrery } });
+  const mapAns = { type: 'FeatureCollection', features: [wf('The Office', -71, 41, 'place/office'), wf('Elsewhere', -70.9, 41.1, 'place/elsewhere')] };
+  ok('a sphere narrows the map to its own bodies', ws('map', { map: mapAns, sphere: 'sphere/work' }).includes('The Office') && !ws('map', { map: mapAns, sphere: 'sphere/work' }).includes('Elsewhere'));
+  const miss = ws('map', { map: mapAns });
+  ok('a place missing from the map can be looked up, and one with an address can have it fixed', miss.includes('Missing from the map') && /data-map-lookup="place\/cafe"/.test(miss) && miss.includes('No address yet') && /data-new-fact="1" data-about="place\/lake" data-attr="address"[^>]*>Fix the address/.test(miss) && miss.includes('9 Shore Rd'));
+  ok('Look it up says on screen that the ship looks up every place at once, not one', /one place/.test(miss) === false && /every place/.test(miss) && /not just one/.test(miss));
+  // facts
+  const fx2 = ws('facts');
+  ok('Facts is a labelled grid: About, Attribute, Filed by, Source, From, To, Show and a Search button', ['About', 'Attribute', 'Filed by', 'Source', 'From', 'To', 'Show'].every((l) => fx2.includes('<label class="f">' + l + '<')) && /data-facts-show="1"[^>]*>Search<\/button>/.test(fx2) && fx2.includes('data-facts="about"') && fx2.includes('type="date" data-facts="from"') && fx2.includes('data-facts="status"'));
+  ok('the other facts filters are folded under More filters', /<summary>More filters<\/summary>[\s\S]*data-facts="source_id"[\s\S]*data-facts="kind"/.test(fx2));
+  ok('Show offers live and history first, then each status', /<select[^>]*data-facts="status"><option value=""( selected)?>Live and history<\/option><option value="live">Live only<\/option>/.test(fx2) && fx2.includes('<option value="struck">Struck by you</option>'));
+  ok('About is a name or an id the page turns into the subject, and From and To into since and until',
+    render.factsQuery({ about: 'kid', from: '2026-12-01', to: '2026-12-24' }, XNOW, xState).includes('subject=person%2Fkid') && render.factsQuery({ about: 'kid', from: '2026-12-01', to: '2026-12-24' }, XNOW, xState).includes('since=2026-12-01T00%3A00%3A00Z') && render.factsQuery({ to: '2026-12-24' }, XNOW, xState).includes('until=2026-12-24T23%3A59%3A59Z')
+    && render.factsQuery({ about: 'person/kid' }, XNOW, xState).includes('subject=person%2Fkid') && !render.factsQuery({ about: 'person/kid' }, XNOW, xState).includes('about='));
+  const fRes = render.factsRows(Object.assign({}, fAns, { rows: [Object.assign({}, fAns.rows[0], { status: 'live', class: 'live' })] }), xState);
+  ok('the results are a card headed N facts, with Fact, From, Sure, When and the two buttons', fRes.includes('<h2>150 facts</h2>') && ['Fact', 'From', 'Sure', 'When'].every((h) => fRes.includes('<th scope="col">' + h + '</th>')) && fRes.includes('90%') && fRes.includes('data-private="r1" data-keep="1"') && fRes.includes('>Keep private<') && fRes.includes('data-correct="person/kid" data-attr="school" data-value="Elm"') && fRes.includes('>Not true<'));
+  ok('the facts of other spheres are left off the rows in the page, and it says how many it hid', (() => { const h = render.factsRows(Object.assign({}, fAns, { rows: [Object.assign({}, fAns.rows[0], { status: 'live', class: 'live' })] }), sphState, 'sphere/work'); return !h.includes('data-private="r1"') && /hid 1/.test(h); })());
+  // needs a look
+  const rad = { stale_waiting: [{ id: 'situation/s1', name: 'Roof', waiting_on: 'the builder', since: '2026-10-01T10:00:00Z' }], stale_situations: [{ id: 'situation/s2', name: 'Garage <i>shelves</i>', last_activity: '2026-09-01T00:00:00Z' }],
+    stale_tasks: [{ id: 'a9', title: 'Order printer ink', last_change: '2026-10-01T00:00:00Z' }], upcoming_renewals: [{ id: 'thing/van', name: 'Van registration', renews_on: '2026-12-20', amount: '$99' }] };
+  const rc = render.radarCard(rad, wState);
+  ok('Needs a look is four cards in two columns', rc.includes('class="g2"') && ['Waiting too long', 'Gone quiet', 'Approved and forgotten', 'Renewing soon'].every((t) => rc.includes('<h2>' + t + '</h2>')));
+  ok('each card carries its button: a chaser, how it ended, done or drop, watch', rc.includes('data-chase="situation/s1"') && rc.includes('>Draft a chaser<') && rc.includes('data-outcome="situation/s2"') && rc.includes('>Say how it ended<') && rc.includes('data-move="a9:done"') && rc.includes('data-move="a9:dismissed"') && rc.includes('>Drop<') && rc.includes('href="#world/watches"') && rc.includes('>Watch<'));
+  ok('ship text is escaped in those cards', !rc.includes('<i>shelves</i>') && rc.includes('Garage &lt;i&gt;shelves'));
+  ok('each card with nothing says so in a short line', ['Nothing has waited too long.', 'Nothing has gone quiet.', 'Nothing approved is forgotten.', 'Nothing renews soon.'].every((t) => render.radarCard({}, wState).includes(t)));
+  ok('before the ship answers the cards say they are reading', render.radarCard(null, wState).includes('Reading') && render.radarCard(null, wState).includes('<h2>Waiting too long</h2>'));
+  ok('the tallies and the parts are folded below the cards', /<details[^>]*>\s*<summary>[^<]*<\/summary>\s*<div id="look">/.test(lk) && /<details[^>]*>\s*<summary>The parts<\/summary>\s*<div id="parts">/.test(lk) && lk.indexOf('id="radar-slot"') < lk.indexOf('id="look"'));
+  // tidy
+  const td2 = render.worldTab('tidy', { state: { me: 'person/me', bodies: [
+    { id: 'person/sam-okafor', kind: 'person', name: 'Sam Okafor', aliases: [], ship: null, attrs: { a: {}, b: {} }, involved: [] },
+    { id: 'person/sam-okafor-2', kind: 'person', name: 'Sam Okafor', aliases: [], ship: null, attrs: {}, involved: [] },
+    { id: 'thing/blue-suitcase', kind: 'thing', name: 'Blue <u>suitcase</u>', aliases: [], ship: null, attrs: { color: rowV('blue') }, involved: [] }] }, gone: {},
+    clean: { at: '2026-10-18T06:00:00Z', times: 2, people_made: 3, proposed: 1, merged: 0, activities: ['Swim'] } }, NOW);
+  ok('Tidy is two cards side by side: probably the same, and connected to nothing', td2.includes('<div id="tidy" class="g2">') && td2.includes('<h2>Probably the same</h2>') && td2.includes('<h2>Connected to nothing</h2>'));
+  ok('a likely pair gets Merge, and no Different since the ship has nowhere to remember it', td2.includes('data-merge="person/sam-okafor-2" data-into="person/sam-okafor"') && />Merge</.test(td2) && !/Different/.test(td2));
+  ok('a body with no connection gets Open and Delete', td2.includes('href="#body/thing/blue-suitcase"') && />Open</.test(td2) && td2.includes('data-delete-body="thing/blue-suitcase"') && />Delete</.test(td2) && !td2.includes('<u>suitcase</u>'));
+  ok('the clean-up card says what the last run did, from the record the page holds', /Last ran/.test(td2) && td2.includes('3 people made') && td2.includes('2 time rows fixed') && td2.includes('Swim') && !td2.includes('0 merged') && td2.includes('data-reconcile'));
+  ok('with no record held the clean-up card says so and still runs', /no record of the last run/.test(render.worldTab('tidy', { state: { bodies: [] }, gone: {} }, NOW)));
+  // one item
+  const full = { id: 'situation/2026-10-10-denver', kind: 'situation', name: 'Denver', aliases: ['the trip'], ship: null, involved: [], actions: [], attrs: { status: rowV('open'), needs: Object.assign({ obs: 'o1' }, rowV('rental car')) },
+    observations: [
+      { id: 'o1', attr: 'needs', value: 'rental car', at: '2026-12-24T07:12:00Z', until: null, conf: 90, source: { kind: 'mail', id: 'm1' }, by: 'mail', seen: '2026-12-24T07:12:05Z', status: 'live', retracted: false, note: '' },
+      { id: 'o2', attr: 'lodging', value: 'Hotel <b>Pine</b>', at: '2026-12-11T00:00:00Z', until: null, conf: 90, source: { kind: 'browsing', id: 'b1' }, by: 'browsing', seen: '2026-12-11T00:00:05Z', status: 'retracted', retracted: true, note: 'struck by the owner: wrong' },
+      { id: 'o3', attr: 'needs', value: 'hotel', at: '2026-12-12T00:00:00Z', until: null, conf: 90, source: { kind: 'user', id: 'page' }, by: 'owner', seen: '2026-12-12T00:00:05Z', status: 'superseded', retracted: false, note: '' }] };
+  const fp = tp('', full), head = fp.slice(0, fp.indexOf('<div class="cols">'));
+  ok('the header has Prep me, Tell it something and Close it at the right', /<span class="grow"><\/span>[\s\S]*data-prep-me="situation\/2026-10-10-denver"[^>]*>Prep me<[\s\S]*data-tell="situation\/2026-10-10-denver"[^>]*>Tell it something<[\s\S]*data-outcome="situation\/2026-10-10-denver"[^>]*>Close it</.test(head));
+  ok('a closed one offers Reopen, and a thing has no Prep me or Close it', tp('', Object.assign({}, full, { attrs: { status: { value: 'closed' } } })).includes('data-reopen=') && !tp('', view).includes('data-prep-me') && !tp('', view).includes('>Close it<') && tp('', view).includes('data-tell='));
+  const kn = tp('facts', full);
+  ok('What is known now is Attribute, Value, From with Not true and Edit', ['Attribute', 'Value', 'From'].every((h) => kn.includes('<th scope="col">' + h + '</th>')) && kn.includes('mail, 80%') && kn.includes('data-correct="situation/2026-10-10-denver" data-attr="needs" data-value="rental car"') && kn.includes('data-new-fact="1" data-about="situation/2026-10-10-denver" data-attr="needs" data-value="rental car"') && />Edit</.test(kn) && />Not true</.test(kn));
+  const tl = tp('timeline', full);
+  ok('the timeline is a vertical dotted list, not a table', tl.includes('<div class="tl">') && !tl.includes('<table') && tl.includes('class="old"') && tl.includes('<span class="v">rental car</span>'));
+  ok('a live row can be taken back or kept private; a struck one says so and can be undone', tl.includes('data-retract="o1"') && />Take back</.test(tl) && tl.includes('data-private="o1" data-keep="1"') && />Keep private</.test(tl) && tl.includes('You struck this') && tl.includes('data-undo-strike="1" data-subject="situation/2026-10-10-denver" data-attr="lodging"') && />Undo</.test(tl) && !tl.includes('data-retract="o2"') && !tl.includes('data-retract="o3"'));
+  ok('the timeline escapes what the ship said', !tl.includes('<b>Pine</b>') && tl.includes('&lt;b&gt;Pine&lt;/b&gt;'));
+  const mo = tp('', full);
+  ok('More has Merge into another, Names and aliases, Download and Delete, the panels folded', />Merge into another</.test(mo) && />Names and aliases</.test(mo) && />Download</.test(mo) && />Delete</.test(mo) && mo.includes('data-open-panel="merge"') && /data-more-panel="merge" hidden/.test(mo) && /data-more-panel="alias" hidden/.test(mo) && mo.includes('data-unalias="the trip"') && mo.includes('data-merge-this="situation/2026-10-10-denver"'));
+  const sc = render.bodySharingCard({ id: 'thing/boat', kind: 'thing', attrs: {} }, shState, shShares, {});
+  ok('the sharing card is compact, with a Share with someone button that opens the full controls', /Share with someone/.test(sc) && /<details[^>]*class="[^"]*share-more[^"]*"[\s\S]*data-share-body="thing\/boat"/.test(sc));
+  ok('Prep is a card with its parts as lead-ins, and says so when the ship has nothing to prepare', (() => { const h = render.prepCard({ participants: [{ id: 'person/alice', name: 'Alice', relationship: 'colleague' }], owe_them: [{ title: 'review deck' }] }, 'situation/x'); return h.includes('<h2>Prep</h2>') && h.includes('id="body-prep" data-id="situation/x"') && h.includes('<b>People.</b>') && h.includes('review deck'); })()
+    && /Nothing to prepare/.test(render.prepCard({}, 'situation/x')) && render.prepCard({}, 'situation/x').includes('data-id="situation/x"'));
+  ok('the page wires the new World controls to routes the ship has', /worldSphere = el\.value/.test(src) && src.includes("post('/geocode/wake', {})") && src.includes("text: 'Draft a short message chasing '") && src.includes("api('/corrections/' + seg(c.id), { method: 'DELETE' })")
+    && /ds\.graphKinds/.test(src) && /ds\.tell\b/.test(src) && /ds\.prepMe/.test(src) && /ds\.openPanel/.test(src) && src.includes('factDialog(ds.about, ds.attr, ds.value)') && !src.includes('data-more="merge"'));
+  ok('the sphere choice ends when World is left, and the quick graph chips follow what is hidden', /worldSphere && route\(location\.hash\)\.area !== 'world'/.test(src) && render.worldTab('graph', { state: wState, hidden: { person: true } }, NOW).includes('data-graph-kinds="all" aria-pressed="false"'));
+  // graph
+  const gq = wt('graph');
+  ok('the graph has quick chips for kinds and folds the long checkbox row', ['all', 'person', 'place', 'situation'].every((k) => gq.includes('data-graph-kinds="' + k + '"')) && />All kinds</.test(gq) && />People</.test(gq) && /<details[^>]*>\s*<summary>More kinds<\/summary>[\s\S]*data-kind="person"[\s\S]*id="graph-past"/.test(gq) && gq.includes('<canvas id="graph"') && gq.includes('id="graph-pane"'));
   ok('the explorer redraws from the screen that is drawn', !/seen\['explore '\]/.test(src) && /function drawnState\(/.test(src));
   ok('the graph has a view name of its own', render.route('#world/graph').name === 'wgraph' && render.route('#bodies').name !== 'wgraph' && render.needs('world', 'graph', '').join() === '/state');
   ok('the map chips, the map and its list redraw together', wm.startsWith('<div class="wc">') && /<div id="map-all" class="stack">[\s\S]*data-map-kind[\s\S]*On the map[\s\S]*<\/div>/.test(wm));
