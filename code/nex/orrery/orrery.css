@@ -128,6 +128,14 @@ p.bad { color: var(--red); }
 .tabs a:hover { color: var(--text); }
 .tabs a[aria-current=page] { background: light-dark(var(--surface), #2a2e3a); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
 .tabs .count:not(:empty) { margin-left: .3rem; }
+/* Settings has eight tabs: on a wide screen they stand beside it */
+@media (min-width: 801px) {
+  .col.railed { display: grid; grid-template-columns: 13rem minmax(0, 1fr); align-content: start; }
+  .col.railed > * { grid-column: 1 / -1; }
+  .col.railed > .tabs { grid-column: 1; align-self: start; position: sticky; top: 1.2rem; flex-direction: column; width: auto; max-width: none; margin: 1.2rem 0 0 1.5rem; padding: 0; background: none; }
+  .col.railed > .tabs a[aria-current=page] { background: var(--accent-soft); color: var(--accent); box-shadow: none; }
+  .col.railed > main { grid-column: 2; width: 100%; max-width: 960px; margin: 0; }
+}
 .phonebar { display: none; }
 .more-list { position: fixed; right: .6rem; bottom: 4.4rem; z-index: 40; display: grid; gap: 2px; min-width: 12rem; padding: .4rem; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 14px; box-shadow: var(--shadow-hover); }
 .more-list[hidden] { display: none; }
@@ -213,6 +221,7 @@ textarea.i.i { min-height: 84px; resize: vertical; }
 .tog input::after { content: ""; position: absolute; width: 14px; height: 14px; border-radius: 50%; background: #fff; top: 3px; left: 3px; transition: .15s; }
 .tog input:checked { background: var(--accent); }
 .tog input:checked::after { left: 17px; }
+.tmpl-step { display: grid; grid-template-columns: 1.2rem minmax(0, 1fr) 8.5rem auto; gap: 8px; align-items: center; }
 .tog small { display: block; color: var(--text-muted); }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip { margin: 0; border: 1px solid var(--border); background: var(--surface); border-radius: 99px; padding: 4px 11px; font-size: .82rem; color: var(--text-secondary); text-decoration: none; }
@@ -233,6 +242,8 @@ textarea.i.i { min-height: 84px; resize: vertical; }
 }
 @media (max-width: 600px) {
   .f2 { grid-template-columns: minmax(0, 1fr); }
+  .tmpl-step { grid-template-columns: 1.2rem minmax(0, 1fr) auto; }
+  .tmpl-step select { grid-column: 2; }
   .row { flex-wrap: wrap; }
   .row > .m { flex-basis: 70%; }
   .row > .e { margin-left: 19px; justify-content: flex-start; }
