@@ -85,6 +85,10 @@ def answer(ref):
     return dictish(dictish(dictish(host('GET', '/shares')[1]).get('offer_answers')).get(ref + '|' + PEERNAME))
 got = wait("the peer's answer reaches the host", lambda: answer(SPH) or None, 90) or {}
 check('the host hears the offer was taken (version 126)', got.get('taken') is True, got)
+#  the read grant lands a moment after the share answers; an accept inside
+#  two seconds can be refused and waits for the five-minute round, so accept
+#  the way a person does
+time.sleep(5)
 code, d = peer('POST', '/sphere-accept', {'host': HOSTNAME, 'sphere': SPH})
 LOCAL = str(dictish(d).get('local'))
 check('the peer accepts it onto a new sphere of its own, never the id the host chose (security audit)',
@@ -166,6 +170,7 @@ check('the peer follows it no more', bool(wait('the follow goes', lambda: KEY no
 # so the feed files into the new one
 code, d = host('POST', '/sphere-share', {'sphere': SPH, 'ship': PEERNAME, 'mode': 'edit'})
 wait('the second offer reaches the peer', lambda: dictish(dictish(peer('GET', '/shares')[1]).get('sphere_offers')).get(KEY), 60)
+time.sleep(5)
 code, d = peer('POST', '/sphere-accept', {'host': HOSTNAME, 'sphere': SPH})
 LOCAL2 = str(dictish(d).get('local'))
 check('accepted again, it lands on another new sphere', code == 200 and LOCAL2.startswith(SPH + '-') and LOCAL2 != LOCAL, (code, d))
@@ -198,6 +203,7 @@ check('the host is told: the peer leaves its record', bool(wait('the leave reach
 #  shared once more, then the host deletes it while the peer follows
 code, d = host('POST', '/sphere-share', {'sphere': SPH, 'ship': PEERNAME, 'mode': 'edit'})
 wait('the third offer reaches the peer', lambda: dictish(dictish(peer('GET', '/shares')[1]).get('sphere_offers')).get(KEY), 60)
+time.sleep(5)
 code, d = peer('POST', '/sphere-accept', {'host': HOSTNAME, 'sphere': SPH})
 LOCAL3 = str(dictish(d).get('local'))
 check('accepted a third time', code == 200 and LOCAL3.startswith(SPH + '-'), (code, d))
@@ -229,6 +235,7 @@ check('share the sphere read-only', code == 200, (code, d))
 wait('the read-only offer reaches the peer', lambda: dictish(dictish(peer('GET', '/shares')[1]).get('sphere_offers')).get(ROKEY), 60)
 got = wait("the peer's answer to the read-only offer reaches the host", lambda: answer(RO) or None, 90) or {}
 check('a read-only offer is taken, and not said to be accepted', got.get('taken') is True and 'accepted' not in got, got)
+time.sleep(5)
 code, d = peer('POST', '/sphere-accept', {'host': HOSTNAME, 'sphere': RO})
 LOCALRO = str(dictish(d).get('local'))
 check('the peer accepts the read-only offer', code == 200 and LOCALRO.startswith(RO + '-'), (code, d))
