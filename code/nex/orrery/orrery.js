@@ -2382,11 +2382,20 @@
     items.filter(function (i) { return i.t === 'area'; }).forEach(function (i) {
       out += '<path class="mk-area" d="' + i.ring.map(function (c, j) { var q = xy(c); return (j ? 'L' : 'M') + q[0] + ' ' + q[1]; }).join('') + 'Z"><title>' + esc(i.p.name || '') + '</title></path>';
     });
+    // a name runs toward the middle, and one that would land on another
+    // takes the next line. ponytail: looks at near points only, so a very
+    // crowded spot can still overlap; the list under the map has every name
+    var set = [];
     items.filter(function (i) { return i.t === 'pt'; }).forEach(function (i) {
-      var q = xy(i.c), nm = esc(clip(i.p.name || '', 28));
+      var q = xy(i.c), nm = esc(clip(i.p.name || '', 28)), at = { x: q[0], y: q[1], end: q[0] > W / 2, up: q[1] > H / 2, n: 0 };
+      set.forEach(function (o) {
+        var dx = Math.abs(o.x - at.x);
+        if (Math.abs(o.y - at.y) < 28 && (dx < 60 || (o.end === at.end && dx < 370))) { at.end = o.end; at.up = o.up; at.n = Math.max(at.n, o.n + 1); }
+      });
+      set.push(at);
       out += '<g>' + (i.p.kind === 'situation'
         ? '<path class="mk-sit" d="M' + q[0] + ' ' + (q[1] - 9) + 'l9 9-9 9-9-9z"/>'
-        : '<circle class="mk-place" cx="' + q[0] + '" cy="' + q[1] + '" r="6"/>') + '<text x="' + (q[0] + 13) + '" y="' + (q[1] + 4) + '">' + nm + '</text></g>';
+        : '<circle class="mk-place" cx="' + q[0] + '" cy="' + q[1] + '" r="6"/>') + '<text x="' + (q[0] + (at.end ? -16 : 16)) + '" y="' + (q[1] + 4) + '" dy="' + (at.n * (at.up ? -1.2 : 1.2)).toFixed(1) + 'em"' + (at.end ? ' text-anchor="end"' : '') + '>' + nm + '</text></g>';
     });
     return out + '</svg></div>';
   }

@@ -1372,6 +1372,11 @@ ok('a long name without a space wraps', /\.sh h1[^}]*overflow-wrap: anywhere/.te
   const mapAll = render.mapSvg({ features: [pt('Home', -71, 41), pt('Dinner', -70.95, 41.05, 'situation'), zone('Yard')] });
   ok('a place, a situation and an area each have their own mark, none at NaN', /<circle/.test(mapAll) && /<path[^>]*class="mk-sit"/.test(mapAll) && /<path[^>]*class="mk-area"/.test(mapAll) && !/NaN|Infinity/.test(mapAll));
   ok('a point with no numbers is left off, not drawn at NaN', !/NaN/.test(render.mapSvg({ features: [pt('Home', -71, 41), { type: 'Feature', geometry: { type: 'Point', coordinates: ['x', null] }, properties: { name: 'Bad' } }] })));
+  const mapTexts = (h) => [...h.matchAll(/<text x="([\d.]+)" y="([\d.]+)" dy="(-?[\d.]+)em"( text-anchor="end")?>([^<]*)</g)].map((m) => ({ x: +m[1], y: +m[2], dy: +m[3], end: !!m[4], name: m[5] }));
+  const mapTwo = mapTexts(render.mapSvg({ features: [pt('Yard', -71, 41), pt('Harbour House', -70, 41.2), pt('Mend the roof', -70, 41.2, 'situation')] }));
+  ok('two names at one point sit on their own lines', mapTwo.length === 3 && mapTwo[1].y === mapTwo[2].y && Math.abs(mapTwo[1].dy - mapTwo[2].dy) >= 1);
+  ok('a name at the right edge is written to its left', mapTwo[0].end === false && mapTwo[1].end && mapTwo[1].x < 840 && mapTwo[2].end);
+  ok('a phone shows the whole map, with names it can read', (() => { const c = require('fs').readFileSync(__dirname + '/../code/nex/orrery/orrery.css', 'utf8'); return !/\.canvas svg \{ min-width/.test(c) && /max-width: 600px\) \{[^\n]*\.wc \.canvas text \{ font-size: 2\dpx/.test(c); })());
   ok('filing goes fifty at a time', render.batches([...Array(120).keys()], 50).map((b) => b.length).join() === '50,50,20' && render.batches([], 50).length === 0);
   ok('filing that stops says how far it got', (() => { const h = render.filingWords(50, 120, 'timed out'); return h.includes('50 of 120') && h.includes('File the other 70') && h.includes('timed out') && h.includes('data-file-rest'); })());
   ok('filing under way and done say so, and escape the ship\'s words', /Filing/.test(render.filingWords(0, 120, '')) && /Filed all 120/.test(render.filingWords(120, 120, '')) && !render.filingWords(1, 3, '<b>x</b>').includes('<b>x</b>'));

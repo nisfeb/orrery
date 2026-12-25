@@ -383,7 +383,7 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
 .wc #graph-pane { box-shadow: none; }
 .wc .alias { display: inline-flex; gap: 2px; align-items: center; border: 1px solid var(--border); border-radius: 99px; padding: 0 4px 0 9px; margin: 0 4px 4px 0; }
 .wc select.i[data-merge-into] { width: auto; max-width: 100%; }
-@media (max-width: 600px) { .wc .canvas svg { min-width: 560px; } .wc .canvas { overflow-x: auto; } }
+@media (max-width: 600px) { .wc .canvas text { font-size: 26px; } .wc .mk-place { r: 11px; } .wc .mk-sit { transform: scale(1.5); transform-box: fill-box; transform-origin: center; } }
 /* ==== area: capture and journal ==== */
 .wc td[data-label=by], .wc td[data-label=since] { overflow-wrap: normal; }
 .wc .brief-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
