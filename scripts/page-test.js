@@ -863,7 +863,7 @@ ok('every old screen loads no more than it did', Object.keys(OLD_REQUESTS).every
   return render.needs(r.area, r.tab, r.id, r.name).length <= OLD_REQUESTS[k];
 }), Object.keys(OLD_REQUESTS).map((k) => k));
 ok('a body asks for itself by id', render.needs('world', 'thing', 'thing/x', 'body')[0] === '/body/thing/x');
-ok('an unknown screen needs only the state, and the Journal stand-in nothing', render.needs('world', 'x', '', 'nosuch').join() === '/state' && render.needs('journal', 'day').length === 0);
+ok('an unknown screen needs only the state', render.needs('world', 'x', '', 'nosuch').join() === '/state');
 ok('a late answer for another tab is dropped', !render.isCurrent('world/graph', 'world/map') && render.isCurrent('world/map', 'world/map'));
 ok('an opened tab is drawn from its last answer until rev moves', (() => { const c = render.tabCache; c.put('a', 5, 'x');
   const same = c.get('a', 5) === 'x', moved = c.get('a', 6) === undefined; c.put('b', 1, 'y'); c.drop('b'); return same && moved && c.get('b', 1) === undefined; })());
@@ -927,7 +927,7 @@ Object.assign(COVER, {
 });
 // ---- COVER: world ----
 Object.assign(COVER, {
-  'GET /map': { stage: 10 },
+  'GET /map': "'/map'",
   'GET /state': "'/state'",
   'GET /body/@/@': "'/body/' +",
   'GET /body/@/@/prep': "'/prep'",
@@ -942,47 +942,47 @@ Object.assign(COVER, {
   'POST /correct': "'/correct'",
   'GET /corrections': "'/corrections/'",
   'DELETE /corrections/@': "'/corrections/' +",
-  'GET /watches': { stage: 10 },
-  'PUT /watches': { stage: 10 },
+  'GET /watches': "'/watches'",
+  'PUT /watches': "'/watches'",
   'GET /verdicts': { skip: "its answer comes inside GET /explore" },
   'GET /explore': "'/explore'",
   'GET /rows': "'/rows?",
-  'GET /world': { skip: "for agents and keys" },
-  'POST /watches': { stage: 10 },
-  'DELETE /watches/@': { stage: 10 },
+  'GET /world': "'/world'",
+  'POST /watches': "'/watches'",
+  'DELETE /watches/@': "'/watches/' +",
 });
 // ---- COVER: capture and journal ----
 Object.assign(COVER, {
-  'GET /follows': { stage: 11 },
+  'GET /follows': "'/follows'",
   'POST /follow': { skip: "asked by name from a device" },
-  'GET /follow': { stage: 11 },
+  'GET /follow': { skip: 'its row is in GET /follows and the situation is read from the state' },
   'POST /position': { skip: "comes from a device" },
-  'POST /follow/wake': { stage: 11 },
-  'POST /browsing': { stage: 11 },
-  'GET /browsing': { stage: 11 },
+  'POST /follow/wake': "'/follow/wake'",
+  'POST /browsing': { skip: 'the browser extension sends its visits here' },
+  'GET /browsing': "'/browsing'",
   'GET /browsing/settings': "'/browsing/settings'",
   'PUT /browsing/settings': "'/browsing/settings'",
   'GET /browsing/last': { skip: 'its answer comes inside GET /settings' },
   'POST /browsing/wake': "'/browsing/wake'",
-  'GET /browsing/page': { stage: 11 },
-  'GET /browsing/recent': { stage: 11 },
-  'POST /browsing/file': { stage: 11 },
-  'POST /browsing/unrelate': { stage: 11 },
-  'POST /browsing/place': { stage: 11 },
+  'GET /browsing/page': "'/browsing/page?",
+  'GET /browsing/recent': "'/browsing/recent'",
+  'POST /browsing/file': "'/browsing/file'",
+  'POST /browsing/unrelate': "'/browsing/unrelate'",
+  'POST /browsing/place': "'/browsing/place'",
   'GET /brief/last': { skip: 'its answer comes inside GET /settings' },
-  'GET /briefs': { stage: 11 },
-  'GET /briefs/@': { stage: 11 },
-  'GET /reviews': { stage: 11 },
-  'GET /reviews/@': { stage: 11 },
+  'GET /briefs': "'/briefs'",
+  'GET /briefs/@': "'/briefs/'",
+  'GET /reviews': "'/reviews'",
+  'GET /reviews/@': "'/reviews/'",
   'GET /brief/map': "'/brief/map?",
-  'POST /health': { stage: 11 },
-  'GET /health': { stage: 11 },
-  'POST /work': { stage: 11 },
-  'GET /work': { stage: 11 },
+  'POST /health': { skip: 'comes from the phone' },
+  'GET /health': "'/health'",
+  'POST /work': { skip: 'comes from the computer' },
+  'GET /work': "'/work'",
   'GET /review/last': { skip: 'its answer comes inside GET /settings' },
   'POST /review/wake': "'/review/wake'",
-  'GET /evening/last': { stage: 11 },
-  'GET /weather': { stage: 11 },
+  'GET /evening/last': "'/evening/last'",
+  'GET /weather': "'/weather'",
   'POST /brief/wake': "'/brief/wake'",
   'GET /dumps': "'/dumps'",
   'GET /dumps/@': "'/dumps/' +",
@@ -1028,7 +1028,7 @@ Object.assign(COVER, {
   'PUT /chat': "'/chat'",
   'GET /chat/last': { skip: 'its answer comes inside GET /settings' },
   'POST /chat/wake': "'/chat/wake'",
-  'GET /chat/peek': { stage: 11 },
+  'GET /chat/peek': "'/chat/peek'",
   'GET /version': { skip: "checked by deploy scripts" },
   'GET /chat/lists': { skip: 'its answer comes inside GET /settings' },
   'GET /chat/dms': { skip: 'its answer comes inside GET /settings' },
@@ -1079,7 +1079,173 @@ ok('each row is a text, a skip with a reason, or a stage', Object.values(COVER).
 // ---- checks: today and inbox ----
 // ---- checks: sharing ----
 // ---- checks: world ----
+{
+  const pt = (n, lon, lat, kind) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { name: n, kind: kind || 'place', orrery: 'place/x' } });
+  const zone = (n) => ({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[-71, 41], [-70.9, 41], [-70.9, 41.1], [-71, 41]]] }, properties: { name: n, kind: 'area', orrery: 'place/z' } });
+  ok('one place draws in the middle, not at NaN', !/NaN|Infinity/.test(render.mapSvg({ features: [pt('Home', -71, 41)] })));
+  ok('no places says so', /No places/.test(render.mapSvg({ features: [] })) && /No places/.test(render.mapSvg({})) && /No places/.test(render.mapSvg(null)));
+  ok('map names are escaped', !render.mapSvg({ features: [pt('<img>', 1, 1)] }).includes('<img>'));
+  ok('the map asks nobody outside', !/https?:\/\/(?!www\.w3\.org)/.test(render.mapSvg({ features: [pt('Home', -71, 41)] })));
+  const mapAll = render.mapSvg({ features: [pt('Home', -71, 41), pt('Dinner', -70.95, 41.05, 'situation'), zone('Yard')] });
+  ok('a place, a situation and an area each have their own mark, none at NaN', /<circle/.test(mapAll) && /<path[^>]*class="mk-sit"/.test(mapAll) && /<path[^>]*class="mk-area"/.test(mapAll) && !/NaN|Infinity/.test(mapAll));
+  ok('a point with no numbers is left off, not drawn at NaN', !/NaN/.test(render.mapSvg({ features: [pt('Home', -71, 41), { type: 'Feature', geometry: { type: 'Point', coordinates: ['x', null] }, properties: { name: 'Bad' } }] })));
+  ok('filing goes fifty at a time', render.batches([...Array(120).keys()], 50).map((b) => b.length).join() === '50,50,20' && render.batches([], 50).length === 0);
+  ok('filing that stops says how far it got', (() => { const h = render.filingWords(50, 120, 'timed out'); return h.includes('50 of 120') && h.includes('File the other 70') && h.includes('timed out') && h.includes('data-file-rest'); })());
+  ok('filing under way and done say so, and escape the ship\'s words', /Filing/.test(render.filingWords(0, 120, '')) && /Filed all 120/.test(render.filingWords(120, 120, '')) && !render.filingWords(1, 3, '<b>x</b>').includes('<b>x</b>'));
+  const sitBody = (id, name, a) => ({ id, kind: 'situation', name, aliases: [], ship: null, involved: [], attrs: Object.assign({ status: { value: 'open', at: '2026-10-01T00:00:00Z', by: 'user', source: { kind: 'user' } } }, a || {}) });
+  const rowV = (v) => ({ value: v, at: '2026-10-17T00:00:00Z', by: 'mail', conf: 80, source: { kind: 'mail', id: 'm1' } });
+  const wState = Object.assign({}, state, { bodies: state.bodies.concat([
+    sitBody('situation/2026-10-10-denver', 'Denver <i>trip</i>', { needs: rowV('a rental car') }),
+    sitBody('situation/2026-10-11-kitchen', 'Kitchen repair', { 'waiting-on': rowV('Harbor Plumbing'), needs: rowV('a part number') }),
+    sitBody('situation/2026-12-30-dinner', 'Christmas dinner', { starts: rowV('2099-12-30T17:00:00Z') }),
+    { id: 'thing/van', kind: 'thing', name: 'The van', aliases: [], ship: null, involved: [], attrs: {} },
+    sitBody('situation/2026-10-01-washer', 'Washer replaced', { status: { value: 'closed', at: '2026-10-15T00:00:00Z', by: 'user', source: { kind: 'user' } }, outcome: rowV('new washer in'), ended: rowV('2026-10-15T00:00:00Z') }),
+  ]) });
+  const wt = (tab, d) => render.worldTab(tab, Object.assign({ state: wState }, d || {}), NOW);
+  ok('every world tab draws from the state', ['situations', 'everything', 'watches', 'map', 'graph', 'facts', 'look', 'tidy'].every((t) => { const h = wt(t); return typeof h === 'string' && h.length > 100 && h.includes('<h1>World</h1>'); }));
+  ok('an unknown tab draws Everything', wt('nonsense') === wt('everything'));
+  const sit = wt('situations');
+  ok('situations sort by whose move: yours, theirs, coming up, and what is over', /Your move[\s\S]*Denver/.test(sit) && /Waiting on someone[\s\S]*Kitchen repair/.test(sit) && /Coming up[\s\S]*Christmas dinner/.test(sit) && /Over[\s\S]*Washer replaced/.test(sit));
+  ok('a situation links to its page and its name is escaped', sit.includes('href="#body/situation/2026-10-10-denver"') && !sit.includes('<i>trip</i>'));
+  ok('situations with none open say so', /Nothing is open/.test(wt('situations', { state: { bodies: [], actions: [] } })));
+  ok('the header offers a fact and a new thing', wt('everything').includes('data-new-fact') && wt('everything').includes('data-new-body'));
+  ok('looking back is said on screen and writes are off', (() => { const h = wt('everything', { asOf: '2026-09-16T00:00' }); return h.includes('As of') && !h.includes('data-new-body') && !h.includes('data-new-fact') && h.includes('data-asof-now'); })());
+  ok('the as-of bar has a date and time field and a button', wt('everything').includes('type="datetime-local"') && wt('everything').includes('data-asof-go'));
+  const ev = wt('everything');
+  ok('Everything keeps the explorer filters and the search box', ev.includes('data-explore-kind') && ev.includes('data-explore="find"') && ev.includes('data-search="q"') && ev.includes('id="explore-table"'));
+  const fx = wt('facts');
+  ok('Facts keeps its filters, its show button and its rows slot', fx.includes('data-facts="source"') && fx.includes('data-facts-show') && fx.includes('id="facts-rows"'));
+  const gr = wt('graph');
+  ok('the graph tab holds the canvas, the finder, the kinds and the pane', gr.includes('<canvas id="graph"') && gr.includes('id="graph-find"') && gr.includes('data-kind="person"') && gr.includes('id="graph-pane"'));
+  const td = wt('tidy', { gone: {} });
+  ok('Tidy keeps merge, delete and run-now', td.includes('id="tidy"') && td.includes('data-reconcile'));
+  const tidyDupes = render.worldTab('tidy', { state: { me: 'person/me', bodies: [
+    { id: 'person/sam-okafor', kind: 'person', name: 'Sam Okafor', aliases: [], ship: null, attrs: { a: {}, b: {} }, involved: [] },
+    { id: 'person/sam-okafor-2', kind: 'person', name: 'Sam Okafor', aliases: [], ship: null, attrs: {}, involved: [] },
+    { id: 'thing/blue-suitcase', kind: 'thing', name: 'Blue <u>suitcase</u>', aliases: [], ship: null, attrs: { color: rowV('blue') }, involved: [] }] }, gone: {} }, NOW);
+  ok('Tidy offers each duplicate a merge and each loose body a delete, and says what is gone', tidyDupes.includes('data-merge="person/sam-okafor-2"') && tidyDupes.includes('data-into="person/sam-okafor"') && tidyDupes.includes('data-delete-body="thing/blue-suitcase"') && !tidyDupes.includes('<u>suitcase</u>'));
+  ok('Tidy with nothing to tidy still offers the clean-up', render.worldTab('tidy', { state: { bodies: [] }, gone: {} }, NOW).includes('data-reconcile'));
+  const lk = wt('look', { acts: [], ex: { records: {}, verdicts: {}, trail: {} } });
+  ok('Needs a look holds the radar slot and the parts, and says when nothing needs one', lk.includes('id="radar-slot"') && lk.includes('id="parts"') && lk.includes('id="look"'));
+  const wch = { flight_api: { url: 'https://flights.example/api', host: 'flights.example', key_set: true }, watches: [
+    { id: 'w1', type: 'flight', label: 'UA <b>1482</b>', flight: 'UA1482', date: '2026-12-25', note: '', last: { status: 'On time', dep_gate: 'B22' } },
+    { id: 'w2', type: 'page', label: 'School closures', url: 'https://school.example/closures', look: 'closed', note: 'page answered 500' },
+    { id: 'w3', type: 'renewal', label: 'Van registration', subject: 'thing/van', renews_on: '2027-02-14', lead_days: 21 },
+    { id: 'w4', type: 'commitment', label: 'Slides from Sam', subject: 'person/sam', from: 'Sam', by: '2026-12-28T00:00:00Z' },
+    { id: 'w5', type: 'url', label: 'Ski lift price', url: 'https://ski.example/p', json_path: '$.price', interval_hours: 6, done: true }] };
+  const wa = wt('watches', { watches: wch });
+  ok('watches list each one with its kind, a Stop, and the ship\'s note', ['w1', 'w2', 'w3', 'w4', 'w5'].every((i) => wa.includes('data-watch-drop="' + i + '"')) && wa.includes('page answered 500') && wa.includes('On time') && !wa.includes('<b>1482</b>'));
+  ok('the add form offers every kind the ship knows', ['flight', 'commitment', 'renewal', 'url', 'page'].every((k) => wa.includes('value="' + k + '"')) && wa.includes('data-watch-add'));
+  ok('the flight service shows that a key is set and never the key', wa.includes('data-flight-save') && /key is set/.test(wa) && !/name="key"[^>]*value="[^"]/.test(wa));
+  ok('no watches says so', /Nothing is being watched/.test(wt('watches', { watches: { watches: [], flight_api: {} } })) && /Nothing is being watched/.test(wt('watches', {})));
+  const wm = wt('map', { map: { type: 'FeatureCollection', features: [pt('Home', -71, 41), pt('Dinner <b>x</b>', -70.9, 41.1, 'situation')] } });
+  ok('the map tab draws the svg, lists the same places and filters by kind', wm.includes('<svg') && wm.includes('data-map-kind') && wm.includes('Home') && !wm.includes('<b>x</b>'));
+  ok('the map tab with no answer says so', /No places/.test(wt('map', {})));
+  const tp = (tab, v, extra) => render.thingPage(tab, v, wState, extra || {});
+  const thing = tp('', view);
+  ok('a thing shows what is known now with a not-true button, its timeline with a retract, and its sharing slot', thing.includes('data-retract="3-c"') && thing.includes('data-correct=') && thing.includes('id="body-sharing"') && thing.includes('data-id="thing/subaru"'));
+  ok('a thing keeps its aliases with a remove, its open actions and what it is involved in', thing.includes('data-unalias="the car"') && thing.includes('Call the shop') && thing.includes('href="#body/situation/2026-09-16-breakdown"'));
+  ok('a thing offers a fact, a merge and a delete, and links back to World', thing.includes('data-new-fact') && thing.includes('data-delete-body="thing/subaru"') && thing.includes('data-merge-this') && thing.includes('href="#world"'));
+  ok('a thing keeps the tell box', thing.includes('data-instruct-text'));
+  ok('a thing asks for nothing hostile unescaped', !render.thingPage('', Object.assign({}, view, { name: '<script>x</script>' }), wState).includes('<script>x'));
+  ok('an open situation holds the prep slot, a closed one does not', tp('', { id: 'situation/2026-10-10-denver', kind: 'situation', name: 'Denver', aliases: [], attrs: {}, involved: [], actions: [], observations: [] }).includes('id="body-prep"') && !tp('', { id: 'situation/x', kind: 'situation', name: 'Done', aliases: [], attrs: { status: { value: 'closed' } }, involved: [], actions: [], observations: [] }).includes('id="body-prep"'));
+  ok('a thing page can show one section alone', ['facts', 'timeline', 'prep', 'pages', 'notes', 'sharing'].every((s) => tp(s, view).length > 20) && !tp('timeline', view).includes('id="body-sharing"') && tp('sharing', view).includes('id="body-sharing"'));
+  ok('a thing with no facts and no observations says so', /No current facts/.test(tp('', { id: 'thing/x', kind: 'thing', name: 'x', aliases: [], attrs: {}, involved: [], actions: [], observations: [] })) && /Nothing recorded/.test(tp('', { id: 'thing/x', kind: 'thing', name: 'x', aliases: [], attrs: {}, involved: [], actions: [], observations: [] })));
+  ok('filed pages come from the research rows', tp('pages', Object.assign({}, view, { attrs: { research: [{ value: 'https://hotel.example/parking', at: '2026-10-17T00:00:00Z', by: 'browsing', source: { kind: 'browsing', id: 'p' } }] } })).includes('https://hotel.example/parking'));
+  ok('the tab shown and the screen agree for every address, old and new', ['#bodies', '#explore', '#world', '#world/graph', '#world/map', '#world/watches', '#world/nonsense', '#world/constructor'].every((h) => { const r = render.route(h); const t = render.worldTabFor(r); return (render.tabList('world', state).some((x) => x[0] === t)) && (r.tab === t || !render.tabList('world', state).some((x) => x[0] === r.tab)); }));
+  ok('the old addresses open Everything, drawn as Everything', render.worldTabFor(render.route('#bodies')) === 'everything' && render.worldTabFor(render.route('#explore')) === 'everything' && render.route('#bodies').tab === 'everything');
+  ok('World opens on Situations and lists its tabs', render.route('#world').tab === 'situations' && render.tabList('world', state).map((x) => x[0]).join() === 'situations,everything,watches,map,graph,facts,look,tidy');
+  ok('the old graph address bug is gone: World draws the tab the route names', /DRAW\.world = drawWorld;/.test(src) && /function drawWorld[\s\S]*?worldTabFor\(v\.r\)/.test(src) && !/show\(bodies\(d, tidyGone\)\)/.test(src));
+  ok('each world tab asks for what it shows and no more', render.needs('world', 'map', '').join() === '/map,/state' && render.needs('world', 'watches', '').join() === '/watches,/state' && render.needs('world', 'situations', '').join() === '/state' && render.needs('world', 'look', '').length <= 3 && render.needs('world', 'graph', '').join() === '/state' && render.needs('world', 'thing', 'thing/x', 'body')[0] === '/body/thing/x');
+  ok('a thing page leaves a deleted body, and Not about this works from it', /ds\.deleteBody && viewNow\(\)\.name === 'body'/.test(src) && /else if \(ds\.browsingUnrelate\)/.test(src));
+  ok('the held map and the look-back state are declared', /var worldAsOf = null, mapKind = 'all', mapHeld = null;/.test(src) && /hashchange', function \(\) \{ if \(worldAsOf/.test(src));
+  ok('a look back stays on the tabs that say so', /if \(!WASOF\[tab\]\) worldAsOf = null;/.test(src));
+  ok('the explorer redraws from the screen that is drawn', !/seen\['explore '\]/.test(src) && /function drawnState\(/.test(src));
+  ok('the graph has a view name of its own', render.route('#world/graph').name === 'wgraph' && render.route('#bodies').name !== 'wgraph' && render.needs('world', 'graph', '').join() === '/state');
+  ok('the map chips, the map and its list redraw together', wm.startsWith('<div class="wc">') && /<div id="map-all" class="stack">[\s\S]*data-map-kind[\s\S]*On the map[\s\S]*<\/div>/.test(wm));
+  ok('a closed situation can be opened again and one with no outcome can be given one', sit.includes('data-reopen="situation/2026-10-01-washer"') && !sit.includes('data-outcome="situation/2026-10-01-washer"')
+    && wt('situations', { state: { bodies: [sitBody('situation/book', 'Book return', { ends: rowV('2026-10-15T00:00:00Z') })], actions: [] } }).includes('data-outcome="situation/book"')
+    && !wt('situations', { state: { bodies: [sitBody('situation/book', 'Book return', { ends: rowV('2026-10-15T00:00:00Z') })], actions: [] } }).includes('data-reopen'));
+  ok('looking back offers no reopen', !wt('situations', { asOf: '2026-10-16T00:00' }).includes('data-reopen'));
+  const one = (st) => ({ id: 'situation/x', kind: 'situation', name: 'X', aliases: [], attrs: st ? { status: { value: st } } : {}, involved: [], actions: [], observations: [] });
+  ok('a dialog button carries a bare name, its subject travels in the form', !/attr: '[^']*="/.test(src) && /name="subject" value="' \+ esc\(ds\.outcome\)/.test(src));
+  ok('a situation page closes an open one and reopens a closed one', tp('', one('')).includes('data-outcome="situation/x"') && !tp('', one('')).includes('data-reopen') && tp('', one('closed')).includes('data-reopen="situation/x"') && !tp('', view).includes('data-outcome'));
+  const under = render.pagePlans([{ id: 'situation/x', kind: 'situation', name: 'X' }, { id: 'thing/van', kind: 'thing', name: 'The van' }], 'thing/van');
+  ok('a page can be filed under the thing it was opened from', under.opts[0][0] === 'thing/van' && under.cur === 'thing/van' && under.opts.length === 2 && render.pagePlans([{ id: 'situation/x', kind: 'situation', name: 'X' }], '').opts.length === 1);
+  ok('World opens with no more requests than the explorer did', render.needs('world', 'everything', '').length <= 3);
+}
 // ---- checks: capture and journal ----
+{
+  const cState = { bodies: [
+    { id: 'situation/2026-10-10-denver', kind: 'situation', name: 'Denver trip', attrs: {}, involved: [] },
+    { id: 'sphere/work', kind: 'sphere', name: 'Work', attrs: {}, involved: [] }] };
+  const need = { id: 'd1', status: 'needs_target', title: 'Call with the <b>contractor</b>', created: '2026-10-17T10:00:00Z', text_len: 900, question: 'Who is "Speaker 2"?', candidates: [{ id: 'situation/2026-10-10-denver', name: 'Denver trip', reason: 'same week' }], suggested_new: { name: 'Kitchen', sphere: 'sphere/work' } };
+  const cd = (tab, d) => render.captureTab(tab, d, NOW);
+  ok('a dump with a question asks it', cd('dump', { dumps: [need], state: cState }).includes('data-dump-assign') && cd('dump', { dumps: [need], state: cState }).includes('Speaker 2'));
+  ok('a failed dump can be tried again and says why', (() => { const h = cd('dump', { dumps: [{ id: 'd2', status: 'error', error: 'no model', text_len: 3, created: '2026-10-17T10:00:00Z', title: 'Notes' }], state: cState }); return h.includes('no model') && h.includes('data-dump-retry="d2"'); })());
+  ok('the dump form keeps its fields and its file drop', ['data-dump-send', 'name="kind"', 'name="title"', 'name="target"', 'id="dump-text"', 'data-dump-file', 'id="dump-lists"'].every((s) => cd('dump', { dumps: [], state: cState }).includes(s)));
+  ok('a dump keeps its view, delete, create and pick buttons', (() => { const h = cd('dump', { dumps: [need, { id: 'd3', status: 'filed', title: 'Newsletter', filed_obs: 4, filed_acts: 1, created: '2026-10-17T10:00:00Z' }], state: cState }); return ['data-dump-pick-id', 'data-dump-create-id', 'data-dump-drop="d1"', 'data-dump-view="d3"', 'data-dump-drop="d3"'].every((s) => h.includes(s)); })());
+  ok('a dump escapes the text it was given', !cd('dump', { dumps: [need], state: cState }).includes('<b>contractor</b>'));
+  ok('Capture links to Settings for the reader switches', cd('read', {}).includes('href="#settings') && cd('browsing', {}).includes('href="#settings'));
+  const verdicts = { chat: { '2026-10-17': { n: 3, outcomes: { facts: 1, stranger: 1, ignored: 1 }, items: [
+    { at: '2026-10-17T08:12:00Z', chat: 'Lena <b>Hale</b>', outcome: 'facts', facts: 2, notes: ['practice moved'] },
+    { at: '2026-10-17T07:05:00Z', chat: '~sampel-palnet', outcome: 'stranger', facts: 0, notes: ['a stranger'] },
+    { at: '2026-10-17T07:00:00Z', chat: 'x', outcome: 'ignored', facts: 0, notes: [] }] } },
+    mail: { '2026-10-17': { n: 1, outcomes: { facts: 1 }, items: [{ at: '2026-10-17T08:31:00Z', chat: 'Airline', outcome: 'facts', facts: 2, notes: [] }] } } };
+  const rd = cd('read', { ex: { records: { chat_last: { at: '2026-10-17T08:12:00Z', down: { at: '2026-10-17T08:00:00Z', notes: ['model: 502'] } }, mail_last: { at: '2026-10-17T08:31:00Z' } }, verdicts } });
+  ok('What was read counts the day and lists each message with what it came to', rd.includes('Gave facts') && rd.includes('Lena') && rd.includes('stranger') && rd.includes('Airline') && !rd.includes('<b>Hale</b>'));
+  ok('What was read can be narrowed to a reader and a day', cd('read', { ex: { verdicts }, reader: 'mail' }).includes('Airline') && !cd('read', { ex: { verdicts }, reader: 'mail' }).includes('Lena') && /data-read-reader="chat"/.test(rd) && /data-read-day/.test(rd));
+  ok('What was read says when the model was down, and offers a peek and a read now', rd.includes('model: 502') && rd.includes('data-chat-peek') && rd.includes('data-wake-reader'));
+  ok('nothing read says so', /Nothing was read/.test(cd('read', { ex: { verdicts: {} } })) && /Nothing was read/.test(cd('read', {})));
+  const tiles = (o, n) => cd('read', { ex: { verdicts: { chat: { '2026-10-17': { n: n, outcomes: o, items: [{ at: '2026-10-17T07:00:00Z', chat: 'x', outcome: 'down', notes: [] }, { at: '2026-10-17T07:00:00Z', chat: 'x', outcome: 'not read', notes: [] }] } } } } });
+  const tl = (h, l) => (h.match(new RegExp('<span class="n">(\\d+)</span><span class="sm sec">' + l)) || [])[1];
+  const t1 = tiles({ down: 3, facts: 1, nothing: 2, 'not read': 1, ignored: 1 }, 8);
+  ok('what the model never read is not counted as empty', tl(t1, 'Seen') === '8' && tl(t1, 'Gave facts') === '1' && tl(t1, 'Nothing in them') === '2' && tl(t1, 'Not read') === '5');
+  ok('a message left when the model was down says so', t1.includes('Model down') && t1.includes('<span class="pill w">Not read'));
+  ok('the evening review says when nothing was sent', render.eveningCard({ day: '2026-10-17', line: '' }).includes('nothing was sent') && !render.eveningCard({ day: '2026-10-17', line: '' }).includes('Sent for') && render.eveningCard({ day: '2026-10-17', line: '2 due today' }).includes('Sent for 2026-10-17'));
+  ok('reader links open the readers group', cd('read', {}).includes('href="#settings/readers"') && !cd('browsing', {}).includes('href="#settings"'));
+  const peek = render.peekWords({ since: '2026-10-17T00:00:00Z', chat: { answered: true, conversations: 3, picked: 2, messages: 7, changed: ['a'] }, channels: { answered: false, note: 'groups desk not installed <x>' } });
+  ok('a chat peek says what a pass would find and why one side could not answer', peek.includes('3 conversations') && peek.includes('7 messages') && peek.includes('groups desk not installed') && !peek.includes('<x>'));
+  const recent = { interests: { at: '2026-10-17T00:00:00Z', topics: [{ topic: 'Heat <b>pumps</b>' }, { topic: 'Trail maps' }] }, research: [{ id: 'situation/2026-10-10-denver', name: 'Denver trip', url: 'https://hotel.example/parking', at: '2026-10-16T00:00:00Z' }], forms: [{ id: 'f1', title: 'Finish the ski rental booking' }], last: { pass_at: '2026-10-17T08:00:00Z', unread: 64, tied: 5, sent: 5, filed: 3, notes: ['one note'] } };
+  const br = cd('browsing', { status: { enabled: true, model: 'zdr-model', days: 7, inbox: 64, last: recent.last }, recent, state: cState });
+  ok('Browsing shows pages tied to plans with not-about and make-place buttons', br.includes('https://hotel.example/parking') && br.includes('data-browsing-unrelate') && br.includes('data-browsing-place') && br.includes('data-url="https://hotel.example/parking"'));
+  ok('Browsing shows the forms left half done with make-a-task and drop', br.includes('data-form-task="f1"') && br.includes('data-form-drop="f1"') && br.includes('Finish the ski rental booking'));
+  ok('Browsing shows what you have been into, the last pass and a run-now', br.includes('Trail maps') && !br.includes('<b>pumps</b>') && br.includes('64') && br.includes('data-browsing-wake') && br.includes('data-file-page'));
+  ok('Browsing says when it is off or has no model', /No ZDR model/.test(cd('browsing', { status: { enabled: true, model: '' }, recent: {} })) && /is off/.test(cd('browsing', { status: { enabled: false }, recent: {} })));
+  const fl = { follows: [{ name: 'notes-denver', path: 'notes/denver-trip', title: 'Denver <b>notes</b>', status: 'following', situation: 'situation/2026-10-10-denver', read_at: '2026-10-17T08:40:00Z', note: '' }, { name: 'notes-reunion', path: 'notes/reunion', status: 'failed', note: 'the page was deleted' }, { name: 'q', path: 'notes/q', status: 'queued' }, { name: 'r', path: 'notes/r', status: 'resolved', note: 'resolved: fixed' }], state: cState };
+  const pg = cd('pages', fl);
+  ok('Followed pages list each page with its situation, state and note', pg.includes('notes/denver-trip') && pg.includes('href="#body/situation/2026-10-10-denver"') && pg.includes('Denver trip') && pg.includes('the page was deleted') && pg.includes('Following') && pg.includes('Could not be read') && !pg.includes('<b>notes</b>'));
+  ok('Followed pages offers a look at every page now and how to follow one', pg.includes('data-follow-wake') && /Send to orrery/.test(pg));
+  ok('no followed pages says how to add one', /Follow a page/.test(cd('pages', { follows: [] })) && /Follow a page/.test(cd('pages', {})));
+  ok('a dump is not deleted without asking', /dumpDrop\) \{\s*if \(!confirm\(/.test(src));
+  ok('Capture opens on the dump form', render.route('#capture').tab === 'dump' && render.tabList('capture', state).map((x) => x[0]).join() === 'dump,read,browsing,pages');
+  ok('each Capture tab asks only for what it shows', render.needs('capture', 'dump', '').join() === '/dumps,/state' && render.needs('capture', 'read', '').join() === '/explore' && render.needs('capture', 'browsing', '').join() === '/browsing,/browsing/recent' && render.needs('capture', 'pages', '').join() === '/follows,/state');
+  ok('the dump tab keeps the view name the poll and the form guard know', render.route('#capture/dump').name === 'dump' && render.route('#dump').name === 'dump');
+  ok('the old Capture address opens the dump form', render.route('#capture').area === 'capture' && render.route('#capture').name === 'dump');
+
+  const jr = (tab, d) => render.journalTab(tab, d, NOW);
+  ok('a day with no brief says so', /No brief/.test(jr('day', { brief_last: null })) && /No brief/.test(jr('day', {})));
+  const brief = { day: '2026-10-18', at: '2026-10-18T11:00:00Z', text: 'Today. 09:30 <b>Standup</b>\nWhen to leave. [1] 11:40', tags: { A1: { action: 'a1' } }, notes: ['said once'], map: 'pin-s(1,2)' };
+  const dy = jr('day', { brief_last: brief, briefs: { days: ['2026-10-18', '2026-10-17', '2026-10-16'] }, nudge: { day: '2026-10-18', sent: [{ title: 'Free now: Reading?', at: '2026-10-18T07:40:00Z' }] } });
+  ok('the day shows the brief text escaped, its map, a make-again button and its notes', dy.includes('09:30') && !dy.includes('<b>Standup</b>') && dy.includes('brief-map') && dy.includes('data-brief-wake') && dy.includes('said once'));
+  ok('earlier days are listed and open on a press, the date field too', dy.includes('data-journal-day="2026-10-17"') && dy.includes('data-journal-day="2026-10-16"') && !dy.includes('data-journal-day="2026-10-18"') && dy.includes('data-journal-date'));
+  ok('the day shows the nudges pushed and holds slots for the evening review and the weather', dy.includes('Free now: Reading?') && dy.includes('id="evening-slot"') && dy.includes('id="weather-slot"'));
+  ok('a chosen earlier day is drawn in place of the latest', jr('day', { brief_last: brief, picked: { day: '2026-10-17', at: '2026-10-17T11:00:00Z', text: 'Older words' } }).includes('Older words') && !jr('day', { brief_last: brief, picked: { day: '2026-10-17', text: 'Older words' } }).includes('09:30'));
+  const wk = jr('week', { review_last: { day: '2026-10-18', at: '2026-10-18T22:00:00Z', text: 'You slept <b>well</b>', line: '3 h of work, 2 workouts' }, reviews: { days: ['2026-10-18', '2026-10-11'] } });
+  ok('the week shows the review escaped, a make-now button and the earlier weeks', wk.includes('You slept') && !wk.includes('<b>well</b>') && wk.includes('data-review-wake') && wk.includes('data-journal-week="2026-10-11"') && !wk.includes('data-journal-week="2026-10-18"'));
+  ok('no review says so', /No review/.test(jr('week', {})));
+  const hs = {}, ws = {};
+  for (let i = 0; i < 6; i++) { const day = '2026-10-' + String(12 + i); hs[day] = { day, steps: 5000 + i * 1000, active_minutes: 30, sleep: [{ start: day + 'T03:00:00Z', end: day + 'T10:00:00Z' }], workouts: i === 5 ? [{ start: day + 'T06:00:00Z', end: day + 'T06:30:00Z', type: 'Run' }] : [], partial: false }; ws[day] = { day, active_minutes: 240 + i, blocks: [] }; }
+  const bd = jr('body', { health_days: hs, work_days: ws });
+  ok('Body and desk draws steps, sleep and desk time as bars with a table beneath', bd.includes('Steps') && bd.includes('Sleep') && bd.includes('At the desk') && /class="bars"/.test(bd) && bd.includes('<table') && bd.includes('Run') && /never facts/.test(bd));
+  ok('Body and desk with no device says where it comes from', /device/.test(jr('body', { health_days: {} })) && /device/.test(jr('body', {})));
+  ok('a day with no sleep or steps is a gap, not NaN', !/NaN|Infinity/.test(jr('body', { health_days: { '2026-10-17': { day: '2026-10-17' } }, work_days: {} })));
+  const ag = jr('agents', { world: { day: '2026-10-18', text: 'Today is Sunday.\nLate: <i>x</i>' } });
+  ok('What agents see shows the digest escaped with a copy button', ag.includes('Today is Sunday.') && !ag.includes('<i>x</i>') && ag.includes('data-copy-digest') && /<pre/.test(ag));
+  ok('no digest says so', /digest/.test(jr('agents', {})));
+  ok('Journal opens on the day and lists its tabs', render.route('#journal').tab === 'day' && render.tabList('journal', state).map((x) => x[0]).join() === 'day,week,body,agents');
+  ok('each Journal tab asks only for what it shows', render.needs('journal', 'day', '').join() === '/settings,/briefs' && render.needs('journal', 'week', '').join() === '/settings,/reviews' && render.needs('journal', 'body', '').join() === '/health,/work' && render.needs('journal', 'agents', '').join() === '/world');
+}
 // ---- checks: settings ----
 // the ship's /settings answer, full: every card has something to say
 const setDoc = {
