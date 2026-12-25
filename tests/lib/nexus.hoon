@@ -1606,6 +1606,68 @@
     (expect-eq !>([& & |]) !>([(feed-takes:orr 'thing/x' | ~) (feed-takes:orr 'thing/x' & (silt ~['thing/x'])) (feed-takes:orr 'thing/x' & ~)]))
     (expect-eq !>((malt ~[['a' &] ['b' |]])) !>((de-fed:orr (en-fed:orr (malt ~[['a' &] ['b' |]])))))
   ==
+::  what a sphere would send now (the page's preview): the same members,
+::  rows and tasks the feed takes, and what it holds back, counted once
+++  test-sphere-preview
+  =/  mk
+    |=  [id=@t kind=@tas attrs=(list [a=@t v=json by=@t src=@t])]
+    ^-  loaded:orr
+    :+  id  [kind id ~ now ~]
+    %+  turn  attrs
+    |=  [a=@t v=json by=@t src=@t]
+    ^-  row:orr
+    [(rap 3 id '/' a (en:json:html v) ~) [id a v now ~ 100 [src 'x'] by now | '']]
+  =/  ref  |=(b=@t `json`(pairs:enjs:format ~[['ref' s+b]]))
+  =/  boat  (mk 'thing/boat' %thing ~[['sphere' (ref 'sphere/sail') 'owner' 'user'] ['sphere' (ref 'sphere/work') 'owner' 'user'] ['location' s+'dock' 'owner' 'user'] ['health' s+'x' 'owner' 'user'] ['status' s+'afloat' '~zod' 'ship'] ['twin' (pairs:enjs:format ~[['ship' s+'~zod'] ['id' s+'thing/skiff']]) 'share' 'share']])
+  =/  kid  (mk 'person/kid' %person ~[['likes' s+'swim' 'owner' 'user']])
+  =/  desk  (mk 'thing/desk' %thing ~[['sphere' (ref 'sphere/work') 'owner' 'user']])
+  =/  all=(list loaded:orr)  ~[boat kid desk (mk 'sphere/sail' %sphere ~) (mk 'sphere/work' %sphere ~) (mk 'sphere/home' %sphere ~) (mk 'sphere/empty' %sphere ~)]
+  =/  t1=action:orr  (act %task 'caulk' [%o ~] ~['thing/boat'] %proposed)
+  =/  t2=action:orr  (act %task 'paint' [%o ~] ~['thing/boat'] %done)
+  =/  t3=action:orr  (act %task 'desk' [%o ~] ~['thing/desk'] %proposed)
+  =/  acts=(list [id=@ta a=action:orr])  ~[['a1' t1] ['a2' t2] ['a3' t3]]
+  ::  members, names_only, facts, tasks, then held: private, sensitive, ship
+  =/  ct
+    |=  [sphere=@t hide=(set @t) private=(set @t)]
+    ^-  (list @ud)
+    =/  j=json  (sphere-preview:orr all sphere acts hide private now)
+    =/  h=json  (gj:orr j 'held')
+    %+  turn  `(list [json @t])`~[[j 'members'] [j 'names_only'] [j 'facts'] [j 'tasks'] [h 'private'] [h 'sensitive'] [h 'ship']]
+    |=([o=json k=@t] (fall (gn:orr o k) 99))
+  =/  loc=@t  id:(snag 2 rows.boat)
+  =/  hea=@t  id:(snag 3 rows.boat)
+  ;:  weld
+    ::  the numbers are the feed's own, sphere by sphere
+    %+  expect-eq
+      !>  %+  turn  `(list @t)`~['sphere/sail' 'sphere/work' 'sphere/home']
+          |=  s=@t
+          =/  sent=(set bid:orr)  (feed-sent:orr all s (sphere-members:orr all s now))
+          =/  rows=@ud
+            %-  lent  %-  zing
+            %+  turn  (skim all |=(l=loaded:orr (~(has in sent) id.l)))
+            |=(l=loaded:orr (feed-due:orr (feed-rows:orr l s ~ ~) ~))
+          [~(wyt in sent) rows]
+      !>  %+  turn  `(list @t)`~['sphere/sail' 'sphere/work' 'sphere/home']
+          |=  s=@t
+          =/  c=(list @ud)  (ct s ~ ~)
+          [(snag 0 c) (snag 2 c)]
+    ::  held back, once each: private, then sensitive, then from a ship
+    (expect-eq !>(`(list @ud)`~[1 1 1]) !>((slag 4 (ct 'sphere/sail' (silt ~['health']) (silt ~[loc])))))
+    (expect-eq !>(`(list @ud)`~[2 0 1]) !>((slag 4 (ct 'sphere/sail' (silt ~['health']) (silt ~[loc hea])))))
+    ::  open tasks only, about the sphere's members
+    (expect-eq !>(1) !>((snag 3 (ct 'sphere/sail' ~ ~))))
+    ::  a sphere with nothing in it but itself
+    (expect-eq !>(`(list @ud)`~[1 0 0 0 0 0 0]) !>((ct 'sphere/empty' ~ ~)))
+  ==
+::  the new owner reads are the owner's, never a key's
+++  test-route-owner-only
+  ;:  weld
+    (expect-eq !>(`[%get-sphere-preview %own]) !>((route-of:orr 'GET' /api/sphere-preview)))
+    (expect-eq !>(`[%get-map %own]) !>((route-of:orr 'GET' /api/map)))
+    (expect-eq !>(`[%get-follows %own]) !>((route-of:orr 'GET' /api/follows)))
+    (expect-eq !>(`[%get-log %own]) !>((route-of:orr 'GET' /api/log)))
+    (expect-eq !>(`[%get-private %own]) !>((route-of:orr 'GET' /api/private)))
+  ==
 ++  test-twins
   =/  mk
     |=  [id=@t kind=@tas ship=(unit @p) attrs=(list [a=@t v=json])]

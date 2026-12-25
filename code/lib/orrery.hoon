@@ -2630,6 +2630,93 @@
       !&(?=(?(%fact %correct) kind.a) (~(has in hide) (trim-cord (gs payload.a 'attr'))))
       !=(`status.a (~(get by fed) id))
   ==
+::  +sphere-preview: what a sphere sends now, counted the way +feed-one
+::  takes it: the members (and the names the roster alone carries), the
+::  facts and open tasks that would cross, and the facts held back, each
+::  once, as private, then sensitive, then from another ship. Twin rows
+::  and the filings in other spheres are bookkeeping and are not counted
+::
+++  sphere-preview
+  |=  $:  all=(list loaded)  sphere=bid  acts=(list [id=@ta a=action])
+          hide=(set @t)  private=(set @t)  now=@da
+      ==
+  ^-  json
+  =/  members=(set bid)  (sphere-members all sphere now)
+  =/  sent=(set bid)  (feed-sent all sphere members)
+  =/  mine=(list loaded)  (skim all |=(l=loaded (~(has in sent) id.l)))
+  =/  facts=@ud
+    %+  roll  mine
+    |=  [l=loaded n=@ud]
+    (add n (lent (feed-due (feed-rows l sphere hide private) ~)))
+  =/  tasks=@ud  (lent (skim (feed-acts acts sent ~ hide) |=([id=@ta a=action] (is-open a))))
+  =/  left=(list row)
+    %-  zing
+    %+  turn  mine
+    |=  l=loaded
+    %+  skim  rows.l
+    |=  r=row
+    ?&  !retracted.obs.r
+        !=('twin' attr.obs.r)
+        |(!=('sphere' attr.obs.r) =(sphere (ref-or-text value.obs.r)))
+        ?|((~(has in private) id.r) (~(has in hide) attr.obs.r) !(is-local obs.r))
+    ==
+  =/  priv=@ud  (lent (skim left |=(r=row (~(has in private) id.r))))
+  =/  sens=@ud  (lent (skim left |=(r=row &(!(~(has in private) id.r) (~(has in hide) attr.obs.r)))))
+  =/  froms=@ud
+    (lent (skim left |=(r=row &(!(~(has in private) id.r) !(~(has in hide) attr.obs.r) !(is-local obs.r)))))
+  %-  pairs:enjs:format
+  :~  ['sphere' s+sphere]
+      ['members' (numb:enjs:format ~(wyt in sent))]
+      ['names_only' (numb:enjs:format (sub ~(wyt in members) ~(wyt in sent)))]
+      ['facts' (numb:enjs:format facts)]
+      ['tasks' (numb:enjs:format tasks)]
+      :-  'held'
+      %-  pairs:enjs:format
+      :~  ['private' (numb:enjs:format priv)]  ['sensitive' (numb:enjs:format sens)]  ['ship' (numb:enjs:format froms)]  ==
+  ==
+::  +count-entries: the entries of one read by what they are, for the
+::  followed sphere's row to say what the read brought
+::
+++  count-entries
+  |=  es=(list json)
+  ^-  [facts=@ud corrections=@ud tasks=@ud]
+  =/  of  |=(op=@t (lent (skim es |=(e=json =(op (gs e 'op'))))))
+  [(of 'row') (of 'correct') (of 'act')]
+++  en-brought
+  |=  [got=[facts=@ud corrections=@ud tasks=@ud] now=@da]
+  ^-  json
+  %-  pairs:enjs:format
+  :~  ['at' (en-time now)]  ['facts' (numb:enjs:format facts.got)]
+      ['corrections' (numb:enjs:format corrections.got)]  ['tasks' (numb:enjs:format tasks.got)]
+  ==
+::  +en-offer-answer: what a ship says to an offer: taken or refused and
+::  why, and when it is so, that the share is accepted here
+::
+++  en-offer-answer
+  |=  [kind=@t ref=@t ok=? why=@t accepted=?]
+  ^-  json
+  =/  base=json
+    %-  pairs:enjs:format
+    :~  ['action' s+'offer-answer']  ['kind' s+kind]  ['ref' s+ref]
+        ['taken' b+ok]  ['why' s+?:(ok '' why)]
+    ==
+  ?:(&(ok accepted) (set-key base 'accepted' b+&) base)
+::  +answer-row: the row kept for an offer's answer. An answer that says
+::  accepted stores it with the time; a plain taken after an accepted one
+::  keeps it, since pokes can arrive out of order; a refusal drops it. An
+::  older ship says no accepted, and none is stored
+::
+++  answer-row
+  |=  [old=json jon=json now=@da]
+  ^-  json
+  =/  taken=?  ?=([%b %.y] (gj jon 'taken'))
+  =/  base=json
+    (pairs:enjs:format ~[['taken' b+taken] ['why' s+(cut-utf8 (gs jon 'why') 200)] ['at' (en-time now)]])
+  ?.  taken  base
+  ?:  ?=([%b %.y] (gj jon 'accepted'))
+    (set-key (set-key base 'accepted' b+&) 'accepted_at' (en-time now))
+  ?.  ?=([%b %.y] (gj old 'accepted'))  base
+  (set-key (set-key base 'accepted' b+&) 'accepted_at' (gj old 'accepted_at'))
 ++  en-feed-act
   |=  [seq=@ud id=@ta a=action]
   ^-  json
@@ -13955,6 +14042,10 @@
   ?:  &(=('POST' meth) ?=([%api %private ~] suffix))            `[%post-private %own]
   ?:  &(=('GET' meth) ?=([%api %pairing ~] suffix))             `[%get-pairing %own]
   ?:  &(=('GET' meth) ?=([%api %private ~] suffix))             `[%get-private %own]
+  ?:  &(=('GET' meth) ?=([%api %sphere-preview ~] suffix))      `[%get-sphere-preview %own]
+  ?:  &(=('GET' meth) ?=([%api %map ~] suffix))                 `[%get-map %own]
+  ?:  &(=('GET' meth) ?=([%api %follows ~] suffix))             `[%get-follows %own]
+  ?:  &(=('GET' meth) ?=([%api %log ~] suffix))                 `[%get-log %own]
   ?:  &(=('POST' meth) ?=([%api %sphere-decline ~] suffix))     `[%post-sphere-decline %own]
   ?:  &(=('POST' meth) ?=([%api %sphere-leave ~] suffix))       `[%post-sphere-leave %own]
   ?:  &(=('POST' meth) ?=([%api %leave ~] suffix))              `[%post-leave %own]

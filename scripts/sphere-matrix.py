@@ -212,6 +212,49 @@ def peer_follows():
 check('the peer is told: its follow and its feed back end', bool(wait('the revoke reaches the peer', lambda: (not peer_follows()) or None, 120)),
       dictish(peer('GET', '/shares')[1]).get('sphere_follows'))
 
+# a read-only share: what the preview says before it, the accepted word after it, what each read brought
+RO, ROA = 'sphere/gate-ro-' + RUN, 'thing/gate-ro-a-' + RUN
+ROKEY = HOSTNAME + '|' + RO
+observe(host, RO, 'summary', 'the read-only gate sphere', bodies=[{'id': RO, 'name': 'Gate ro ' + RUN}])
+observe(host, ROA, 'sphere', ref(RO), bodies=[{'id': ROA, 'name': 'Gate RO A ' + RUN}])
+observe(host, ROA, 'likes', 'rowing')
+observe(host, ROA, 'health', 'a cold')
+def preview():
+    return dictish(host('GET', '/sphere-preview?sphere=' + RO)[1])
+pre = wait('the preview sees the sphere and its member', lambda: (lambda d: d if d.get('members') == 2 and d.get('facts') == 3 else None)(preview()), 60) or preview()
+check('before the share, the preview counts the rows that would cross and the sensitive one held back',
+      pre.get('members') == 2 and pre.get('facts') == 3 and dictish(pre.get('held')).get('sensitive') == 1, pre)
+code, d = host('POST', '/sphere-share', {'sphere': RO, 'ship': PEERNAME, 'mode': 'read'})
+check('share the sphere read-only', code == 200, (code, d))
+wait('the read-only offer reaches the peer', lambda: dictish(dictish(peer('GET', '/shares')[1]).get('sphere_offers')).get(ROKEY), 60)
+got = wait("the peer's answer to the read-only offer reaches the host", lambda: answer(RO) or None, 90) or {}
+check('a read-only offer is taken, and not said to be accepted', got.get('taken') is True and 'accepted' not in got, got)
+code, d = peer('POST', '/sphere-accept', {'host': HOSTNAME, 'sphere': RO})
+LOCALRO = str(dictish(d).get('local'))
+check('the peer accepts the read-only offer', code == 200 and LOCALRO.startswith(RO + '-'), (code, d))
+got = wait('the host hears it was accepted', lambda: (lambda a: a if a.get('accepted') else None)(answer(RO)), 90) or {}
+check('the host holds the answer as accepted, with when', got.get('taken') is True and got.get('accepted') is True and isinstance(got.get('accepted_at'), str), got)
+peer('POST', '/sync')
+def ro_follow():
+    return dictish(dictish(dictish(peer('GET', '/shares')[1]).get('sphere_follows')).get(ROKEY))
+fol = wait('the first read brings the facts', lambda: (lambda f: f if dictish(f.get('brought')).get('facts') else None)(ro_follow()), 120) or ro_follow()
+check("the preview's facts are what the first fill brought", dictish(fol.get('brought')).get('facts') == pre.get('facts')
+      and dictish(fol.get('brought')).get('corrections') == 0 and isinstance(dictish(fol.get('brought')).get('at'), str), (pre, fol))
+observe(host, ROA, 'mood', 'calm')
+fol = wait('a fact filed after is what the next read brings', lambda: (lambda f: f if dictish(f.get('brought')).get('facts') == 1 else None)(ro_follow()), 120) or ro_follow()
+check('the follow row says the last read brought one fact', dictish(fol.get('brought')).get('facts') == 1, fol)
+code, d = host('POST', '/sphere-share', {'sphere': RO, 'ship': PEERNAME, 'mode': 'edit'})
+check('the access is changed to read and add', code == 200, (code, d))
+got = wait('the answer comes back after the change', lambda: (lambda a: a if a.get('accepted') else None)(answer(RO)), 90) or answer(RO)
+check('a share accepted before is still accepted after its access changed', got.get('taken') is True and got.get('accepted') is True, got)
+peer('POST', '/sphere-decline', {'host': HOSTNAME, 'sphere': RO})
+code, d = host('DELETE', '/sphere-share/' + RO + '/' + PEERNAME)
+check('the read-only share is ended', code == 200, (code, d))
+host('DELETE', '/body/' + ROA)
+host('DELETE', '/body/' + RO)
+peer('DELETE', '/body/' + ROA)
+peer('DELETE', '/body/' + LOCALRO)
+
 # one ship may have five offers waiting, no more (security audit)
 CAPS = ['sphere/gate-cap-%d-%s' % (i, RUN) for i in range(6)]
 for c in CAPS:

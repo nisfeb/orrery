@@ -524,6 +524,12 @@ for label, fn in (('clients', lambda: triage('GET', '/clients')),
     code, d = fn()
     check('a key may not reach ' + label, code == 403 and dictish(d).get('error') == 'owner only', (code, d))
 
+#  the page's new owner reads: a key is refused on each, whatever its scope, the widest too
+for path in ('/sphere-preview?sphere=sphere/home', '/private?rows=1', '/map', '/follows', '/log'):
+    for who, fn in (('a key', triage), ('a writing key with sensitive write', writer)):
+        code, d = fn('GET', path)
+        check(who + ' may not read ' + path.split('?')[0], code == 403 and dictish(d).get('error') == 'owner only', (code, d))
+
 print('== the telegram webhook: a key with write, never a read-only one')
 # What is held is that a writing key gets past the key gate and a
 # read-only one does not; Telegram itself may still answer anything

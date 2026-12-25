@@ -64,6 +64,7 @@ def mcp(base, jar, tool_name, tool_args):
 LOCAL_BODY = 'thing/co-local-' + RUN
 SENS_BODY = 'person/co-sens-' + RUN
 WORK_BODY = 'thing/co-work-' + RUN
+SPH_BODY = 'sphere/co-sp-' + RUN
 MERGE_FROM = 'thing/co-mfrom-' + RUN
 MERGE_INTO = 'thing/co-minto-' + RUN
 WATCH_ID = 'co-watch-' + RUN
@@ -190,6 +191,22 @@ try:
     check('delegate proxies /calendar/calendars', c == 200 and isinstance(d, list), (c, d))
     c, d = peer('GET', '/brief')
     check('delegate proxies /brief', c == 200 and 'bodies' in dictish(d), (c, d))
+    #  the page's owner reads pass through like the old ones: asked of the delegate, answered by the primary
+    #  a sphere body the primary holds, since the preview is a 404 for one it does not
+    host('POST', '/observe', {
+        'bodies': [{'id': SPH_BODY, 'name': 'Co sphere ' + RUN}],
+        'observations': [{'subject': SPH_BODY, 'attr': 'summary', 'value': 'the co-owner preview sphere', 'at': iso(NOW),
+                          'conf': 100, 'source': {'kind': 'web', 'id': 'co-sp-' + RUN}}],
+    })
+    wait('the sphere body has landed on the primary', lambda: host('GET', '/body/' + SPH_BODY)[0] == 200, 15)
+    c, d = peer('GET', '/sphere-preview?sphere=' + SPH_BODY)
+    check('delegate proxies /sphere-preview, answered by the primary', c == 200 and 'members' in dictish(d) and 'held' in dictish(d), (c, d))
+    c, d = peer('GET', '/private?rows=1')
+    check('delegate proxies /private?rows=1', c == 200 and isinstance(dictish(d).get('rows'), list), (c, d))
+    c, d = peer('GET', '/log')
+    check('delegate proxies /log', c == 200 and isinstance(d, list), (c, d))
+    c, d = gate.curl('GET', PEER + '/apps/orrery/api/sphere-preview?sphere=' + SPH_BODY, headers=['Authorization: Bearer ' + TOKEN])
+    check('a bearer key through the delegate is refused /sphere-preview', c == 403 and dictish(d).get('error') == 'owner only', (c, d))
     c, d = peer('POST', '/watches', {'id': WATCH_ID, 'type': 'renewal', 'label': 'Test', 'subject': WORK_BODY, 'renews_on': '2027-01-01'})
     check('delegate adds watch atomically via POST /watches', c == 200, (c, d))
     c, d = peer('DELETE', '/watches/' + WATCH_ID)
