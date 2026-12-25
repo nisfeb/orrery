@@ -8,7 +8,7 @@
 |%
 ::  +at-file, +at-dir: a road into the instance. A tool runs in its own
 ::  tools nexus, as the run grub <instance>/tools/runs/<id> (call_tool
-::  relays there, version 154), so the instance is two steps up from the
+::  relays there, version 161), so the instance is two steps up from the
 ::  run's directory, wherever the instance is installed and however the
 ::  kernel spells the shell (/apps/shell or /apps/shell.shell).
 ::

@@ -48,7 +48,7 @@
 ::    /feed.sig   the feed writer; /private.json  the rows the owner keeps to themselves (version 90)
 ::    /armillary.sig   follows this ship's Armillary: its offer laid over every setting the owner did not pick by hand (version 96)
 ::    /refining/<aid>                  the lock a refine request holds on its action
-::    /tools                           the tools nexus call_tool relays to: /code holds lib/tool-bundle, /main.sig and /runs/<id> are the kernel's (version 154)
+::    /tools                           the tools nexus call_tool relays to: /code holds lib/tool-bundle, /main.sig and /runs/<id> are the kernel's (version 161)
 ::    the page and the manifests       laid fresh on every load, not %fall
 ::
 ::  ROADS ARE NEXUS-RELATIVE. A desk-installed app cannot learn its own
@@ -308,7 +308,7 @@
           [%fall %& [/ %'rpc.sig'] [[/ %sig] ~]]
           [%fall %| /rpc-jobs empty-dir:loader]
           [%fall %| /mcp-reply empty-dir:loader]
-          ::  the tools nexus (version 154): call_tool with
+          ::  the tools nexus (version 161): call_tool with
           ::  path=<instance>/tools pokes its main.sig, which runs the
           ::  tool at /tools/runs/<id> (+tools-mount)
           [%over %| /tools (tools-mount ball bundle)]
@@ -9109,6 +9109,16 @@
   ?:  ?=([~ %file *] vw)  (over:io (rf up /follows name) [[/ %json] doc])
   ;<  *  bind:m  (make-soft:io (rf up /follows name) |+[[[/ %json] doc] ~])
   (pure:m ~)
+::  +keep-follow: a follow's grub written only while it is there, so a
+::  pass that was reading the page never brings a stopped follow back
+::
+++  keep-follow
+  |=  [name=@ta doc=json]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ;<  still=?  bind:m  (peek-exists:io (rf 0 /follows name))
+  ?.  still  (pure:m ~)
+  (over:io (rf 0 /follows name) [[/ %json] doc])
 ::  +follow-situation: a situation's id and name as the ship holds it,
 ::  for the line the reader is handed; ~ when the follow has none yet
 ::
@@ -9274,7 +9284,7 @@
   =.  doc  (set-key:orr doc 'situation' ?:(=('' got) ~ s+got))
   =.  doc  (set-key:orr doc 'status' s+?:(=('' got) 'failed' 'following'))
   =.  doc  (set-key:orr doc 'note' s+?:(=('' got) 'the page read made no situation; edit it to say what is going on and send it again' ''))
-  ;<  ~  bind:m  (put-follow 0 name doc)
+  ;<  ~  bind:m  (keep-follow name doc)
   ;<  *  bind:m  (poke-soft:io (rf 0 / %'follow.sig') [[/ %sig] ~])
   (pure:m ~)
 ::  +follow-pass: each follow looked at: a page edited since it was last
@@ -9309,10 +9319,10 @@
     =/  outcome=@t  ?~(l '' (winner-text:orr (fold:orr rows.u.l multi now) 'outcome'))
     =.  doc  (set-key:orr doc 'status' s+'resolved')
     =.  doc  (set-key:orr doc 'note' s+?:(=('' outcome) 'the situation is over' (cat 3 'resolved: ' outcome)))
-    ;<  ~  bind:m  (put-follow 0 i.todo doc)
+    ;<  ~  bind:m  (keep-follow i.todo doc)
     $(todo t.todo)
   ?~  base
-    ;<  ~  bind:m  (put-follow 0 i.todo (set-key:orr doc 'note' s+'lattice is not installed, so the page is not followed'))
+    ;<  ~  bind:m  (keep-follow i.todo (set-key:orr doc 'note' s+'lattice is not installed, so the page is not followed'))
     $(todo t.todo)
   ;<  rev=@t  bind:m  (page-rev base page)
   ?:  =('' rev)
@@ -9320,18 +9330,20 @@
     ;<  mv=(unit view:nexus)  bind:m  (peek-soft:io [%& %& u.base %'moves.json'] ~)
     ?.  ?=([~ %file *] mv)
       =/  said=@t  'the page could not be read: lattice\'s road is refused, or the page is gone'
-      ;<  ~  bind:m  ?:(=(said (gs:orr doc 'note')) (pure:(fiber:fiber:nexus ,~) ~) (put-follow 0 i.todo (set-key:orr doc 'note' s+said)))
+      ;<  ~  bind:m  ?:(=(said (gs:orr doc 'note')) (pure:(fiber:fiber:nexus ,~) ~) (keep-follow i.todo (set-key:orr doc 'note' s+said)))
       $(todo t.todo)
     =/  moves=json  (fall (mole |.(;;(json (sang-noun:tarball sang.u.mv)))) [%o ~])
     =/  to=(unit @t)  (moved-to:orr page moves)
     ?~  to
       =.  doc  (set-key:orr doc 'status' s+'failed')
       =.  doc  (set-key:orr doc 'note' s+'the page was deleted')
-      ;<  ~  bind:m  (put-follow 0 i.todo doc)
+      ;<  ~  bind:m  (keep-follow i.todo doc)
       $(todo t.todo)
     ::  moved: the follow goes under its new path's name, the old grub goes
     =/  neo=@ta  (follow-name:orr u.to)
     =.  doc  (set-key:orr doc 'path' s+u.to)
+    ;<  still=?  bind:m  (peek-exists:io (rf 0 /follows i.todo))
+    ?.  still  $(todo t.todo)
     ;<  ~  bind:m  (put-follow 0 neo doc)
     ;<  *  bind:m  ?:(=(neo i.todo) (pure:(fiber:fiber:nexus ,(unit tang)) ~) (cull-soft:io (rf 0 /follows i.todo)))
     $(todo t.todo)
@@ -9340,7 +9352,7 @@
   ;<  text=(unit @t)  bind:m  (page-text base page)
   ?~  text
     =.  doc  (set-key:orr doc 'rev' s+rev)
-    ;<  ~  bind:m  (put-follow 0 i.todo (set-key:orr doc 'note' s+'the page is not text, so it is not read'))
+    ;<  ~  bind:m  (keep-follow i.todo (set-key:orr doc 'note' s+'the page is not text, so it is not read'))
     $(todo t.todo)
   =/  sit=@t  (gs:orr doc 'situation')
   =/  l=(unit loaded:orr)  ?:(=('' sit) ~ (loaded-of:orr all sit))
@@ -9349,7 +9361,7 @@
   ;<  ~  bind:m  (follow-hand 0 page (gs:orr doc 'title') u.text linked named [| 'owner' ~] now)
   =.  doc  (set-key:orr doc 'rev' s+rev)
   =.  doc  (set-key:orr doc 'note' s+'')
-  ;<  ~  bind:m  (put-follow 0 i.todo doc)
+  ;<  ~  bind:m  (keep-follow i.todo doc)
   $(todo t.todo)
 ::  ==  time to leave (version 69)
 ::
@@ -14040,11 +14052,12 @@
           acts=(list json)
           known=(set @t)
           policy=json
+          facts-only=?
           now=@da
       ==
   =/  m  (fiber:fiber:nexus ,[ok=? n-obs=@ud n-acts=@ud])
   ^-  form:m
-  =/  re  (rebind-dump-ops:orr target dump-id kind title summary obs acts known policy now)
+  =/  re  (rebind-dump-ops:orr target dump-id kind title summary obs acts known policy facts-only now)
   =/  bs=(list json)  ?~(new-body ~ ~[body.u.new-body])
   =/  all-obs=(list json)  ?~(new-body obs.re (weld obs.u.new-body obs.re))
   =/  op1=json  (pairs:enjs:format ~[['op' s+'observe'] ['bodies' a+bs] ['observations' a+all-obs]])
@@ -14109,7 +14122,7 @@
   =/  re
     %:  rebind-dump-ops:orr
       target.p.resolved  did  kind  title  summary
-      p-obs  p-acts  known  policy  now
+      p-obs  p-acts  known  policy  ?=([%b %.y] (gj:orr doc 'facts_only'))  now
     ==
   =/  bs=(list json)  ?~(new-body.p.resolved ~ ~[body.u.new-body.p.resolved])
   =/  all-obs=(list json)  ?~(new-body.p.resolved obs.re (weld obs.u.new-body.p.resolved obs.re))
@@ -14314,15 +14327,13 @@
   =/  hint=@t  (gs:orr doc 'target_hint')
   =/  text=@t  (gs:orr doc 'text')
   =/  facts-only=?  ?=([%b %.y] (gj:orr doc 'facts_only'))
-  =/  extra=@t
-    %+  join-cords:orr  '\0a'
-    %+  skip
-      :~  ?:(=('' (gs:orr doc 'speaker')) '' (cat 3 'Speaker: ' (gs:orr doc 'speaker')))
-          ?:(=('' (gs:orr doc 'said_at')) '' (cat 3 'Said at: ' (gs:orr doc 'said_at')))
-          ?:(=('' (gs:orr doc 'source')) '' (cat 3 'Came from: ' (gs:orr doc 'source')))
-          ?:(facts-only 'Facts only: file facts and propose no actions.' '')
-      ==
-    |=(t=@t =('' t))
+  =/  about=(list @t)
+    :~  ?:(=('' (gs:orr doc 'speaker')) '' (cat 3 'Speaker: ' (gs:orr doc 'speaker')))
+        ?:(=('' (gs:orr doc 'said_at')) '' (cat 3 'Said at: ' (gs:orr doc 'said_at')))
+        ?:(=('' (gs:orr doc 'source')) '' (cat 3 'Came from: ' (gs:orr doc 'source')))
+        ?:(facts-only 'Facts only: file facts and propose no actions.' '')
+    ==
+  =/  extra=@t  (join-cords:orr '\0a' (skip about |=(t=@t =('' t))))
   =/  user=@t  (dump-user:orr ctx id title kind hint extra text now tz)
   ::  M7: retry once after a brief backoff on transient 429/5xx model outages
   ;<  got=[status=@ud body=@t secs=@ud]  bind:m
@@ -14361,7 +14372,7 @@
     ~
   ?^  auto-existing
     ;<  cnt=[ok=? n-obs=@ud n-acts=@ud]  bind:m
-      (dump-commit 0 u.auto-existing id kind title summary.plan ~ obs.plan acts.plan known policy now2)
+      (dump-commit 0 u.auto-existing id kind title summary.plan ~ obs.plan acts.plan known policy facts-only now2)
     ?.  ok.cnt  (fail-dump 'writer refused to file dump observations or actions')
     =/  upd=json
       =.  doc  (set-key:orr doc 'status' s+'filed')
@@ -14391,7 +14402,7 @@
       |=  [p=@t acc=_bobs]
       (snoc acc (obs-row:orr sid 'participants' (pairs:enjs:format ~[['ref' s+p]]) now2 ~ 85 ['dump' id] 'dump'))
     ;<  cnt=[ok=? n-obs=@ud n-acts=@ud]  bind:m
-      (dump-commit 0 sid id kind title summary.plan `[bjson bobs] obs.plan acts.plan known policy now2)
+      (dump-commit 0 sid id kind title summary.plan `[bjson bobs] obs.plan acts.plan known policy facts-only now2)
     ?.  ok.cnt  (fail-dump 'writer refused to create situation or file dump')
     =/  upd=json
       =.  doc  (set-key:orr doc 'status' s+'filed')

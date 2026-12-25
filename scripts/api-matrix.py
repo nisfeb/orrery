@@ -601,7 +601,7 @@ DOWN = False  # the analyst answers 503 while set: the reader's model outage
 SLOW = 0  # seconds the stub's drives take longer: traffic gone worse (version 76)
 #  defined further down; until then the stub answers 503, since a reader
 #  on the ship may call it as soon as it listens (the last run's settings)
-TG_CANNED = DECIDER_CANNED = REFINE_CANNED = INSTRUCT_CANNED = BROWSING_CANNED = INTERESTS_CANNED = None
+TG_CANNED = DECIDER_CANNED = REFINE_CANNED = INSTRUCT_CANNED = BROWSING_CANNED = INTERESTS_CANNED = DUMP_CANNED = None
 import base64
 GATE_PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')
 def user_text(body):
@@ -673,6 +673,8 @@ class Stub(http.server.BaseHTTPRequestHandler):
                 out = REFINE_CANNED and REFINE_CANNED.get(tail, REFINE_CANNED[''])
             elif system.startswith('You carry out'):
                 out = INSTRUCT_CANNED
+            elif system.startswith('You route and extract'):
+                out = DUMP_CANNED
             elif system.startswith('You read a week') and INTERESTS_CANNED:
                 out = INTERESTS_CANNED
             elif system.startswith('You turn') and BROWSING_CANNED and 'Channel: browsing' in user_text(body):
@@ -1216,6 +1218,70 @@ for o in dictish(curl('GET', API + '/body/person/me')[1]).get('observations', []
 for a in curl('GET', API + '/actions?status=open')[1] or []:
     if isinstance(a, dict) and a.get('by') in ('gate-read', 'web'):
         curl('POST', API + '/actions/' + a['id'], {'status': 'dismissed', 'by': 'gate', 'note': 'gate'})
+
+
+# ---- pasted text: a dump is routed by the stub model, its facts filed, its actions proposed unless it is facts only ----
+srv = socketserver.TCPServer(('127.0.0.1', STUB_PORT), Stub)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+curl('PUT', API + '/generator', {'url': 'http://127.0.0.1:%d' % STUB_PORT, 'api_key': 'sk-stub', 'reasoning': {'enabled': False}})
+DUMP_SIT = 'situation/gate-dump-' + RUN
+DUMP_WHO = 'person/gate-dump-' + RUN
+DUMP_TITLE = 'Gate dump deck ' + RUN
+observe([{'id': DUMP_SIT, 'name': 'Gate dump launch ' + RUN}, {'id': DUMP_WHO, 'name': 'Gate dump person ' + RUN}], [])
+def dump_says(**more):
+    #  a plain fact, a protected one (an email waits for a yes) and a task
+    return {'choices': [{'message': {'content': json.dumps({
+        'decision': 'existing', 'confidence': 90, 'situation_id': DUMP_SIT, 'summary': 'Gate dump summary', 'candidates': [], **more,
+        'observations': [{'subject': '$TARGET', 'attr': 'needs', 'value': 'a gate deck', 'conf': 85},
+                         {'subject': DUMP_WHO, 'attr': 'email', 'value': 'gate-dump@example.test', 'conf': 85}],
+        'actions': [{'kind': 'task', 'title': DUMP_TITLE, 'about': ['$TARGET'], 'payload': {'why': 'gate'}}]})}}], 'usage': {}}
+def dump_run(label, body, want='filed'):
+    code, d = curl('POST', API + '/dump', body)
+    did = str(dictish(d).get('id', ''))
+    check(label + ': taken at once', code == 202 and dictish(d).get('ok') is True and bool(did), (code, d))
+    return did, gate.wait(label + ': ' + want, lambda: (lambda x: x if x.get('status') not in (None, 'processing') else None)(dictish(curl('GET', API + '/dumps/' + did)[1])), 60) or {}
+def dump_acts():
+    return [a for a in curl('GET', API + '/actions?status=open')[1] or [] if isinstance(a, dict) and dictish(a.get('payload')).get('dump_id') in DUMP_IDS]
+DUMP_IDS = []
+DUMP_CANNED = dump_says()
+seen_from = len(seen)
+did, doc = dump_run('a facts-only dump', {'text': 'Gate call: we need a deck.', 'title': 'Gate call', 'kind': 'transcript', 'speaker': 'Gate Speaker',
+                    'said_at': '2026-09-01 10:00', 'source': 'https://example.test/gate-call', 'facts_only': True})
+DUMP_IDS.append(did)
+check('its facts are filed on the situation, and nothing is proposed', doc.get('status') == 'filed' and doc.get('target') == DUMP_SIT and doc.get('filed_obs', 0) >= 2
+      and doc.get('filed_acts') == 0 and dump_acts() == [], (doc, dump_acts()))
+asked = ' '.join(user_text(x[2]) for x in seen[seen_from:] if isinstance(x[2], dict) and 'PASTED TEXT START' in user_text(x[2]))
+check('the model is told who spoke, when, where it came from and that only facts are wanted',
+      all(t in asked for t in ('Speaker: Gate Speaker', 'Said at: 2026-09-01 10:00', 'Came from: https://example.test/gate-call', 'Facts only:')), asked[:700])
+did, doc = dump_run('a plain dump', {'text': 'Gate call again: we need a deck.'})
+DUMP_IDS.append(did)
+check('its task and its protected fact wait for a yes', doc.get('status') == 'filed' and doc.get('filed_acts') == 2
+      and sorted(a.get('kind') for a in dump_acts()) == ['fact', 'task'], (doc, dump_acts()))
+for a in dump_acts():
+    curl('POST', API + '/actions/' + a['id'], {'status': 'dismissed', 'by': 'gate', 'note': 'gate'})
+DUMP_CANNED = dump_says(decision='ask', confidence=40, question='Gate, where to?')
+did, doc = dump_run('an unclear facts-only dump', {'text': 'Gate mumble.', 'facts_only': True}, 'asks')
+DUMP_IDS.append(did)
+check('an unclear dump asks where it belongs', doc.get('status') == 'needs_target' and doc.get('question') == 'Gate, where to?', doc)
+code, d = curl('POST', API + '/dumps/' + did + '/assign', {'target': DUMP_SIT})
+doc = gate.wait('the owner\'s answer files it', lambda: (lambda x: x if x.get('status') == 'filed' else None)(dictish(curl('GET', API + '/dumps/' + did)[1])), 30) or {}
+check('and still nothing is proposed', doc.get('target') == DUMP_SIT and doc.get('filed_acts') == 0 and dump_acts() == [], (code, d, doc, dump_acts()))
+code, d = curl('GET', API + '/dumps')
+check('the dumps are listed', code == 200 and all(i in json.dumps(d) for i in DUMP_IDS), (code, str(d)[:400]))
+code, d = curl('POST', API + '/dump', {'title': 'nothing'})
+check('a dump with no text is 400', code == 400 and dictish(d).get('error') == 'text: required', (code, d))
+code, d = curl('POST', API + '/dump', {'text': 'x', 'target': 'situation/gate-no-such'})
+check('a dump for a body that is not there is 404', code == 404, (code, d))
+owner_only('dumps are the owner\'s, even to a writing key', 'POST', '/dump', {'text': 'x'})
+for i in DUMP_IDS:
+    code, d = curl('DELETE', API + '/dumps/' + i)
+check('a dump deleted is gone', code == 200 and curl('GET', API + '/dumps/' + DUMP_IDS[-1])[0] == 404, (code, d))
+DUMP_CANNED = None
+curl('PUT', API + '/generator', {'api_key': None})
+srv.shutdown()
+srv.server_close()
+for b in (DUMP_SIT, DUMP_WHO):
+    curl('DELETE', API + '/body/' + b)
 
 
 # ---- the browsing reader (version 98): what the extension sends is kept by day, the pages tied to what the ship knows go to the model ----

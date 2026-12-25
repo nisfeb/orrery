@@ -16170,6 +16170,7 @@
           acts=(list json)
           known=(set @t)
           policy=json
+          facts-only=?
           now=@da
       ==
   ^-  [obs=(list json) acts=(list json)]
@@ -16243,7 +16244,8 @@
     =/  due=@t  (trim-cord (gs a 'due'))
     =?  ps  &(!=('' due) ?=(^ (de-iso due)))  (snoc ps ['due' s+due])
     `(pairs:enjs:format ps)
-  [bound-obs bound-acts]
+  ::  facts only: a protected fact is dropped too, since filing it is an action
+  [bound-obs ?:(facts-only ~ bound-acts)]
 ++  dump-list-item
   |=  j=json
   ^-  json

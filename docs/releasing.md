@@ -232,11 +232,12 @@ On a ship with Armillary (version 18 or later), approving it is the switch: orre
 
 ### Version 161's owner steps
 
-Nothing to do: no new roads, so no consent prompt. The page is new from end to end, in seven areas: Today, Inbox, World, Capture, Journal, Sharing and Settings. Every setting and every fact stays as it was, and old addresses such as `#explore` and `#spheres` still open the right screen.
+One thing to do if an analyst uses orrery's MCP tools through `call_tool`: change the `path` it gives (last item below). Otherwise nothing: no new roads, so no consent prompt. The page is new from end to end, in seven areas: Today, Inbox, World, Capture, Journal, Sharing and Settings. Every setting and every fact stays as it was, and old addresses such as `#explore` and `#spheres` still open the right screen.
 
 - **Spheres have their own pages.** Before you share one, it counts exactly what the other person will see. Afterwards it says who accepted, what they changed and what stays here.
 - **More of the ship is on the page:** watches, the map, followed pages, the week and its health and desk days, a look at an earlier day, and the log of what was written.
 - **Co-owner ships** are managed in full under Sharing: add, wait, cancel, accept, decline, leave and remove.
+- If an analyst calls `call_tool` with `path` the desk (`/apps/shell.shell/desks/orrery.desk/desk`), it stops answering from version 161: the tools now run in orrery's own tools nexus. Give it `path` `<shell>/desks/orrery.desk/desk/data/orrery.orrery_app/tools` (`docs/mcp.md`), and `tool_name` either form (`orrery_state` or `orrery-state`). The tools directory is `code/lib/tool-bundle/tools` now. Nothing imports the old `code/lib/tools` files, so any a sync leaves behind are inert.
 
 ### Version 157's owner steps
 
@@ -351,7 +352,6 @@ Nothing to do: no new roads, so no consent prompt. What changes:
 - Deleting or merging away a sphere or a body you share tells each ship you shared it with, and deleting one that a share you accepted lands on tells the host. Their follows end instead of failing on every pass.
 - In edit mode, you and the people with a ship that the other ship filed under the sphere no longer send your rows about them back. To share them, file them under the sphere yourself.
 - If an analyst calls orrery's MCP tools by path (a tool name starting `/apps/shell.shell/desks/orrery.desk/desk/code/lib/tools/`), move it to `call_tool` (`docs/mcp.md`) before the ship takes the next grubbery kernel, which refuses a tool name that is a path. `call_tool` works on the kernel you have now too.
-- If an analyst calls `call_tool` with `path` the desk (`/apps/shell.shell/desks/orrery.desk/desk`), it stops answering from version 154: the tools now run in orrery's own tools nexus. Give it `path` `<shell>/desks/orrery.desk/desk/data/orrery.orrery_app/tools` (`docs/mcp.md`), and `tool_name` either form (`orrery_state` or `orrery-state`). The tools directory is `code/lib/tool-bundle/tools` now. Nothing imports the old `code/lib/tools` files, so any a sync leaves behind are inert.
 
 ### Version 125's owner steps
 

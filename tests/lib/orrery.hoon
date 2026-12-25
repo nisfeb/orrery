@@ -2491,7 +2491,8 @@
     ==
   =/  plan=dump-plan:orr  (de-dump-answer:orr raw-ans)
   =/  known=(set @t)  (sy ~['situation/launch' 'situation/other' 'person/alice'])
-  =/  re  (rebind-dump-ops:orr 'situation/launch' %'d-1' 'transcript' 'Q4 Call' summary.plan obs.plan acts.plan known starter-policy:orr at)
+  =/  re  (rebind-dump-ops:orr 'situation/launch' %'d-1' 'transcript' 'Q4 Call' summary.plan obs.plan acts.plan known starter-policy:orr | at)
+  =/  bare  (rebind-dump-ops:orr 'situation/launch' %'d-1' 'transcript' 'Q4 Call' summary.plan obs.plan acts.plan known starter-policy:orr & at)
   =/  listed=json  (dump-list-item:orr (pairs:enjs:format ~[['id' s+'d-1'] ['text' s+'hello world'] ['pending_obs' a+~[s+'x']]]))
   =/  big-txt=@t  (fil 3 200 'z')
   =/  clipped=@t  (dump-clip-to:orr big-txt 40)
@@ -2504,6 +2505,9 @@
     (expect-eq !>(1) !>((lent candidates.plan)))
     ::  obs: summary ('notes') + waiting-on = 2 (email + other status moved to acts; ghost + array dropped)
     (expect-eq !>(2) !>((lent obs.re)))
+    ::  facts only: the same facts, and nothing to approve
+    (expect-eq !>(obs.re) !>(obs.bare))
+    (expect-eq !>(~) !>(acts.bare))
     ::  M8: summary written to multi-valued 'notes'
     (expect-eq !>('notes') !>((gs:orr ?~(obs.re ~ i.obs.re) 'attr')))
     ::  Low 1: confidence 25 is preserved (not floored at 50)
