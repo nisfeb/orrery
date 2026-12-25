@@ -783,6 +783,10 @@ ok('byWho formats owner/~ship cleanly with label fallback',
   && render.byWho('owner/~bud', state, coPrimary).includes('you (~bud)'));
 const cardP = render.ownersCard(coPrimary, state);
 const cardO = render.ownersCard(coOffers, state);
+// a ship paired once before keeps its old last seen, and a new invite still waits for its answer
+const cardAgain = render.ownersCard({ mode: 'primary', offers: [], ships: [{ ship: '~nec', added: '2026-12-15T17:00:00Z', last_seen: '2026-12-15T16:25:00Z' }] }, state);
+ok('an invite to a ship paired before waits until the ship answers it',
+  cardAgain.includes('Not answered yet') && cardAgain.includes('data-waiting="1"') && !cardAgain.includes('Connected') && cardP.includes('Connected'));
 const cardD = render.ownersCard(coDelegate, state);
 ok('ownersCard renders primary list, incoming offers, and delegate status',
   cardP.includes('data-owner-drop="~nec"') && cardP.includes('data-owner-add="1"')
@@ -1442,6 +1446,9 @@ ok('a long name without a space wraps', /\.sh h1[^}]*overflow-wrap: anywhere/.te
     { id: 'sphere/work', kind: 'sphere', name: 'Work', attrs: {}, involved: [] }] };
   const need = { id: 'd1', status: 'needs_target', title: 'Call with the <b>contractor</b>', created: '2026-10-17T10:00:00Z', text_len: 900, question: 'Who is "Speaker 2"?', candidates: [{ id: 'situation/2026-10-10-denver', name: 'Denver trip', reason: 'same week' }], suggested_new: { name: 'Kitchen', sphere: 'sphere/work' } };
   const cd = (tab, d) => render.captureTab(tab, d, NOW);
+  const failed = cd('dump', { state, dumps: [{ id: 'd1', status: 'error', kind: 'notes', created: NOW, preview: 'The boat cover is in the shed', error: 'no model configured (enable Reins or set api_key)' }] });
+  ok('a text that could not be read says which text it was, and where to set up a model',
+    failed.includes('The boat cover is in the shed') && failed.includes('#settings/assistant') && failed.includes('Not read') && !failed.includes('api_key'));
   ok('a dump with a question asks it', cd('dump', { dumps: [need], state: cState }).includes('data-dump-assign') && cd('dump', { dumps: [need], state: cState }).includes('Speaker 2'));
   ok('a failed dump can be tried again and says why', (() => { const h = cd('dump', { dumps: [{ id: 'd2', status: 'error', error: 'no model', text_len: 3, created: '2026-10-17T10:00:00Z', title: 'Notes' }], state: cState }); return h.includes('no model') && h.includes('data-dump-retry="d2"'); })());
   ok('the dump form keeps its fields and its file drop', ['data-dump-send', 'name="kind"', 'name="title"', 'name="target"', 'id="dump-text"', 'data-dump-file', 'id="dump-lists"'].every((s) => cd('dump', { dumps: [], state: cState }).includes(s)));

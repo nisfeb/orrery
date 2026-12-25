@@ -967,7 +967,8 @@
     }
     if (!ships.length) out += '<p class="sec">No co-owner ships are paired yet.</p>';
     else out += '<div class="rows">' + ships.map(function (x) {
-      var waiting = !x.last_seen;
+      // the ship keeps an old last seen, so only an answer since the invite counts
+      var waiting = !(Date.parse(x.last_seen) >= Date.parse(x.added));
       return row(waiting ? 'w' : 'g', '<code>' + esc(x.ship || '') + '</code>' + (x.label ? ' ' + esc(x.label) : ''),
         'Added ' + fmtTime(x.added) + (waiting ? '. Not answered yet.' : '. Last seen ' + fmtTime(x.last_seen) + '.'),
         '<span class="pill ' + (waiting ? 'w' : 'g') + '">' + (waiting ? 'Not answered yet' : 'Connected') + '</span>' +
@@ -1073,6 +1074,12 @@
       '<label class="field">account <input name="account" value="' + esc(cfg.account || '') + '" placeholder="auto"></label></p>' +
       '<p><button data-save-reins="1">save Reins</button> <button class="small" data-test-reins="1">test Reins</button> <span id="reins-test-out" class="muted"></span></p></div>';
   }
+  var DUMP_SAYS = { processing: ['Reading\u2026', 'a'], filed: ['Filed', 'g'], error: ['Not read', 'r'], needs_target: ['Needs you', 'w'] };
+  function dumpSays(status) { var w = DUMP_SAYS[status || 'filed']; return w ? wcPill(w[0], w[1]) : wcPill(status); }
+  // what the ship says of a text it could not read, with the way to put it right
+  function dumpError(e) {
+    return /^no model configured/.test(e) ? 'No model is set up, so the ship cannot read this. <a href="#settings/assistant">Set one up in Settings</a>, then try again.' : esc(e);
+  }
   function dumpLists(dumps, state) {
     dumps = Array.isArray(dumps) ? dumps : [];
     var bodies = (state && Array.isArray(state.bodies)) ? state.bodies : [];
@@ -1101,7 +1108,7 @@
     var out = '';
     if (need.length) {
       out += '<div class="card" id="dump-needs"><h2>Needs your input (' + need.length + ')</h2>' +
-        '<p class="muted">Orrery extracted facts and actions from these pastes, but wants you to confirm where they belong before filing.</p>';
+        '<p class="muted">It found facts and actions in these. Say where they belong and it files them.</p>';
       out += need.map(function (d) {
         var cands = Array.isArray(d.candidates) ? d.candidates : [];
         var sug = d.suggested_new || {};
@@ -1115,43 +1122,42 @@
         }
         var truncNote = d.truncated ? ' &middot; <span class="bad">clipped to 28 KB for extraction</span>' : '';
         var h = '<div class="dump-item" data-dump-box="' + esc(d.id) + '">' +
-          '<div>' + badge('needs input') + ' <strong>' + esc(d.title || d.kind || 'Pasted text') + '</strong> <span class="muted">' + fmtTime(d.created) + ' &middot; ' + esc(String(d.text_len || 0)) + ' B' + truncNote + '</span></div>' +
+          '<div>' + dumpSays('needs_target') + ' <strong>' + esc(d.title || d.kind || 'Pasted text') + '</strong> <span class="muted">' + fmtTime(d.created) + ' &middot; ' + esc(String(d.text_len || 0)) + ' B' + truncNote + '</span></div>' +
           (d.summary ? '<p>' + esc(d.summary) + '</p>' : '') +
           '<p class="bad">' + esc(d.question || 'Where should this go?') + '</p>' +
           (d.preview ? '<pre class="dump-preview">' + esc(d.preview) + '</pre>' : '');
         if (cands.length) {
           h += '<div class="dump-cands">' + cands.map(function (c) {
             var label = (c.name || (byId[c.id] && byId[c.id].name) || c.id);
-            return '<button class="small" data-dump-assign-id="' + esc(d.id) + '" data-dump-target="' + esc(c.id) + '" title="' + esc(c.reason || '') + '">Attach: ' + esc(label) + '</button>';
+            return '<button type="button" class="btn s" data-dump-assign-id="' + esc(d.id) + '" data-dump-target="' + esc(c.id) + '" title="' + esc(c.reason || '') + '">Put it under ' + esc(label) + '</button>';
           }).join('') + '</div>';
         }
-        h += '<p><label class="field">or pick body <select data-dump-select="' + esc(d.id) + '">' + targetOpts + '</select></label> ' +
-          '<button class="small" data-dump-pick-id="' + esc(d.id) + '">attach here</button></p>' +
-          '<p><label class="field">or new situation <input data-dump-new-name="' + esc(d.id) + '" value="' + esc(sugName) + '"></label> ' +
-          '<label class="field">sphere <select data-dump-new-sphere="' + esc(d.id) + '">' + itemSphereOpts + '</select></label> ' +
-          '<button class="small" data-dump-create-id="' + esc(d.id) + '">create &amp; file</button> ' +
-          '<button class="small danger" data-dump-drop="' + esc(d.id) + '">discard</button></p></div>';
+        h += '<p><label class="field">Or pick where <select data-dump-select="' + esc(d.id) + '">' + targetOpts + '</select></label> ' +
+          '<button type="button" class="btn s" data-dump-pick-id="' + esc(d.id) + '">Put it here</button></p>' +
+          '<p><label class="field">Or a new situation <input data-dump-new-name="' + esc(d.id) + '" value="' + esc(sugName) + '"></label> ' +
+          '<label class="field">Sphere <select data-dump-new-sphere="' + esc(d.id) + '">' + itemSphereOpts + '</select></label> ' +
+          '<button type="button" class="btn s p" data-dump-create-id="' + esc(d.id) + '">Make it and file</button> ' +
+          '<button type="button" class="btn s d" data-dump-drop="' + esc(d.id) + '">Discard</button></p></div>';
         return h;
       }).join('') + '</div>';
     }
-    out += '<div class="card" id="dump-recent"><h2>Recent dumps</h2>';
+    out += '<div class="card" id="dump-recent"><h2>Handed in lately</h2>';
     if (!rest.length) {
-      out += '<p class="muted">Nothing processed yet. Paste a meeting transcript, chat log, email thread, or notes above.</p>';
+      out += '<p class="muted">Nothing handed in yet.</p>';
     } else {
       out += rest.map(function (d) {
         var tgtLink = d.target ? '<a href="#body/' + esc(d.target) + '">' + esc((byId[d.target] && byId[d.target].name) || d.target) + '</a>' : '';
-        var stLabel = d.status === 'processing' ? 'processing\u2026' : (d.status || 'filed');
         var counts = d.status === 'filed' ? ' &middot; ' + (d.filed_obs || 0) + ' facts, ' + (d.filed_acts || 0) + ' actions' : '';
         var truncNote = d.truncated ? ' &middot; <span class="bad">clipped to 28 KB for extraction</span>' : '';
-        var retryBtn = d.status === 'error' ? '<button class="small" data-dump-retry="' + esc(d.id) + '">retry</button> ' : '';
+        var retryBtn = d.status === 'error' ? '<button type="button" class="btn s" data-dump-retry="' + esc(d.id) + '">Try again</button>' : '';
         return '<div class="dump-item">' +
-          '<div>' + badge(stLabel) + ' <strong>' + esc(d.title || d.kind || 'Pasted text') + '</strong>' +
+          '<div>' + dumpSays(d.status) + ' <strong>' + esc(d.title || d.kind || 'Pasted text') + '</strong>' +
           (tgtLink ? ' &rarr; ' + tgtLink + (d.created_situation ? ' <span class="muted">(new situation)</span>' : '') : '') +
           ' <span class="muted">' + fmtTime(d.created) + counts + truncNote + '</span></div>' +
-          (d.summary ? '<p>' + esc(d.summary) + '</p>' : '') +
-          (d.error ? '<p class="bad">' + esc(d.error) + '</p>' : '') +
-          '<p>' + retryBtn + '<button class="small" data-dump-view="' + esc(d.id) + '">view text</button> ' +
-          '<button class="small danger" data-dump-drop="' + esc(d.id) + '">delete</button></p>' +
+          (d.summary || d.preview ? '<p>' + esc(d.summary || clip(d.preview, 160)) + '</p>' : '') +
+          (d.error ? '<p class="bad">' + dumpError(d.error) + '</p>' : '') +
+          '<div class="bar">' + retryBtn + '<button type="button" class="btn s" data-dump-view="' + esc(d.id) + '">See the text</button>' +
+          '<button type="button" class="btn s d" data-dump-drop="' + esc(d.id) + '">Delete</button></div>' +
           '<div id="dump-raw-' + esc(d.id) + '"></div></div>';
       }).join('');
     }

@@ -7603,7 +7603,7 @@
       ['health_last' (newest-day:orr health)]
       ['work_last' (newest-day:orr work)]
       ['nudge_last' nudge-last]
-      ['rhythm' (en-rhythm:orr (de-rhythm:orr rhythm))]
+      ['rhythm' (en-rhythm-doc:orr rhythm)]
       ['outdoors' (en-outdoors:orr (de-outdoors:orr outdoors))]
       ['weather_last' (pairs:enjs:format ~[['forecast_at' s+(gs:orr weather 'forecast_at')] ['note' s+(gs:orr weather 'note')] ['alerts' (numb:enjs:format (lent (ga:orr weather 'alerts')))]])]
       ['parks_last' parks-last]
