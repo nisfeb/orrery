@@ -597,7 +597,7 @@ ok('a refresh whose fetches were out while the owner typed on the same view does
   src.includes("if (el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT')) { dirty = true; edits += 1; }")
   && src.includes("if ((edits !== mark || graphView.touching) && v.here === drawn) { held = true; say('not refreshed: a form holds unsaved changes'); return false; }")
   && (src.match(/view\.innerHTML = /g) || []).length === 2
-  && src.includes("drawView(v, seen[v.here], function (html) { view.innerHTML = html; drawn = v.here; return true; });")
+  && src.includes("drawView(v, held === undefined ? seen[v.here] : held, function (html) { view.innerHTML = html; drawn = v.here; return true; });")
   && src.includes("show(settings(") && src.includes("if (!held) { say(pending); pending = ''; }"));
 ok('a refine keeps the page-wide dirty flag on submit and fetches the revised row on success',
   src.indexOf("dirty = Array.prototype.some.call(view.querySelectorAll('[data-refine-text]')") > src.indexOf("post('/actions/' + seg(rid) + '/refine'")
@@ -829,6 +829,10 @@ ok('an old address keeps the old screen name', render.route('#bodies').name === 
   && render.route('#spheres').name === 'spheres' && render.route('#sharing').name === 'sharing' && render.route('#keys').name === 'keys'
   && render.route('#body/thing/subaru').name === 'body' && render.route('#dump').name === 'dump' && render.route('#today').name === 'explore');
 ok('a tab can be asked for by address', at('#inbox/late') === 'inbox|late|' && at('#capture/pages') === 'capture|pages|' && at('#journal') === 'journal|day|');
+ok('an address named like an Object property opens Today and needs only the state', ['#constructor', '#toString', '#__proto__', '#hasOwnProperty', '#today/constructor'].every((h) => { const r = render.route(h); return r.area === 'today' && r.name === 'explore' && render.needs(r.area, r.tab, r.id, r.name).length > 0; }));
+ok('a tab named like an Object property does not throw', ['#world/constructor', '#sharing/__proto__'].every((h) => { const r = render.route(h); return !!r.area && Array.isArray(render.needs(r.area, r.tab, r.id, r.name)); }));
+ok('#bodies and #explore have different tokens', render.tokenOf(render.route('#bodies')) !== render.tokenOf(render.route('#explore')) && render.tokenOf(render.route('#world/graph')) === render.tokenOf(render.route('#world/graph')));
+ok('a view is drawn from the tab cache while the rev holds, and the old card rule is gone', /tabCache\.get\(v\.token, lastRev\)/.test(src) && !/^\.card \{ background: var\(--card\)/m.test(css));
 ok('seven areas in order', render.AREAS.map((a) => a.id).join() === 'today,inbox,world,capture,journal,sharing,settings');
 ok('every area has a label and an icon', render.AREAS.every((a) => a.label && render.icon(a.icon).includes('<svg')));
 ok('typed text survives a refresh', render.keepForm(true, false, true) && render.keepForm(false, true, true) && !render.keepForm(true, true, false));

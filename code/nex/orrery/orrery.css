@@ -171,11 +171,9 @@ button.danger { border-color: var(--red-border); color: var(--red); }
 /* ==== the screens from before the overhaul, until each area redoes its own ==== */
 .status.bad, p.bad { color: var(--bad); }
 span.bad { color: var(--bad); }
-.card.late { border-left: 4px solid var(--bad); }
 h1 { font-size: 1.4rem; margin: .2rem 0 .6rem; }
 h2 { font-size: 1.05rem; margin: 1.2rem 0 .4rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
 .muted { color: var(--muted); }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: .8rem 1rem; margin-bottom: 1rem; }
 .bodies { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .5rem; }
 .bodies a { display: block; padding: .5rem .7rem; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); text-decoration: none; }
 .bodies a:hover { border-color: var(--accent); }

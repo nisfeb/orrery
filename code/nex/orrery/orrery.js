@@ -1417,14 +1417,16 @@
   // view name a tab opens. TABS: the tab list, as [slug, label, count] rows
   // or a function of the state that returns them. NEEDS: the GET paths a
   // screen loads, by view name. DRAW (app half): draws a screen.
-  var SCREEN = {}, TABS = {}, NEEDS = {};
+  // (maps without a prototype, so an address such as #constructor is unknown)
+  var SCREEN = Object.create(null), TABS = Object.create(null), NEEDS = Object.create(null);
   // the first tab of an area, when the address names none
-  var FIRST_TAB = { today: '', inbox: '', world: 'everything', capture: 'dump', journal: 'day', sharing: 'spheres', settings: 'assistant' };
+  function dict(o) { return Object.assign(Object.create(null), o); }
+  var FIRST_TAB = dict({ today: '', inbox: '', world: 'everything', capture: 'dump', journal: 'day', sharing: 'spheres', settings: 'assistant' });
   // the addresses the page used before the overhaul, and where each now opens
-  var OLD_ADDRESS = {
+  var OLD_ADDRESS = dict({
     explore: ['world', 'everything'], bodies: ['world', 'everything'], dump: ['capture', 'dump'],
     spheres: ['sharing', 'spheres'], sharing: ['sharing', 'spheres'], keys: ['sharing', 'keys'],
-  };
+  });
   // route(hash) -> { area, tab, name, id }. name is the old view name, for
   // the screens not yet redone. An address nobody knows opens Today.
   function route(hash) {
@@ -1849,7 +1851,7 @@
   var render = {
     phase: phase,
     // the frame
-    AREAS: AREAS, icon: icon, tabs: tabs, tabList: tabList, card: card, dialog: dialog, waitLine: waitLine, keepForm: keepForm, isCurrent: isCurrent, tabCache: tabCache, mayWrite: mayWrite, mainOnly: mainOnly, needs: needs,
+    AREAS: AREAS, icon: icon, tabs: tabs, tabList: tabList, card: card, dialog: dialog, waitLine: waitLine, keepForm: keepForm, isCurrent: isCurrent, tokenOf: tokenOf, tabCache: tabCache, mayWrite: mayWrite, mainOnly: mainOnly, needs: needs,
     explore: explore, searchCard: searchCard, searchResults: searchResults, prepCard: prepCard, radarCard: radarCard, needsLook: needsLook, exploreTable: exploreTable, exploreRows: exploreRows, partsCard: partsCard, exploreFilter: exploreFilter,
     factsCard: factsCard, factsRows: factsRows, factsQuery: factsQuery,
     bodies: bodies, body: body, inbox: inbox, settings: settings, keys: keys, spheres: spheres, locationCard: locationCard, pairingCard: pairingCard, browsingCard: browsingCard, transferCard: transferCard, ownersCard: ownersCard, ownerBanner: ownerBanner, importPreview: importPreview, byWho: byWho, sharing: sharing, bodySharingCard: bodySharingCard, forWhom: forWhom, assignBox: assignBox,
@@ -2264,10 +2266,11 @@
   // drawn from it: their forms save whole documents, and a stale one
   // saved would undo a newer change.
   var refreshing = false, again = false, drawn = '', seen = Object.create(null), seenAt = Object.create(null), lastState = null;
+  // tokenOf(route): the address down to the tab and the old view name, which a late answer is checked against
+  function tokenOf(r) { return r.area + '/' + r.tab + '/' + (r.id || '') + '/' + r.name; }
   function viewNow() {
     var r = route(location.hash), name = r.name;
-    // token: the address down to the tab, which a late answer is checked against
-    return { r: r, name: name, here: name + ' ' + (r.id || ''), token: r.area + '/' + r.tab + '/' + (r.id || ''), cached: name !== 'settings' && name !== 'keys' && name !== 'sharing' && name !== 'dump' && name !== 'journal' };
+    return { r: r, name: name, here: name + ' ' + (r.id || ''), token: tokenOf(r), cached: name !== 'settings' && name !== 'keys' && name !== 'sharing' && name !== 'dump' && name !== 'journal' };
   }
   function updateDumpBadge(dumps) {
     if (!dumpCountEl || !Array.isArray(dumps)) return;
@@ -2312,7 +2315,9 @@
   // a move to a view seen before draws it from what was seen, at once
   function drawSeen(v) {
     if (v.here === drawn || !v.cached || !seen[v.here]) return;
-    drawView(v, seen[v.here], function (html) { view.innerHTML = html; drawn = v.here; return true; });
+    // the tab cache answers while its rev holds; else the last answer seen
+    var held = tabCache.get(v.token, lastRev);
+    drawView(v, held === undefined ? seen[v.here] : held, function (html) { view.innerHTML = html; drawn = v.here; return true; });
   }
   // the state: with the rev drawn already the ship answers "same" when
   // nothing moved since, and the state already held stands
