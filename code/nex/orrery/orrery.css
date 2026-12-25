@@ -123,7 +123,8 @@ p.bad { color: var(--red); }
 .status:empty { display: none; }
 .col > .owner-banner { margin: .8rem 1.5rem 0; }
 .tabs { display: flex; gap: 2px; flex-wrap: nowrap; overflow-x: auto; margin: 1rem 1.5rem 0; padding: 3px; background: var(--bg-subtle); border-radius: 11px; width: fit-content; max-width: calc(100% - 3rem); scrollbar-width: none; }
-.tabs[hidden] { display: none; }
+/* hidden wins over any display a class sets */
+[hidden] { display: none !important; }
 .tabs a { padding: .4rem .8rem; border-radius: 8px; color: var(--text-secondary); text-decoration: none; font-weight: 560; font-size: .88rem; white-space: nowrap; }
 .tabs a:hover { color: var(--text); }
 .tabs a[aria-current=page] { background: light-dark(var(--surface), #2a2e3a); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
@@ -262,6 +263,13 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
 .acts { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
 .act { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: .6rem 1rem .8rem; box-shadow: var(--shadow-card); min-width: 0; }
 .act.late { border-left: 4px solid var(--red); }
+/* the split Inbox: the list and the picked action; one column shows every action and no list */
+.inbox { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
+.inbox-sel { margin: 0 0 1rem; }
+.inbox-sel select.i { width: auto; min-width: 0; max-width: 100%; }
+.inbox button.row { cursor: pointer; font: inherit; }
+@media (min-width: 1001px) { .act.off { display: none; } .inbox > .acts { position: sticky; top: 1rem; } }
+@media (max-width: 1000px) { .inbox { grid-template-columns: minmax(0, 1fr); } .inbox > .picks { display: none; } }
 .act .yes { margin: .1rem 0 .4rem 19px; color: var(--text-secondary); font-size: .88rem; }
 .act .why, .act .payload { margin-left: 19px; font-size: .86rem; }
 .act details { margin: .5rem 0 0 19px; }

@@ -1931,7 +1931,7 @@
     return out;
   }
   // one action: what it is, what a yes does, and the rest behind More
-  function actionItem(a, state, byId, now, openSet) {
+  function actionItem(a, state, byId, now, openSet, off) {
     var high = !!(a.payload && a.payload.priority === 'high'), late = lateBy(a, now), snz = snoozedUntil(a, now);
     var dot = late ? 'r' : a.status === 'proposed' ? 'a' : a.status === 'waiting' ? 'w' : 'g';
     var pills = '<span class="pill">' + esc(a.kind) + '</span>' + (high ? '<span class="pill r">high</span>' : '') +
@@ -1942,7 +1942,7 @@
       (a.payload && a.payload.quiet === true && a.status === 'proposed' ? '<span class="pill">quiet draft</span>' : '');
     var sub = 'Proposed ' + fmtTime(a.proposed) + ' by ' + byWho(a.by, state) + (a.due ? ' &middot; due ' + fmtTime(a.due) : '') + forWhom(a, state) +
       (late ? ' <span class="bad">late by ' + span(late) + '</span>' : '') + (a.about && a.about.length ? '<br>about ' + links(a.about, byId) : '');
-    return '<li class="act' + (late ? ' late' : '') + '"><div class="row"><span class="dot ' + dot + '"></span><span class="m"><b>' + namedText(a.title, byId) + '</b><div>' + sub + '</div></span>' +
+    return '<li class="act' + (late ? ' late' : '') + (off ? ' off' : '') + '" data-id="' + esc(a.id) + '"><div class="row"><span class="dot ' + dot + '"></span><span class="m"><b>' + namedText(a.title, byId) + '</b><div>' + sub + '</div></span>' +
       '<span class="e">' + pills + moveButtons(a) + '</span></div>' +
       (OPEN_STATUS[a.status] ? '<p class="yes">' + esc(yesDoes(a, byId)) + '</p>' : '') + whyLine(a.payload, byId) + payloadLine(a.payload, byId) +
       (OPEN_STATUS[a.status] ? '<details data-act="' + esc(a.id) + '"' + (openSet && openSet[a.id] ? ' open' : '') + '><summary>More</summary>' + actionMore(a, state, now) + '</details>' : '') + '</li>';
@@ -1953,7 +1953,28 @@
     now = now || Date.now(); opts = opts || {};
     var byId = index(state), mine = (actions || []).filter(function (a) { return inFilter(a, filter, now); });
     if (!mine.length) return '<div class="empty"><b>' + esc(NOTHING[filter] || NOTHING.waiting) + '</b></div>';
-    return (filter === 'waiting' ? lateCard(mine, byId, now) : '') + '<ul class="acts">' + mine.map(function (a) { return actionItem(a, state, byId, now, opts.open); }).join('') + '</ul>';
+    var pick = mine.some(function (a) { return a.id === opts.pick; }) ? opts.pick : mine[0].id;
+    // two panes at desktop: the list, and the picked action. Every action is
+    // in the page and the rest are only hidden, so words typed under one are
+    // still there after looking at another. Narrow screens show them all.
+    return (filter === 'waiting' ? lateCard(mine, byId, now) : '') + inboxSelects(mine, byId) + '<div class="cols inbox"><section class="card picks"><div class="rows">' + mine.map(function (a) {
+      var on = a.id === pick, late = lateBy(a, now);
+      return '<button type="button" class="row' + (on ? ' on' : '') + '" data-inbox-pick="' + esc(a.id) + '" aria-pressed="' + on + '" data-of-kind="' + esc(a.kind) + '" data-of-by="' + esc(a.by || '') + '" data-of-about="' + esc((a.about || []).join(' ')) + '">' +
+        '<span class="dot ' + (late ? 'r' : a.status === 'proposed' ? 'a' : a.status === 'waiting' ? 'w' : 'g') + '"></span><span class="m"><b>' + namedText(a.title, byId) + '</b><div>' +
+        (late ? 'Late by ' + span(late) : a.due ? 'Due ' + fmtTime(a.due) : 'Proposed ' + fmtTime(a.proposed)) + '</div></span><span class="e"><span class="pill">' + esc(a.kind) + '</span></span></button>';
+    }).join('') + '</div></section><ul class="acts">' + mine.map(function (a) { return actionItem(a, state, byId, now, opts.open, a.id !== pick); }).join('') + '</ul></div>' +
+      '<div class="empty" data-none-left hidden><b>Nothing matches these choices.</b></div>';
+  }
+  // the selects that narrow the list: kind, what it is about, who proposed it
+  function inboxSelects(mine, byId) {
+    var opts = function (key, all, values, label) {
+      var seenV = Object.create(null);
+      return '<select class="i" data-inbox-sel="' + key + '" aria-label="' + all + '"><option value="">' + all + '</option>' + values.filter(function (v) { if (!v || seenV[v]) return false; seenV[v] = true; return true; })
+        .sort().map(function (v) { return '<option value="' + esc(v) + '">' + esc(label ? label(v) : v) + '</option>'; }).join('') + '</select>';
+    };
+    return '<div class="bar inbox-sel">' + opts('kind', 'Any kind', mine.map(function (a) { return a.kind; })) +
+      opts('about', 'About anything', [].concat.apply([], mine.map(function (a) { return a.about || []; })), function (id) { return byId[id] && byId[id].name || id; }) +
+      opts('by', 'From anyone', mine.map(function (a) { return a.by; })) + '</div>';
   }
 
   // ---- the Find, Tell, Do bar ----
@@ -1961,8 +1982,9 @@
   // barRequest(mode, text): the request the bar sends, or the reason it sends none.
   // The ship reads q on /query and text in the body of /dump and /instruct. Do only
   // proposes: what it makes waits in the Inbox.
-  function barRequest(mode, text) {
+  function barRequest(mode, text, canWrite) {
     var t = String(text || '').trim();
+    if (canWrite === false && mode !== 'find') return { error: 'Writing is turned off until the main ship gives this one access. Find still works.' };
     if (!t) return { error: 'Type something first.' };
     if (mode === 'find') return { method: 'GET', path: '/query?q=' + encodeURIComponent(t) };
     if (mode === 'tell') return { method: 'POST', path: '/dump', body: { text: t } };
@@ -2073,7 +2095,7 @@
     if (waitingYes.length) {
       left += card('Waiting for your yes', '<div class="rows">' + waitingYes.slice(0, 3).map(function (a) {
         return '<div class="row"><span class="dot a"></span><span class="m"><b>' + namedText(a.title, byId) + '</b><div>' + esc(yesDoes(a, byId)) + '</div></span><span class="e">' + moveButtons(a) + '</span></div>';
-      }).join('') + '</div>', { icon: 'inbox', right: '<a class="btn s q" href="#inbox">See all ' + waitingYes.length + '</a>' });
+      }).join('') + '</div>', { icon: 'inbox', right: '<a class="btn s q" href="#inbox">See all</a>' });
     }
     var brief = settings.brief_last || {};
     if (brief.text) {
@@ -2081,7 +2103,7 @@
         '<button type="button" class="btn s" data-make-brief="1">Make a new one</button><span class="hint">For ' + esc(brief.day || '') + (brief.at ? ', made ' + clock(brief.at) : '') + '</span></div>', { icon: 'journal' });
     }
     var nx = settings.travel_last && settings.travel_last.next;
-    if (nx && nx.name) {
+    if (nx && nx.name && !(Date.parse(nx.starts) <= now)) {
       var usual = nx.typical_minutes != null && nx.minutes >= nx.typical_minutes + 3 ? ' (' + nx.typical_minutes + ' usual)' : '';
       right += card('Time to leave', '<div class="big">' + esc(clock(nx.leave_by)) + '</div><p>for <b>' + esc(nx.name) + '</b> at ' + esc(clock(nx.starts)) + '.</p><p class="hint">' + esc(String(nx.minutes)) + ' min with traffic' + esc(usual) +
         (nx.via ? ' via ' + esc(nx.via) : '') + '.' + (nx.incident ? ' ' + esc(nx.incident) + '.' : '') + '</p><div class="bar"><button type="button" class="btn s" data-look-leave="1">Look now</button></div>', { cls: 'acc', icon: 'car' });
@@ -2102,8 +2124,10 @@
     }
     var sent = (settings.nudge_last && settings.nudge_last.sent) || [];
     if (sent.length) {
-      right += card('Nudges, ' + sent.length + ' of 3 today', '<div class="rows">' + sent.map(function (s) {
-        return '<div class="row"><span class="dot g"></span><span class="m"><b>' + esc(clock(s.at) + ' ' + (s.title || '')) + '</b><div>Pushed</div></span></div>';
+      // the ship's record is of the last day it nudged, which may not be today
+      var nday = settings.nudge_last.day || '', isToday = nday === d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+      right += card(isToday ? 'Nudges, ' + sent.length + ' of 3 today' : 'Nudges, last sent ' + esc(nday), '<div class="rows">' + sent.map(function (s) {
+        return '<div class="row"><span class="dot g"></span><span class="m"><b>' + esc(clock(s.at) + ' ' + (s.title || '')) + '</b><div>' + (s.pushed === false ? 'Not pushed, the push failed' : 'Pushed') + '</div></span></div>';
       }).join('') + '</div><div class="bar"><button type="button" class="btn s" data-look-nudge="1">Look now</button></div>', { icon: 'spark' });
     }
     var recent = ((state && state.bodies) || []).filter(function (b) { return b.id !== 'person/me' && changedAt(b); })
@@ -3813,7 +3837,8 @@
   function isFilterControl(el) {
     if (!el) return false;
     if (el.id === 'graph-find' || el.id === 'graph-past') return true;
-    return !!(el.dataset && (el.dataset.explore !== undefined || el.dataset.facts !== undefined || el.dataset.kind !== undefined || el.dataset.search !== undefined));
+    return !!(el.dataset && (el.dataset.explore !== undefined || el.dataset.facts !== undefined || el.dataset.kind !== undefined || el.dataset.search !== undefined ||
+      el.dataset.inboxSel !== undefined || el.dataset.inboxPick !== undefined || el.dataset.barMode !== undefined || el.dataset.barGo !== undefined));
   }
   view.addEventListener('input', function (e) {
     var el = e.target;
@@ -4084,10 +4109,40 @@
     }
     return drew;
   };
+  var inboxPick = '', inboxSel = { kind: '', about: '', by: '' };
   DRAW.inbox = function (v, d, show) {
     var hist = v.name === 'inbox:history', state = hist ? d[0] : d;
-    return show(inbox(hist ? d[1] : openActions(state), state, Date.now(), v.r.tab || 'waiting', { all: openActions(state), open: inboxOpen }));
+    var drew = show(inbox(hist ? d[1] : openActions(state), state, Date.now(), v.r.tab || 'waiting', { all: openActions(state), open: inboxOpen, pick: inboxPick }));
+    if (drew) {
+      Array.prototype.forEach.call(view.querySelectorAll('[data-inbox-sel]'), function (s) { var k = s.dataset.inboxSel; s.value = inboxSel[k]; if (s.value !== inboxSel[k]) s.value = inboxSel[k] = ''; });
+      inboxShow();
+    }
+    return drew;
   };
+  // hides what the selects leave out, and shows the picked action beside the
+  // list. It redraws nothing, so words typed under an action stay
+  function inboxShow() {
+    var rows = Array.prototype.slice.call(view.querySelectorAll('[data-inbox-pick]'));
+    if (!rows.length) return;
+    var items = Object.create(null);
+    Array.prototype.forEach.call(view.querySelectorAll('.act[data-id]'), function (li) { items[li.dataset.id] = li; });
+    var left = rows.filter(function (b) {
+      var keep = (!inboxSel.kind || b.dataset.ofKind === inboxSel.kind) && (!inboxSel.by || b.dataset.ofBy === inboxSel.by) && (!inboxSel.about || b.dataset.ofAbout.split(' ').indexOf(inboxSel.about) >= 0);
+      b.hidden = !keep; if (items[b.dataset.inboxPick]) items[b.dataset.inboxPick].hidden = !keep;
+      return keep;
+    });
+    var on = left.filter(function (b) { return b.dataset.inboxPick === inboxPick; })[0] || left[0];
+    // held from now on, so a newer action at the top does not take its place
+    if (on) inboxPick = on.dataset.inboxPick;
+    rows.forEach(function (b) {
+      b.classList.toggle('on', b === on); b.setAttribute('aria-pressed', String(b === on));
+      var li = items[b.dataset.inboxPick]; if (li) li.classList.toggle('off', b !== on);
+    });
+    var more = on && items[on.dataset.inboxPick] && items[on.dataset.inboxPick].querySelector('details[data-act]');
+    if (more && inboxOpen[on.dataset.inboxPick] === undefined && window.matchMedia('(min-width: 1001px)').matches) more.open = true;
+    view.querySelector('.cols.inbox').hidden = !on;
+    view.querySelector('[data-none-left]').hidden = !!on;
+  }
   // clicks: today and inbox
   function barOutDraw() {
     var el = document.getElementById('bar-out');
@@ -4099,7 +4154,7 @@
     if (barBusy) return;
     var inp = document.getElementById('bar-text');
     if (inp) barText = inp.value;
-    var mode = barMode, req = barRequest(mode, barText);
+    var mode = barMode, req = barRequest(mode, barText, mayWrite(ownerInfo));
     if (req.error) { barResult = { error: req.error }; barOutDraw(); return; }
     var stage = { find: 'Searching', tell: 'Sending it to the ship', 'do': 'Waiting for the model' }[mode], t0 = Date.now();
     barBusy = { stage: stage, seconds: 0 }; barResult = null; barOutDraw();
@@ -4176,8 +4231,13 @@
   });
   view.addEventListener('toggle', function (e) {
     var el = e.target;
-    if (el && el.tagName === 'DETAILS' && el.dataset.act) { if (el.open) inboxOpen[el.dataset.act] = true; else delete inboxOpen[el.dataset.act]; }
+    if (el && el.tagName === 'DETAILS' && el.dataset.act) { inboxOpen[el.dataset.act] = el.open; }
   }, true);
+  view.addEventListener('input', function (e) { if (e.target && e.target.id === 'bar-text') barText = e.target.value; });
+  view.addEventListener('change', function (e) {
+    var k = e.target && e.target.dataset && e.target.dataset.inboxSel;
+    if (k) { inboxSel[k] = e.target.value; inboxShow(); }
+  });
   view.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && e.target && e.target.id === 'bar-text') { e.preventDefault(); barGo(); }
   });
@@ -4197,6 +4257,8 @@
       barOutDraw();
     } else if (b.dataset.barGo) {
       barGo();
+    } else if (b.dataset.inboxPick) {
+      inboxPick = b.dataset.inboxPick; inboxShow();
     } else if (b.dataset.dueOpen) {
       dueFor = b.dataset.dueOpen;
       openDialog('Move the due date', '<label class="f">Due<input class="i" id="due-in" type="datetime-local" value="' + esc(toLocalInput(b.dataset.dueNow)) + '"></label>' +

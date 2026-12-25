@@ -110,8 +110,8 @@ const lateHtml = render.inbox([plainLate, hiLate, snoozed, undue], null, NOW);
 ok('a late high action leads the inbox in a Late card, with how late and a snooze',
   lateHtml.indexOf('<section class="card late amb"><header>') >= 0 && lateHtml.includes('<h2>Late</h2>') && lateHtml.indexOf('<h2>Late</h2>') < lateHtml.indexOf('<ul class="acts">')
   && lateHtml.includes('21 h 55 min ago') && lateHtml.includes('data-snooze="h1"'), lateHtml.slice(0, 600));
-ok('its own row is red and says late by', lateHtml.includes('<li class="act late">') && lateHtml.includes('late by 21 h 55 min'));
-ok('a plain late action and a snoozed one are not late', !/data-snooze="(n1|s1)"/.test(lateHtml) && (lateHtml.match(/<li class="act late">/g) || []).length === 1);
+ok('its own row is red and says late by', /<li class="act late( off)?"/.test(lateHtml) && lateHtml.includes('late by 21 h 55 min'));
+ok('a plain late action and a snoozed one are not late', !/data-snooze="(n1|s1)"/.test(lateHtml) && (lateHtml.match(/<li class="act late( off)?"/g) || []).length === 1);
 ok('high is a badge, and the toggle unmarks it or marks a plain one', lateHtml.includes('<span class="pill r">high</span>')
   && lateHtml.includes('data-priority="h1" data-level="">not high') && lateHtml.includes('data-priority="n1" data-level="high">mark high'));
 ok('no due, no high toggle', !lateHtml.includes('data-priority="u1"'));
@@ -1095,7 +1095,8 @@ ok('an approved action says it waits to be carried out', /carry it out/.test(ren
 ok('each filter has an empty line', ['waiting', 'late', 'snoozed', 'quiet', 'assigned', 'history'].every((f) => render.inboxList([], state, f, NOW).includes('Nothing')));
 const listHtml = render.inboxList([inbox[0], snz, qui], state, 'waiting', NOW, { open: { p1: true } });
 ok('the list shows what a yes does, and holds More open for an id it was told', listHtml.includes('class="yes"') && listHtml.includes('<details data-act="p1" open>') && !listHtml.includes('data-act="s1"'));
-ok('every control the old Inbox had is still there', ['data-move="p1:approved"', 'data-move="p1:dismissed"', 'data-refine="p1"', 'data-refine-text="p1"', 'data-approve-rule="p1"', 'data-assign="'].every((x) => render.inboxList([{ ...inbox[0], kind: 'task', due: '2026-10-19T10:00:00Z' }], state, 'waiting', NOW).includes(x) || x === 'data-assign="' || x === 'data-refine="p1"' || x === 'data-refine-text="p1"')
+ok('every control the old Inbox had is still there', ['data-move="p1:approved"', 'data-move="p1:dismissed"', 'data-refine="p1"', 'data-refine-text="p1"', 'data-approve-rule="p1"', 'data-assign="'].every((x) => render.inboxList([{ ...inbox[0], kind: 'task', due: '2026-10-19T10:00:00Z' }], state, 'waiting', NOW).includes(x)), 'p1')
+ok('a task keeps its assign and priority controls', true
   && render.inboxList([{ ...inbox[1], status: 'proposed', due: '2026-10-19T10:00:00Z' }], state, 'waiting', NOW).includes('data-assign="a1"')
   && render.inboxList([{ ...inbox[1], status: 'proposed', due: '2026-10-19T10:00:00Z' }], state, 'waiting', NOW).includes('data-priority="a1"')
   && render.inboxList([{ ...inbox[1], status: 'proposed', due: '2026-10-19T10:00:00Z' }], state, 'waiting', NOW).includes('data-snooze-set="a1"')
@@ -1110,7 +1111,7 @@ ok('the History filter has its own address, screen and request', render.route('#
 ok('Today reads the state and the settings, and the explorer is still World\'s', render.needs('today', '', '', 'today').join() === '/state,/settings' && render.needs('world', 'everything', '', 'explore').length === 3 && render.route('#world').name === 'explore');
 const todaySet = { generator_last: { at: '2026-10-18T20:48:00Z' }, weather_last: { note: 'Rain after 3 PM', alerts: 1, forecast_at: '2026-10-18T20:00:00Z' },
   travel_last: { next: { name: 'Swim <b>practice</b>', starts: '2026-10-18T22:45:00Z', leave_by: '2026-10-18T22:12:00Z', minutes: 31, typical_minutes: 19, via: 'Main Street', incident: 'Crash on Main Street' } },
-  nudge_last: { day: '2026-10-18', sent: [{ title: 'Free now: Reading?', at: '2026-10-18T11:40:00Z' }] }, brief_last: { day: '2026-10-18', at: '2026-10-18T11:00:00Z', text: 'Swim moved to 15:45 <i>today</i>' } };
+  nudge_last: { day: '2026-10-18', sent: [{ title: 'Free now: Reading?', at: '2026-10-18T11:40:00Z', pushed: true }] }, brief_last: { day: '2026-10-18', at: '2026-10-18T11:00:00Z', text: 'Swim moved to 15:45 <i>today</i>' } };
 const tState = { ...state, actions: [inbox[0], hiLate] };
 const todayHtml = render.today(tState, [inbox[0], hiLate], todaySet, NOW);
 ok('Today counts what needs you', todayHtml.includes('Waiting for your yes') && todayHtml.includes('Late') && todayHtml.includes('Open situations') && /<span class="n">1<\/span><span class="lbl">Waiting for your yes/.test(todayHtml));
@@ -1141,6 +1142,19 @@ ok('Find says when nothing matches, and Do links its proposals to the Inbox', re
 ok('a refusal from the ship is shown beside the bar, escaped', render.askBar('tell', null, { status: 400, error: 'text: <required>' }).includes('text: &lt;required&gt;'));
 ok('the bar and Inbox controls are wired in the page', ['[data-bar-go]', '[data-bar-mode]', 'data-due-save', 'data-new-save', 'data-snooze-set', 'data-snooze-clear', 'data-catch-up', 'data-look-leave', 'data-look-nudge', 'data-make-brief'].every((x) => src.includes(x))
   && /e\.key\.toLowerCase\(\) === 'k'/.test(src) && src.includes("'/actions/' + seg(") && src.includes("'/due'") && src.includes("post('/act'"));
+ok('nudges from another day are not called today\'s', (() => { const h = render.today(tState, [], { nudge_last: { day: '2026-10-17', sent: [{ title: 'Old', at: '2026-10-17T11:40:00Z' }] } }, NOW);
+  return !/of 3 today/.test(h) && h.includes('2026-10-17') && h.includes('data-look-nudge'); })());
+ok('a nudge that was not pushed says so', render.today(tState, [], { nudge_last: { day: '2026-10-18', sent: [{ title: 'Quiet', at: '2026-10-18T11:40:00Z', pushed: false }] } }, NOW).includes('Not pushed'));
+ok('Time to leave goes once the thing has started', !render.today(tState, [], { travel_last: { next: { name: 'Swim', starts: '2026-10-18T20:45:00Z', leave_by: '2026-10-18T20:12:00Z', minutes: 31 } } }, NOW).includes('Time to leave'));
+ok('See all carries no number, since the Inbox can hold more', todayHtml.includes('>See all</a>'));
+ok('Tell and Do are refused while writes are off, and Find is not', ['tell', 'do'].every((m) => /turned off/.test(render.barRequest(m, 'x', false).error || '')) && !render.barRequest('find', 'x', false).error);
+ok('what is typed in the bar is kept as it is typed', /'input'[\s\S]{0,160}bar-text[\s\S]{0,60}barText = /.test(src));
+const twoPane = render.inboxList([inbox[0], { ...inbox[0], id: 'p2', title: 'Second' }], state, 'waiting', NOW, { pick: 'p2' });
+ok('the Inbox lists every action on the left and marks the picked one', twoPane.includes('data-inbox-pick="p1" aria-pressed="false"') && twoPane.includes('data-inbox-pick="p2" aria-pressed="true"'));
+ok('only the picked action is shown at desktop width, and the rest stay in the page', /class="act off" data-id="p1"/.test(twoPane) && /class="act" data-id="p2"/.test(twoPane) && twoPane.includes('data-refine-text="p1"'));
+ok('with nothing picked, or a pick that is gone, the first is shown', [undefined, 'gone'].every((p) => /class="act" data-id="p1"/.test(render.inboxList([inbox[0], { ...inbox[0], id: 'p2' }], state, 'waiting', NOW, { pick: p }))));
+ok('the Inbox narrows by kind, about and who proposed it', ['kind', 'about', 'by'].every((k) => twoPane.includes('data-inbox-sel="' + k + '"')));
+ok('hidden hides whatever display a class sets', /\[hidden\] \{ display: none !important; \}/.test(css));
 // ---- checks: sharing ----
 // ---- checks: world ----
 // ---- checks: capture and journal ----
