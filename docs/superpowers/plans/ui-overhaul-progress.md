@@ -33,6 +33,11 @@
 - Browser runs on the final build 2ce7d97, all passing: World, Today, sharing, keyboard and Settings on pair 1, page-smoke and the second client on pair 3. Settings failed twice because an API run had left the policy with no `sensitive` list and the save writes an empty one. The ship reads both as none, so the script now accepts that.
 - API run 1 on 2ce7d97 had two test races, not ship faults: a count was read before the pass had written its record. Both checks now wait (656da4f, e3ec991). Run 1 does not count, so runs 2 and 3 must both pass.
 - Location cannot pass on pair 3 or pair 1: it deletes and remakes the people carrying the other ship, and the gate kernel cannot remake a deleted id. It counts on pair 2.
+- The API gate passed twice in a row on pair 2 with build 2ce7d97: run 2 in 1362 s and run 3 in 1379 s, 692 checks each. Run 1 failed 7, all faults of the test: three reads before the record was written (656da4f, e3ec991, f07f3a1) and one name used twice, which broke the stub model (83441c9, also on `main`).
+- A share answers before its read permission is written. An accept inside about two seconds can have its first read refused, and the data then comes on the next round, up to five minutes later. Measured on pair 3: 1 of 4 instant accepts refused, 0 of 5 after a wait of five seconds. A second sync brings the data at once. The design is the same on `main`, and a person is slower than that, so the ship code is left alone. It failed ship-share and sphere on pair 2 once each. Both now wait five seconds before they accept (ba1b6c6).
+- Ship-share also read the group's count too early (58bb7c2), and its swapped run met `person/wren-kmaw`, left by an earlier browser run.
+- The action and notification gates are not in `docs/releasing.md`. Both pass on pair 3.
+- Queue on pair 2: `pair2k.sh` (the other gates), then `pair2l.sh` (ship-share both ways, export), then `pair2m.sh` (sphere). Logs are in `~/fleet/oui/logs`.
 
 ## State
 
