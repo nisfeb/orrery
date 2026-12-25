@@ -12,6 +12,8 @@ cd "$(dirname "$0")/.."
 if (($#)); then names=("$@"); else
   names=(); for f in tests/lib/*.hoon; do names+=("$(basename "$f" .hoon)"); done
 fi
+# the tools nexus bundle must equal the libs it copies (scripts/tool-bundle.py)
+python3 scripts/tool-bundle.py --check || exit 1
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 pids=()
 for n in "${names[@]}"; do
