@@ -893,6 +893,7 @@ Object.assign(COVER, {
 });
 // ---- COVER: sharing ----
 Object.assign(COVER, {
+  'GET /sphere-preview': { stage: 8 },
   'POST /share': "'/share'",
   'DELETE /share/@/@/@': "'/share/' +",
   'GET /shares': "'/shares'",
@@ -926,6 +927,7 @@ Object.assign(COVER, {
 });
 // ---- COVER: world ----
 Object.assign(COVER, {
+  'GET /map': { stage: 10 },
   'GET /state': "'/state'",
   'GET /body/@/@': "'/body/' +",
   'GET /body/@/@/prep': "'/prep'",
@@ -951,6 +953,7 @@ Object.assign(COVER, {
 });
 // ---- COVER: capture and journal ----
 Object.assign(COVER, {
+  'GET /follows': { stage: 11 },
   'POST /follow': { skip: "asked by name from a device" },
   'GET /follow': { stage: 11 },
   'POST /position': { skip: "comes from a device" },
@@ -991,6 +994,7 @@ Object.assign(COVER, {
 });
 // ---- COVER: settings ----
 Object.assign(COVER, {
+  'GET /log': { stage: 12 },
   'GET /settings': "'/settings'",
   'GET /preferences': "'/preferences'",
   'POST /unalias': "'/unalias'",
@@ -1066,7 +1070,7 @@ Object.assign(COVER, {
   'GET /reins/work/last': { skip: 'its answer comes inside GET /settings' },
   'GET /calendar/calendars': "'/calendar/calendars'",
 });
-ok('the route list was read', shipRoutes.length === 173, shipRoutes.length);
+ok('the route list was read', shipRoutes.length === 177, shipRoutes.length);
 ok('every ship route has a row', shipRoutes.filter((r) => !COVER[r]).length === 0, shipRoutes.filter((r) => !COVER[r]));
 ok('no row for a route that is gone', Object.keys(COVER).filter((r) => !shipRoutes.includes(r)).length === 0, Object.keys(COVER).filter((r) => !shipRoutes.includes(r)));
 ok('each covered route is used', Object.entries(COVER).filter(([, v]) => typeof v === 'string' && !src.includes(v)).length === 0, Object.entries(COVER).filter(([, v]) => typeof v === 'string' && !src.includes(v)).map(([k]) => k));
