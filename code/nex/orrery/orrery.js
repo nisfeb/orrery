@@ -968,52 +968,45 @@
       '<button data-import-check="1">inspect bundle</button></p>' +
       '<div id="import-preview"></div></div>';
   }
+  // the co-owner ships: on the main ship the ones paired, the offers it holds and a form to add one;
+  // on a co-owner ship who the main ship is. Anything that ends a pairing is asked first, by its handler
   function ownersCard(ow, state) {
     ow = obj(ow);
-    var out = '<div class="card" id="co-owners"><h2>Co-owner ships</h2>';
+    var row = function (dot, title, sub, end) {
+      return '<div class="row">' + (dot.length > 1 ? '<span class="muted">' + icon(dot) + '</span>' : '<span class="dot ' + dot + '"></span>') + '<span class="m"><b>' + title + '</b>' + (sub ? '<div>' + sub + '</div>' : '') + '</span><span class="e">' + (end || '') + '</span></div>';
+    };
+    var btn = function (label, cls, attrs) { return '<button type="button" class="btn ' + cls + '" ' + attrs + '>' + esc(label) + '</button>'; };
+    var out;
     if (ow.mode === 'delegate') {
-      out += '<p>Connected as co-owner to <code>' + esc(ow.primary || '') + '</code>.</p>' +
-        '<p class="muted">' +
-        (ow.last_seen ? 'Last contact: ' + fmtTime(ow.last_seen) : 'Waiting for first reply from primary.') +
-        (ow.primary_version && ow.local_version && ow.primary_version !== ow.local_version
-          ? ' &middot; Primary is v' + esc(String(ow.primary_version)) + '; this ship is v' + esc(String(ow.local_version)) + ' (update desk for matching UI).'
-          : '') +
-        '</p>';
-      if (ow.permission_wait) {
-        out += '<p class="bad">Waiting for <code>/orrery/</code> permission on Permits (approve on both ships if not already granted).</p>';
-      } else if (ow.error) {
-        out += '<p class="bad">' + esc(ow.error) + '</p>';
-      }
-      out += '<p class="muted">Adding or revoking other co-owner ships, minting/revoking keys, and export/import stay on <code>' + esc(ow.primary || '') + '</code>.</p>' +
-        '<p><button class="danger" data-owner-leave="1">disconnect from ' + esc(ow.primary || 'primary') + '</button></p></div>';
-      return out;
+      var mismatch = ow.primary_version && ow.local_version && ow.primary_version !== ow.local_version;
+      out = '<div class="rows">' + row(ow.error || ow.permission_wait ? 'r' : 'g', 'Connected as co-owner to <code>' + esc(ow.primary || '') + '</code>',
+        (ow.last_seen ? 'Last contact: ' + fmtTime(ow.last_seen) + '.' : 'Waiting for the first reply from the main ship.') +
+        (mismatch ? ' The main ship is v' + esc(String(ow.primary_version)) + '; this ship is v' + esc(String(ow.local_version)) + '. Update the desk for a matching page.' : '')) + '</div>';
+      if (ow.permission_wait) out += '<p class="bad">Waiting for <code>/orrery/</code> permission on Permits. Approve it on both ships if you have not.</p>';
+      else if (ow.error) out += '<p class="bad">' + esc(ow.error) + '</p>';
+      out += '<p class="hint">Adding or revoking other co-owner ships, making or ending keys, and backup and restore happen on <code>' + esc(ow.primary || '') + '</code>. Sharing a sphere and stopping it work here, and are signed with this ship\'s name.</p>' +
+        '<div class="bar">' + btn('Disconnect from ' + (ow.primary || 'the main ship'), 'd', 'data-owner-leave="1"') + '</div>';
+      return card('Co-owner ships', out, { id: 'co-owners', icon: 'key' });
     }
-    out += '<p class="muted">Pair other ships that you control (for example, work or social ships) so they act on this ship\'s Orrery with full owner visibility and control. Background readers and the executor keep running only here.</p>';
-    var offers = Array.isArray(ow.offers) ? ow.offers : [];
-    var ships = Array.isArray(ow.ships) ? ow.ships : [];
+    var offers = Array.isArray(ow.offers) ? ow.offers : [], ships = Array.isArray(ow.ships) ? ow.ships : [];
+    out = '<p class="sec">Pair other ships you control, such as a work or social ship, so they act on this ship\'s orrery with the full say you have. The readers and the executor keep running only here.</p>';
     if (offers.length && !ships.length) {
-      out += '<h3>Incoming co-owner offers</h3><ul>' + offers.map(function (o) {
-        return '<li><code>' + esc(o.host || '') + '</code>' + (o.label ? ' (' + esc(o.label) + ')' : '') +
-          ' offers full co-owner access to its Orrery ' +
-          '<button class="small" data-owner-accept="' + esc(o.host || '') + '">accept</button> ' +
-          '<button class="small danger" data-owner-decline="' + esc(o.host || '') + '">decline</button></li>';
-      }).join('') + '</ul>';
+      out += '<div class="kick">Offered to this ship</div><div class="rows">' + offers.map(function (o) {
+        return row('a', '<code>' + esc(o.host || '') + '</code>' + (o.label ? ' ' + esc(o.label) : ''), 'Offers full co-owner access to its orrery. Accepting makes this ship a co-owner of it.',
+          btn('Accept', 's p', 'data-owner-accept="' + esc(o.host || '') + '"') + btn('Decline', 's', 'data-owner-decline="' + esc(o.host || '') + '"'));
+      }).join('') + '</div>';
     }
-    if (!ships.length) {
-      out += '<p class="muted">No co-owner ships paired yet.</p>';
-    } else {
-      out += '<ul>' + ships.map(function (s) {
-        return '<li><code>' + esc(s.ship || '') + '</code>' +
-          (s.label ? ' <strong>' + esc(s.label) + '</strong>' : '') +
-          ' <span class="muted">added ' + fmtTime(s.added) +
-          (s.last_seen ? ' &middot; last seen ' + fmtTime(s.last_seen) : ' &middot; waiting for accept') + '</span> ' +
-          '<button class="small danger" data-owner-drop="' + esc(s.ship || '') + '">revoke</button></li>';
-      }).join('') + '</ul>';
-    }
-    out += '<div id="owner-add-form"><p><label class="field">ship <input name="ship" placeholder="~work-ship"></label> ' +
-      '<label class="field">label <input name="label" maxlength="64" placeholder="work"></label> ' +
-      '<button data-owner-add="1">add co-owner</button></p></div></div>';
-    return out;
+    if (!ships.length) out += '<p class="sec">No co-owner ships are paired yet.</p>';
+    else out += '<div class="rows">' + ships.map(function (x) {
+      var waiting = !x.last_seen;
+      return row(waiting ? 'w' : 'g', '<code>' + esc(x.ship || '') + '</code>' + (x.label ? ' ' + esc(x.label) : ''),
+        'Added ' + fmtTime(x.added) + (waiting ? '. Not answered yet.' : '. Last seen ' + fmtTime(x.last_seen) + '.'),
+        '<span class="pill ' + (waiting ? 'w' : 'g') + '">' + (waiting ? 'Not answered yet' : 'Connected') + '</span>' +
+        btn(waiting ? 'Cancel' : 'Revoke', 's d', 'data-owner-drop="' + esc(x.ship || '') + '"' + (waiting ? ' data-waiting="1"' : '')));
+    }).join('') + '</div>';
+    out += '<div id="owner-add-form" class="form"><div class="f2"><label class="f">Ship<input class="i" name="ship" placeholder="~work-ship"></label>' +
+      '<label class="f">Label<input class="i" name="label" maxlength="64" placeholder="work"></label></div>' + btn('Add co-owner', 'p', 'data-owner-add="1"') + '</div>';
+    return card('Co-owner ships', out, { id: 'co-owners', icon: 'key' });
   }
   function ownerBanner(ow) {
     ow = obj(ow);
@@ -2131,15 +2124,17 @@
     var got = t.brought && (t.brought.facts || t.brought.corrections || t.brought.tasks) ? ' Last brought ' + shPlural(t.brought.facts || 0, 'fact') + ', ' + shPlural(t.brought.corrections || 0, 'correction') + ', ' + shPlural(t.brought.tasks || 0, 'task') + '.' : '';
     return ' ' + (t.last ? 'Their changes read ' + shDate(t.last) + '.' : 'Their changes are not read yet.') + (t.error ? ' <span class="bad">' + esc(t.error) + '</span>' : '') + got;
   }
+  // one person a sphere is shared with: access, how far the offer got, and what can be done
+  function shPersonRow(id, p) {
+    var at = 'data-sphere="' + esc(id) + '" data-ship="' + esc(p.ship) + '"';
+    var btns = (p.words.again ? shBtn('Offer again', 's', 'data-sh-again="1" ' + at + ' data-mode="' + p.mode + '"') : '') +
+      shBtn('Change access', 's', 'data-sh-access="1" ' + at + ' data-mode="' + p.mode + '"') +
+      shBtn(p.words.state === 'Accepted' ? 'Stop' : 'Take it back', 's d', 'data-unshare-sphere="' + esc(id) + '" data-ship="' + esc(p.ship) + '"');
+    return shRow(shDot(p.words.tone), esc(p.name), esc(accessWords(p.mode)) + '. ' + p.words.note + shTheirsLine(p), shPill(p.words.state, p.words.tone) + btns);
+  }
   function ownPeople(m, s) {
     var id = s.id, ppl = shPeople(m, id);
-    var rows = [shRow('person', 'You', 'Owner. Only you decide who else is in.', shPill('Owner', 'a'))].concat(ppl.map(function (p) {
-      var at = 'data-sphere="' + esc(id) + '" data-ship="' + esc(p.ship) + '"';
-      var btns = (p.words.again ? shBtn('Offer again', 's', 'data-sh-again="1" ' + at + ' data-mode="' + p.mode + '"') : '') +
-        shBtn('Change access', 's', 'data-sh-access="1" ' + at + ' data-mode="' + p.mode + '"') +
-        shBtn(p.words.state === 'Accepted' ? 'Stop' : 'Take it back', 's d', 'data-unshare-sphere="' + esc(id) + '" data-ship="' + esc(p.ship) + '"');
-      return shRow(shDot(p.words.tone), esc(p.name), esc(accessWords(p.mode)) + '. ' + p.words.note + shTheirsLine(p), shPill(p.words.state, p.words.tone) + btns);
-    }));
+    var rows = [shRow('person', 'You', 'Owner. Only you decide who else is in.', shPill('Owner', 'a'))].concat(ppl.map(function (p) { return shPersonRow(id, p); }));
     var out = card('Who is in it', shRows(rows), { icon: 'person', right: shBtn('Add a person', 's', 'data-sh-share-for="' + esc(id) + '"') });
     out += '<div class="g2">' + card('What each access means', shRows([
       shRow('person', 'Reads only', 'Sees everything in ' + esc(s.name || id) + ' that is not kept back. Nothing of theirs comes here.'),
@@ -2149,7 +2144,7 @@
   }
   function ownContents(m, s, extra) {
     var id = s.id, mem = shMembers(m.state, id), byId = index(m.state), filings = shFilings(m.state, id), out = '';
-    if (filings.length) out += card('Needs a decision', shRows(filings.map(function (a) { return shFilingRow(a, m.state); })), { cls: 'amb' });
+    if (filings.length) out += card('Needs a decision', shRows(filings.map(function (a) { return shFilingRow(a, m.state); })) + '<p class="hint">What a model files under a sphere waits here until you have confirmed three.</p>', { cls: 'amb' });
     out += '<p class="sec">' + (mem.length ? esc(kindCounts(mem) + '.') : 'Nothing is filed here yet.') + '</p>';
     if (mem.length) {
       var shown = mem.slice(0, 100), priv = extra && extra.priv;
@@ -2286,6 +2281,15 @@
   function shSteps(n, titles) {
     return '<ol class="sh-steps">' + titles.map(function (t, i) { return '<li' + (i + 1 === n ? ' aria-current="step"' : '') + '><span>' + (i + 1) + '</span> ' + esc(t) + '</li>'; }).join('') + '</ol>';
   }
+  // the matches a followed sphere waits on, each with same and different
+  function shMatchTable(hostName, f) {
+    return shTable(['On ' + hostName, 'Yours', 'Why it asks', ''], (f.pending || []).map(function (p) {
+      var k = 'data-pair-key="' + esc(p.key || f.key || '') + '" data-pair-there="' + esc(p.there) + '"';
+      return '<tr>' + cell('There', '<b>' + esc(p.there_name || p.there) + '</b>') + cell('Yours', '<a href="#body/' + esc(p.here) + '"><b>' + esc(p.here_name || p.here) + '</b></a>') +
+        cell('Why it asks', p.why === 'name' || !p.why ? 'Same kind and name' : esc(p.why)) +
+        cell('', shBtn('Same', 's p', k + ' data-pair-same="1"') + ' ' + shBtn('Different', 's', k + ' data-pair-same="0"')) + '</tr>';
+    })) + '<p class="hint">Reading waits for these answers.</p>';
+  }
   function acceptStep(n, offer, follow, seconds) {
     offer = obj(offer); follow = obj(follow);
     var host = esc(offer.hostName || offer.host || 'the other ship'), name = esc(offer.name || offer.sphere || 'it'), at = 'data-host="' + esc(offer.host || '') + '" data-sphere="' + esc(offer.sphere || '') + '"';
@@ -2305,12 +2309,7 @@
         '<p class="hint">The first read can take a while. You can leave this page and come back; reading goes on without it.</p>';
       var pend = follow.pending || [];
       if (!pend.length) return out + '<p>No matches to answer. Reading goes on.</p>';
-      return out + shTable(['On ' + (offer.hostName || offer.host || 'their ship'), 'Yours', 'Why it asks', ''], pend.map(function (p) {
-        var k = 'data-pair-key="' + esc(p.key || follow.key || '') + '" data-pair-there="' + esc(p.there) + '"';
-        return '<tr>' + cell('There', '<b>' + esc(p.there_name || p.there) + '</b>') + cell('Yours', '<a href="#body/' + esc(p.here) + '"><b>' + esc(p.here_name || p.here) + '</b></a>') +
-          cell('Why it asks', p.why === 'name' || !p.why ? 'Same kind and name' : esc(p.why)) +
-          cell('', shBtn('Same', 's p', k + ' data-pair-same="1"') + ' ' + shBtn('Different', 's', k + ' data-pair-same="0"')) + '</tr>';
-      })) + '<p class="hint">Reading waits for these answers.</p>';
+      return out + shMatchTable(offer.hostName || offer.host || 'their ship', Object.assign({ key: follow.key }, follow, { pending: pend }));
     }
     var b = follow.brought;
     return out + shRows([shRow('sphere', b && (b.facts || b.corrections || b.tasks) ? shPlural(b.facts || 0, 'fact') + ', ' + shPlural(b.corrections || 0, 'correction') + ', ' + shPlural(b.tasks || 0, 'task') : 'Nothing has come in yet', 'Now yours to use. More comes as ' + host + ' files it.')]) +
@@ -2380,7 +2379,77 @@
     }
     return out + '</div>';
   }
-  Object.assign(render, { shareStep: shareStep, canGiveSphere: canGiveSphere });
+  Object.assign(render, { shareStep: shareStep, canGiveSphere: canGiveSphere, sharingTab: sharingTab });
+
+  // ---- sharing: the other tabs ----
+  function shTop(title, right) { return '<div class="bar"><h1>' + esc(title) + '</h1><span class="grow"></span>' + (right || '') + '</div>'; }
+  function singleTab(state, shares) {
+    var m = shModel(state, shares), sh = m.shares, out = '<div class="sh">' + shTop('Single shares') + shShareErr(m);
+    out += '<p class="sec">A single thing or situation shared on its own, apart from a sphere. Share one from its page.</p>';
+    var bodyOffers = Object.keys(obj(sh.offers)).map(function (k) { return obj(sh.offers[k]); });
+    if (bodyOffers.length) out += card('Offered to you', shRows(bodyOffers.map(function (o) {
+      var at = 'data-host="' + esc(o.host) + '" data-id="' + esc(o.id) + '"';
+      return shRow('a', esc(o.name || o.id), 'From ' + esc(nameOfShip(o.host, state)) + ', ' + accessWords(o.mode) + '.', shBtn('Accept', 's p', 'data-accept-body="1" ' + at) + shBtn('Decline', 's', 'data-decline-body="1" ' + at));
+    })), { cls: 'acc' });
+    var viaSit = function (id, ship) { return Object.keys(obj(obj(sh.situation_shares)[id])).some(function (p) { return obj(sh.situation_shares[id][p]).ship === ship; }); };
+    var mine = [];
+    Object.keys(obj(sh.shares)).forEach(function (id) {
+      Object.keys(obj(sh.shares[id])).forEach(function (ship) {
+        var a = obj(m.answers[id + '|' + ship]);
+        mine.push(shRow(a.taken === false ? 'r' : 'g', bodyLink(id, state), esc(nameOfShip(ship, state)) + ': ' + esc(accessWords(sh.shares[id][ship])) + '.' + (a.taken === false ? ' Their ship refused the offer: ' + esc(a.why || 'no reason given') + '.' : ''),
+          viaSit(id, ship) ? '<span class="muted">Through the situation. Remove them on its page.</span>' : shBtn('Stop', 's d', 'data-unshare-body="' + esc(id) + '" data-ship="' + esc(ship) + '"')));
+      });
+    });
+    out += card('You share', mine.length ? shRows(mine) : '<p class="sec">Nothing is shared alone.</p>', { icon: 'share' });
+    var acc = Object.keys(obj(sh.accepted)).map(function (k) { return obj(sh.accepted[k]); });
+    out += card('Shared with you', acc.length ? shRows(acc.map(function (r) {
+      return shRow(r.error ? 'r' : 'g', bodyLink(r.target || r.id, state), 'From ' + esc(nameOfShip(r.host, state)) + ', ' + accessWords(r.mode) + '. ' + (r.last ? 'Last read ' + shDate(r.last) + '.' : 'Not read yet.') + (r.error ? ' <span class="bad">' + esc(r.error) + '</span>' : ''),
+        shBtn('Leave', 's d', 'data-leave-body="1" data-host="' + esc(r.host) + '" data-id="' + esc(r.id) + '"'));
+    })) : '<p class="sec">Nothing.</p>');
+    var sits = Object.keys(obj(sh.situation_shares));
+    out += card('Situations shared alone', sits.length ? shRows(sits.map(function (sid) {
+      var who = obj(sh.situation_shares[sid]);
+      return shRow('situation', bodyLink(sid, state), Object.keys(who).map(function (p) {
+        var e = obj(who[p]);
+        return bodyLink(p, state) + ' <span class="muted">' + (e.ship ? 'on their orrery' : e.via === 'mail' ? 'by mail' : e.via === 'telegram' ? 'by Telegram' : e.via ? 'by ' + esc(e.via) : esc(e.note || 'not reached')) + '</span>';
+      }).join('; ') + '. It ends a day after the situation does.');
+    })) : '<p class="sec">None. Share a situation from its page.</p>');
+    return out + '</div>';
+  }
+  function matchesTab(state, shares) {
+    var m = shModel(state, shares), out = '<div class="sh">' + shTop('Matches') + shShareErr(m);
+    var held = m.peers.filter(function (f) { return (f.pending || []).length; });
+    out += '<p class="sec">A sphere shared with you waits for these before it comes in: the same name, here and there. Say whether each is the same.</p>';
+    if (!held.length) return out + card('Nothing to match', '<p>No matches to answer. Everything shared with you is reading.</p>') + '</div>';
+    return out + held.map(function (f) {
+      return card(shNameOf(m, f.local) + ' from ' + nameOfShip(f.host, state), shMatchTable(nameOfShip(f.host, state), f), { icon: 'swap', cls: 'amb', right: shLink('Open', 's', shHref(f.local, 'matches')) });
+    }).join('') + '</div>';
+  }
+  function pushesTab(policy) {
+    var all = obj(policy).peer_push === 'all';
+    return '<div class="sh">' + shTop('Pushes') + card('What reaches your phone', '<p class="sec">Everything shared replicates. This is only what is pushed.</p>' +
+      '<label class="choice"><input type="radio" name="peer_push" value="asks"' + (all ? '' : ' checked') + '><span><b>Only what asks something of me</b><small>A task for me, a leg that is now mine.</small></span></label>' +
+      '<label class="choice"><input type="radio" name="peer_push" value="all"' + (all ? ' checked' : '') + '><span><b>Every change</b><small>One push for each batch. It applies to every ship you share with.</small></span></label>' +
+      '<div class="bar uncover">' + shBtn('Save', 'p', 'data-save-peer-push="1"') + '</div>', { icon: 'spark' }) + '</div>';
+  }
+  function privateTab(state, priv) {
+    var rows = obj(priv).rows || [], n = (obj(priv).ids || []).length;
+    return '<div class="sh">' + shTop('Private facts') + card('Kept to yourself', '<p class="sec">' + (n ? shPlural(n, 'fact is', 'facts are') + ' kept to yourself and never enters a sphere\'s feed.' : 'No fact is kept to yourself.') +
+      ' Keep one from its own page, or from What stays here on a sphere.</p>' + privateList(rows, state) +
+      (n > rows.length ? '<p class="hint">' + shPlural(n - rows.length, 'more row', 'more rows') + ' no longer exist.</p>' : ''), { icon: 'lock' }) + '</div>';
+  }
+  // one tab of the Sharing area, from the answers it loaded
+  function sharingTab(tab, data) {
+    data = data || {};
+    if (tab === 'single') return singleTab(data.state, data.shares);
+    if (tab === 'matches') return matchesTab(data.state, data.shares);
+    if (tab === 'location') return '<div class="sh">' + shTop('Location') + locationCard(data.loc) + '</div>';
+    if (tab === 'ships') return '<div class="sh">' + shTop('Co-owner ships') + ownersCard(data.owners, data.state) + '</div>';
+    if (tab === 'keys') return '<div class="sh">' + keys(data.clients || [], data.schema || {}, data.minted || null, data.owners) + '</div>';
+    if (tab === 'pushes') return pushesTab(data.policy);
+    if (tab === 'private') return privateTab(data.state, data.priv);
+    return sphereList(data.state, data.shares, data.now);
+  }
 
   Object.assign(render, { accessWords: accessWords, offerWords: offerWords, whyThere: whyThere, sphereList: sphereList, peopleTable: peopleTable, spherePage: spherePage, acceptStep: acceptStep, privateList: privateList });
 
@@ -2944,14 +3013,14 @@
   // until when, who shares with you and how far from home, and a form
   function locationCard(loc) {
     loc = loc || {};
-    var out = '<div class="card" id="location-card"><h2>Location</h2><p class="muted">Share where you are with someone for a while; it stops by itself at the time you set, or when you get home. ' +
+    var out = '<p class="sec">Share where you are with someone for a while. It stops by itself at the time you set, or when you get home. ' +
       'Your position is never kept as a fact, and the other ship keeps only the latest.</p>';
     var mine = loc.out || [], theirs = loc.in || [], peers = loc.peers || [], asks = loc.asks || [];
     var nameOf = function (ship) { var p = peers.filter(function (x) { return x.ship === ship; })[0]; return p ? p.name : ship; };
     if (mine.length) out += '<ul>' + mine.map(function (g) {
       var when = g.always ? 'until stopped' : ((g.until ? 'until ' + fmtTime(g.until) : '') + (g.home ? (g.until ? ' or ' : '') + 'until you are home' : ''));
       return '<li>Sharing with ' + esc(nameOf(g.ship)) + (when ? ' ' + when : '') +
-        (g.exact ? '' : ', to about a kilometre') + ' <button class="small" data-loc-stop="' + esc(g.ship) + '">stop</button></li>';
+        (g.exact ? '' : ', to about a kilometre') + ' <button type="button" class="btn s d" data-loc-stop="' + esc(g.ship) + '">stop</button></li>';
     }).join('') + '</ul>';
     if (theirs.length) out += '<ul>' + theirs.map(function (e) {
       return '<li>' + esc(e.name || e.ship) + ' is sharing: ' + (e.km_from_home != null ? esc(String(e.km_from_home)) + ' km from home' : 'where they are') + ', ' + fmtTime(e.at) +
@@ -2959,16 +3028,16 @@
     }).join('') + '</ul>';
     if (asks.length) out += '<h3>Asking to share with you</h3><ul>' + asks.map(function (a) {
       return '<li><code>' + esc(a.ship) + '</code> wants to share their location' + (a.asked ? ' (since ' + fmtTime(a.asked) + ')' : '') +
-        ' <button class="small" data-loc-accept="' + esc(a.ship) + '">accept</button>' +
-        '<button class="small danger" data-loc-decline="' + esc(a.ship) + '">decline</button></li>';
+        ' <button type="button" class="btn s p" data-loc-accept="' + esc(a.ship) + '">accept</button>' +
+        '<button type="button" class="btn s" data-loc-decline="' + esc(a.ship) + '">decline</button></li>';
     }).join('') + '</ul>';
-    if (!peers.length) return out + '<p class="muted">No one here has a ship to share with yet.</p></div>';
-    out += '<div id="loc-form"><p><label class="field">with <select name="ship">' + peers.map(function (p) { return '<option value="' + esc(p.ship) + '">' + esc(p.name) + '</option>'; }).join('') + '</select></label> ' +
-      '<label class="field">for hours <input name="hours" value="2"></label> ' +
-      '<label class="field"><input type="checkbox" name="home"> or until I am home</label> ' +
-      '<label class="field"><input type="checkbox" name="exact"> exact (else about a kilometre)</label></p>' +
-      '<p><button data-loc-share="1">share my location</button></p></div></div>';
-    return out;
+    if (!peers.length) return card('Location', out + '<p class="sec">No one here has a ship to share with yet.</p>', { id: 'location-card', icon: 'place' });
+    out += '<div id="loc-form" class="form"><div class="f2"><label class="f">With<select class="i" name="ship">' + peers.map(function (p) { return '<option value="' + esc(p.ship) + '">' + esc(p.name) + '</option>'; }).join('') + '</select></label> ' +
+      '<label class="f">For hours<input class="i" name="hours" value="2"></label></div>' +
+      '<label class="tog"><input type="checkbox" name="home"><span>Or until I am home</span></label>' +
+      '<label class="tog"><input type="checkbox" name="exact"><span>Exact<small>Otherwise about a kilometre.</small></span></label>' +
+      '<button type="button" class="btn p" data-loc-share="1">share my location</button></div>';
+    return card('Location', out, { id: 'location-card', icon: 'place' });
   }
   // ==  sharing (version 95): one page for every share, and a card on each
   // body. The people a share can go to are the people here with a ship.
@@ -3153,13 +3222,10 @@
   function bodySharingCard(v, state, shares, priv) {
     v = v || {}; shares = obj(shares);
     var people = shipPeople(state), everyone = ((state && state.bodies) || []).filter(function (b) { return b.kind === 'person' && b.id !== 'person/me'; });
-    var out = '<div class="card" id="body-sharing" data-id="' + esc(v.id) + '"><h2>Sharing</h2>';
+    var out = '<div class="card sh" id="body-sharing" data-id="' + esc(v.id) + '"><h2>Sharing</h2>';
     if (v.kind === 'sphere') {
-      var with_ = obj(obj(shares.sphere_shares)[v.id]);
-      var ships = Object.keys(with_);
-      out += ships.length ? '<p>This sphere is shared with ' + ships.map(function (s) {
-        return esc(nameOfShip(s, state)) + ' <span class="muted">' + (with_[s] === 'edit' ? 'can edit' : 'read only') + refusedText(shares, v.id, s) + '</span> <button class="small danger" data-unshare-sphere="' + esc(v.id) + '" data-ship="' + esc(s) + '">stop</button>';
-      }).join('; ') + '</p>' : '<p class="muted">Not shared.</p>';
+      var ppl = shPeople(shModel(state, shares), v.id);
+      out += ppl.length ? '<p>This sphere is shared with ' + ppl.map(function (p) { return esc(p.name); }).join(', ') + '.</p>' + shRows(ppl.map(function (p) { return shPersonRow(v.id, p); })) : '<p class="muted">Not shared.</p>';
       if (people.length) out += '<div id="share-sphere-form"><input type="hidden" name="sphere" value="' + esc(v.id) + '"><p><label class="field">share it with ' + personPicker('ship', people, { ships: true }) + '</label> ' +
         '<label class="field">' + modeSelect('mode') + '</label> <button data-share-sphere="1">share the sphere</button></p></div>';
       return out + '</div>';
@@ -3169,10 +3235,10 @@
       var sitWith = obj(obj(shares.situation_shares)[v.id]);
       var bs = Object.keys(bw).filter(function (s) { return !Object.keys(sitWith).some(function (p) { return obj(sitWith[p]).ship === s; }); });
       out += bs.length ? '<p>Shared alone with ' + bs.map(function (s) {
-        return esc(nameOfShip(s, state)) + ' <span class="muted">' + (bw[s] === 'edit' ? 'can edit' : 'read only') + refusedText(shares, v.id, s) + '</span> <button class="small danger" data-unshare-body="' + esc(v.id) + '" data-ship="' + esc(s) + '">stop</button>';
+        return esc(nameOfShip(s, state)) + ' <span class="muted">' + (bw[s] === 'edit' ? 'can edit' : 'read only') + refusedText(shares, v.id, s) + '</span> <button type="button" class="btn s d" data-unshare-body="' + esc(v.id) + '" data-ship="' + esc(s) + '">stop</button>';
       }).join('; ') + '</p>' : '';
       if (people.length) out += '<div id="share-body-form"><p><label class="field">share this alone with ' + personPicker('ship', people, { ships: true }) + '</label> ' +
-        '<label class="field">' + modeSelect('mode') + '</label> <button data-share-body="' + esc(v.id) + '">share</button></p></div>';
+        '<label class="field">' + modeSelect('mode') + '</label> <button type="button" class="btn s p" data-share-body="' + esc(v.id) + '">share</button></p></div>';
     }
     if (v.kind === 'situation') {
       var rows = (function (r) { return !r ? [] : Array.isArray(r) ? r : [r]; })((v.attrs || {})['shared-with']);
@@ -3181,10 +3247,10 @@
       out += rows.length ? '<ul>' + rows.map(function (r) {
         var p = r.value && r.value.ref, e = obj(how[p]);
         return '<li>' + bodyLink(p, state) + ' <span class="muted">' + (e.ship ? 'on their orrery' : e.via ? 'invited by ' + esc(e.via === 'mail' ? 'email' : e.via) : e.note ? esc(e.note) : 'on the next pass') + '</span> ' +
-          '<button class="small danger" data-unshare-situation="' + esc(r.obs || '') + '">remove</button></li>';
+          '<button type="button" class="btn s d" data-unshare-situation="' + esc(r.obs || '') + '">remove</button></li>';
       }).join('') + '</ul>' : '<p class="muted">With no one. Someone with orrery is offered it; anyone else gets an invitation, sent again when the time, place or what is needed changes. It ends a day after the situation does.</p>';
       if (everyone.length) out += '<div id="share-situation-form"><p><label class="field">share with ' + personPicker('who', everyone) + '</label> ' +
-        '<button data-share-situation="' + esc(v.id) + '">add</button></p></div>';
+        '<button type="button" class="btn s p" data-share-situation="' + esc(v.id) + '">add</button></p></div>';
     }
     // a body in a shared sphere: the owner's own rows may be kept back
     var shared = Object.keys(obj(shares.sphere_shares)).filter(function (s) { return Object.keys(obj(shares.sphere_shares[s])).length; });
@@ -3201,7 +3267,7 @@
       out += own.length ? '<ul>' + own.map(function (x) {
         var kept = ids.indexOf(x.r.obs) >= 0;
         return '<li>' + esc(x.a) + ': ' + fmtValue(x.r.value) + ' ' + (kept ? '<span class="muted">kept to yourself</span> ' : '') +
-          '<button class="small" data-private="' + esc(x.r.obs) + '" data-keep="' + (kept ? '0' : '1') + '">' + (kept ? 'share it' : 'keep to myself') + '</button></li>';
+          '<button type="button" class="btn s" data-private="' + esc(x.r.obs) + '" data-keep="' + (kept ? '0' : '1') + '">' + (kept ? 'share it' : 'keep to myself') + '</button></li>';
       }).join('') + '</ul>' : '<p class="muted">No rows of yours here.</p>';
     }
     return out + '</div>';
@@ -4458,15 +4524,15 @@
   DRAW.sharing = function (v, d, show) {
     if (v.name === 'keys') return show(keys(d[0], d[1], minted, ownerInfo));
     if (v.name === 'spheres') d = [d, shLast.shares];
-    var r = v.r, st = d[0], second = d[1];
-    if (r.tab === 'location' || r.tab === 'ships' || r.tab === 'pushes' || r.tab === 'private') { /* their own answers, drawn below */ } else { shLast = { state: st, shares: second }; shCounts(r, d); }
+    var r = v.r, st = d[0], second = d[1], own = r.tab === 'location' || r.tab === 'ships' || r.tab === 'pushes' || r.tab === 'private';
+    if (!own) { shLast = { state: st, shares: second }; shCounts(r, d); }
+    else { shLast.state = st || shLast.state; if (r.tab === 'location') shCount.location = ((second || {}).asks || []).length; }
     var html;
     if (r.id) html = spherePage(r.id, r.tab, st, second, shExtraFor(r.id, r.tab, d));
     else if (r.tab === 'share') html = shareHtml();
-    else if (r.tab === 'spheres') html = sphereList(st, second, new Date().toISOString());
-    else html = sharing(st, second, {}, [], {}, {}, ownerInfo);
+    else html = sharingTab(r.tab, { state: st, shares: second, loc: second, owners: own && r.tab === 'ships' ? second : ownerInfo, policy: second, priv: second, now: new Date().toISOString() });
     var drew = show(html);
-    if (drew) { if (r.id) shFill(r.id, r.tab); shTicking(); shPoll(); if (!r.id && r.tab === 'spheres') fillPairing(); }
+    if (drew) { if (r.id) shFill(r.id, r.tab); shTicking(); shPoll(); }
     return drew;
   };
   // clicks: sharing. This listener runs before the older ones on the view
@@ -4570,6 +4636,30 @@
       }).catch(oops);
     } else if (a.private) {
       post('/private', { id: a.private, private: a.keep === '1' }).then(function () { shDone(a.keep === '1' ? 'Kept to yourself.' : 'Shared again.'); }).catch(oops);
+    } else if (a.ownerDrop) {
+      var os = a.ownerDrop, waiting = a.waiting === '1';
+      shAsk(waiting ? 'Cancel the offer to ' + os + '?' : 'Revoke ' + os + '?',
+        waiting ? '<p>The offer is withdrawn. ' + esc(os) + ' has not answered, and nothing else changes on either ship.</p>'
+          : '<p>' + esc(os) + ' loses its access to this orrery at once, and is told. Nothing on this ship is deleted. What ' + esc(os) + ' holds on its own ship stays there.</p>',
+        waiting ? 'Cancel the offer' : 'Revoke', true, function () {
+          shRun('Ending it', api('/owners/' + seg(os), { method: 'DELETE' })).then(function () { say(waiting ? 'Offer to ' + os + ' cancelled.' : 'Revoked ' + os + '.'); loadOwners().then(function () { refresh(true); }); }).catch(oops);
+        });
+    } else if (a.ownerAccept) {
+      var ahost = a.ownerAccept, nb = lastState && Array.isArray(lastState.bodies) ? lastState.bodies.filter(function (x) { return x.id !== 'person/me'; }).length : 0, na = lastState && Array.isArray(lastState.actions) ? lastState.actions.length : 0;
+      shAsk('Connect as a co-owner of ' + ahost + '?', '<p>This ship becomes a co-owner of ' + esc(ahost) + '. ' + (nb || na ? 'It holds ' + nb + ' bodies and ' + na + ' open actions. They are hidden, not deleted, while it is connected. ' : '') +
+        'Any shares with other ships on this ship pause while it is connected. Disconnecting brings everything back.</p>', 'Connect', false, function () {
+        shRun('Connecting', post('/owners/accept', { host: ahost })).then(function () { resetAfterModeChange(); say('Connected to ' + ahost + '.'); loadOwners().then(function () { refresh(true); }); }).catch(oops);
+      });
+    } else if (a.ownerDecline) {
+      var xhost = a.ownerDecline;
+      shAsk('Decline the offer from ' + xhost + '?', '<p>The offer is removed from this ship. Nothing else changes.</p>', 'Decline', true, function () {
+        post('/owners/decline', { host: xhost }).then(function () { say('Declined the offer from ' + xhost + '.'); loadOwners().then(function () { refresh(true); }); }).catch(oops);
+      });
+    } else if (a.ownerLeave) {
+      var pm = ownerInfo && ownerInfo.primary || 'the main ship';
+      shAsk('Disconnect from ' + pm + '?', '<p>This ship goes back to its own orrery. Nothing is deleted: what this ship held shows again and its readers start again. ' + esc(pm) + ' is told, and stops treating this ship as a co-owner.</p>', 'Disconnect', true, function () {
+        shRun('Disconnecting', post('/owners/leave', {})).then(function () { resetAfterModeChange(); say('Disconnected from ' + pm + '.'); loadOwners().then(function () { refresh(true); }); }).catch(oops);
+      });
     } else if (a.shWho !== undefined) {
       shX.who = a.shWho;
       shRepaint(shX.id, 'changes');

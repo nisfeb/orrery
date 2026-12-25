@@ -275,10 +275,12 @@ textarea.i.i { min-height: 84px; resize: vertical; }
 .sh .picker { display: block; }
 .sh .picker-q { width: 100%; min-width: 0; }
 .sh .uncover { margin-top: .6rem; }
+.sh .g2 { margin-bottom: 1rem; }
+.sh .rows + .form, .sh .rows + .bar, .sh p + .form, .sh .hint + .bar, .sh p + .bar { margin-top: 1rem; }
 @media (max-width: 600px) {
   .sh .sh-head { flex-wrap: nowrap; }
   .sh .sh-head .grow { display: none; }
-  .sh .sh-head > .btn { margin-left: auto; }
+  .sh .sh-head > .btn:last-child { margin-left: auto; }
 }
 /* ==== area: world ==== */
 /* ==== area: capture and journal ==== */
