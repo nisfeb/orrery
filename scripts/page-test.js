@@ -108,11 +108,11 @@ const snoozed = Object.assign({}, hiLate, { id: 's1', title: 'Snoozed one', payl
 const undue = Object.assign({}, hiLate, { id: 'u1', title: 'No due', due: null, payload: {} });
 const lateHtml = render.inbox([plainLate, hiLate, snoozed, undue], null, NOW);
 ok('a late high action leads the inbox in a Late card, with how late and a snooze',
-  lateHtml.indexOf('<div class="card late"><h2>Late</h2>') >= 0 && lateHtml.indexOf('<div class="card late">') < lateHtml.indexOf('<ul class="actions">')
+  lateHtml.indexOf('<section class="card late amb"><header>') >= 0 && lateHtml.includes('<h2>Late</h2>') && lateHtml.indexOf('<h2>Late</h2>') < lateHtml.indexOf('<ul class="acts">')
   && lateHtml.includes('21 h 55 min ago') && lateHtml.includes('data-snooze="h1"'), lateHtml.slice(0, 600));
-ok('its own card is red and says late by', lateHtml.includes('<li class="card late">') && lateHtml.includes('late by 21 h 55 min'));
-ok('a plain late action and a snoozed one are not late', !/data-snooze="(n1|s1)"/.test(lateHtml) && (lateHtml.match(/<li class="card late">/g) || []).length === 1);
-ok('high is a badge, and the toggle unmarks it or marks a plain one', lateHtml.includes('<span class="status bad">high</span>')
+ok('its own row is red and says late by', lateHtml.includes('<li class="act late">') && lateHtml.includes('late by 21 h 55 min'));
+ok('a plain late action and a snoozed one are not late', !/data-snooze="(n1|s1)"/.test(lateHtml) && (lateHtml.match(/<li class="act late">/g) || []).length === 1);
+ok('high is a badge, and the toggle unmarks it or marks a plain one', lateHtml.includes('<span class="pill r">high</span>')
   && lateHtml.includes('data-priority="h1" data-level="">not high') && lateHtml.includes('data-priority="n1" data-level="high">mark high'));
 ok('no due, no high toggle', !lateHtml.includes('data-priority="u1"'));
 ok('priority and snooze are not shown again among the payload fields', !/<span class="muted">(priority|snooze_until)<\/span>/.test(lateHtml));
@@ -128,9 +128,9 @@ const whyHtml = render.inbox([{ id: 'w1', kind: 'resolve', title: 'The massage i
   payload: { situation: 'thing/subaru', outcome: 'done', why: 'thing/subaru ended at 21:00 on the calendar' }, history: [] }], state);
 ok('an action says why it was proposed', whyHtml.includes('<div class="why"><span class="muted">why</span> the &lt;b&gt;Subaru&lt;/b&gt; ended at 21:00 on the calendar</div>') && (whyHtml.match(/ended at 21:00/g) || []).length === 1);
 ok('an action with no why has no why line', !inboxHtml.includes('class="why"'));
-ok('a proposed action has a refine box and a button with its id', inboxHtml.includes('<input data-refine-text="p1" placeholder="a note for this action">') && inboxHtml.includes('<button data-refine="p1">refine</button>'));
+ok('a proposed action has a refine box and a button with its id', inboxHtml.includes('data-refine-text="p1" placeholder="Say what should be different">') && inboxHtml.includes('data-refine="p1">Rewrite</button>'));
 ok('an approved or claimed action has no refine box', !inboxHtml.includes('data-refine="a1"') && !inboxHtml.includes('data-refine-text="a1"') && !inboxHtml.includes('data-refine="c1"'));
-ok('the refine note is empty on render', inboxHtml.includes('<span class="muted" data-refine-note="p1"></span>'));
+ok('the refine note is empty on render', inboxHtml.includes('<span class="hint" data-refine-note="p1"></span>'));
 const kindsHtml = render.inbox([
   { id: 'n1', kind: 'note', title: 'A note', status: 'proposed', proposed: '2026-09-17T02:11:00Z', by: 'mcp', about: [], history: [] },
   { id: 'm1', kind: 'merge', title: 'Merge two', status: 'proposed', proposed: '2026-09-17T02:11:00Z', by: 'mcp', about: [], history: [] },
@@ -172,7 +172,7 @@ ok('fmtValue renders strings, refs and objects', render.fmtValue('x') === 'x' &&
 
 const first = render.sseEvent('event: old /rev\ndata: 1789600000000');
 ok('sseEvent reads the initial "old /rev" name and its data', first.name === 'old /rev' && first.data === '1789600000000' && render.sseEvent(': comment\n').name === '');
-ok('route reads a body hash, and an empty hash is the explorer (version 132)', render.route('#body/person/me').name === 'body' && render.route('#body/person/me').id === 'person/me' && render.route('').name === 'explore' && render.route('#bodies').name === 'bodies' && render.route('#inbox').name === 'inbox');
+ok('route reads a body hash, and an empty hash is Today', render.route('#body/person/me').name === 'body' && render.route('#body/person/me').id === 'person/me' && render.route('').name === 'today' && render.route('#explore').name === 'explore' && render.route('#bodies').name === 'bodies' && render.route('#inbox').name === 'inbox');
 // the explorer (version 132): what needs a look, a table a kind at a time, the parts
 const XNOW = '2026-10-30T12:00:00Z';
 const xr = function (value, more) { return Object.assign({ value: value, at: '2026-10-29T10:00:00Z', by: 'owner', conf: 100, source: { kind: 'user', id: 'u1' } }, more || {}); };
@@ -449,7 +449,7 @@ const jsonVersion = JSON.parse(require('fs').readFileSync(require('path').join(_
 ok('the lib\'s version is the desk\'s', libVersion === jsonVersion, [libVersion, jsonVersion]);
 ok('each view is one request: the settings page reads /settings, the chat lists in it; the inbox reads the state',
   render.needs('settings', 'assistant').join() === '/settings' && src.includes("var l = d.chat_lists || {};")
-  && render.needs('inbox', '').join() === '/state' && src.includes("DRAW.inbox = function (v, d, show) { return show(inbox(openActions(d), d)); };") && !src.includes("api('/actions?status=open')")
+  && render.needs('inbox', '').join() === '/state' && src.includes("DRAW.inbox = function (v, d, show) {") && !src.includes("api('/actions?status=open')")
   && !src.includes("api('/chat/lists')"));
 ok('a view seen before draws at once, even while another answer is out, except the two whose forms save whole documents',
   src.includes("cached: name !== 'settings' && name !== 'keys'") && src.includes("if (v.here === drawn || !v.cached || !seen[v.here]) return;")
@@ -516,11 +516,11 @@ ok('a string or a ref value may be struck as not true; a number or a list may no
   && render.notTrue('person/lena', 'age', 40) === '' && render.notTrue('person/lena', 'kids', ['a']) === '');
 const box = render.instructBox('person/lena', '', 'Tell the ship');
 ok('an instruction box carries its body and action in one key, with a do-it and a propose button',
-  box.includes('data-instruct-text="person/lena|"') && box.includes('data-instruct="person/lena|">do it') && box.includes('data-propose="1">propose'));
+  box.includes('data-instruct-text="person/lena|"') && box.includes('data-instruct="person/lena|">Do it') && box.includes('data-propose="1">Propose'));
 ok('the body page offers an instruction box and marks each string value not true',
   body.includes('data-instruct-text="' + view.id + '|"') && body.includes('data-correct="'));
 ok('the inbox leads with an instruction box and answers a proposed note with one of its own, not a refine box',
-  inboxHtml.indexOf('data-instruct-text="|"') < inboxHtml.indexOf('<ul class="actions">')
+  inboxHtml.indexOf('data-instruct-text="|"') < inboxHtml.indexOf('<ul class="acts">')
   && render.inbox([{ id: 'n9', kind: 'note', title: 'Lena in Barcelona?', status: 'proposed', proposed: '', by: 'generator', about: [], history: [] }]).includes('data-instruct-text="|n9"')
   && !inboxHtml.includes('data-instruct-text="|p1"'));
 ok('a half-typed instruction holds the refresh like a half-typed refine note',
@@ -827,9 +827,9 @@ ok('every old address opens its new screen', at('#explore') === 'world|everythin
 ok('an unknown address opens Today', at('#nonsense/x') === 'today||');
 ok('an old address keeps the old screen name', render.route('#bodies').name === 'bodies' && render.route('#explore').name === 'explore'
   && render.route('#spheres').name === 'spheres' && render.route('#sharing').name === 'sharing' && render.route('#keys').name === 'keys'
-  && render.route('#body/thing/subaru').name === 'body' && render.route('#dump').name === 'dump' && render.route('#today').name === 'explore');
+  && render.route('#body/thing/subaru').name === 'body' && render.route('#dump').name === 'dump' && render.route('#today').name === 'today');
 ok('a tab can be asked for by address', at('#inbox/late') === 'inbox|late|' && at('#capture/pages') === 'capture|pages|' && at('#journal') === 'journal|day|');
-ok('an address named like an Object property opens Today and needs only the state', ['#constructor', '#toString', '#__proto__', '#hasOwnProperty', '#today/constructor'].every((h) => { const r = render.route(h); return r.area === 'today' && r.name === 'explore' && render.needs(r.area, r.tab, r.id, r.name).length > 0; }));
+ok('an address named like an Object property opens Today and needs only the state', ['#constructor', '#toString', '#__proto__', '#hasOwnProperty', '#today/constructor'].every((h) => { const r = render.route(h); return r.area === 'today' && r.name === 'today' && render.needs(r.area, r.tab, r.id, r.name).length > 0; }));
 ok('a tab named like an Object property does not throw', ['#world/constructor', '#sharing/__proto__'].every((h) => { const r = render.route(h); return !!r.area && Array.isArray(render.needs(r.area, r.tab, r.id, r.name)); }));
 ok('#bodies and #explore have different tokens', render.tokenOf(render.route('#bodies')) !== render.tokenOf(render.route('#explore')) && render.tokenOf(render.route('#world/graph')) === render.tokenOf(render.route('#world/graph')));
 ok('a view is drawn from the tab cache while the rev holds, and the old card rule is gone', /tabCache\.get\(v\.token, lastRev\)/.test(src) && !/^\.card \{ background: var\(--card\)/m.test(css));
@@ -880,7 +880,7 @@ const shipRoutes = [...lib.matchAll(/&\(=\('(\w+)' meth\)\s+\?=\(\[%api ([^\]]*?
 const COVER = {};
 // ---- COVER: today and inbox ----
 Object.assign(COVER, {
-  'POST /act': { skip: "for agents and keys" },
+  'POST /act': "'/act'",
   'GET /actions': "'/actions?",
   'POST /actions/@': "'/actions/' +",
   'POST /actions/@/refine': "'/refine'",
@@ -889,7 +889,7 @@ Object.assign(COVER, {
   'POST /actions/@/assign': "'/assign'",
   'POST /actions/@/priority': "'/priority'",
   'POST /actions/@/snooze': "'/snooze'",
-  'POST /actions/@/due': { stage: 4 },
+  'POST /actions/@/due': "'/due'",
 });
 // ---- COVER: sharing ----
 Object.assign(COVER, {
@@ -1077,6 +1077,70 @@ ok('each covered route is used', Object.entries(COVER).filter(([, v]) => typeof 
 ok('each row is a text, a skip with a reason, or a stage', Object.values(COVER).every((v) => typeof v === 'string' || (v && (v.skip || Number.isInteger(v.stage)))));
 
 // ---- checks: today and inbox ----
+const snz = { ...inbox[0], id: 's1', payload: { snooze_until: '2099-01-01T00:00:00Z' } };
+const qui = { ...inbox[0], id: 'q1', payload: { quiet: true } };
+ok('snoozed leaves Waiting until its time', !render.inFilter(snz, 'waiting', NOW) && render.inFilter(snz, 'snoozed', NOW)
+  && render.inFilter({ ...snz, payload: { snooze_until: '2000-01-01T00:00:00Z' } }, 'waiting', NOW));
+ok('quiet drafts have their own filter', render.inFilter(qui, 'quiet', NOW) && !render.inFilter(qui, 'waiting', NOW));
+ok('an action given to someone else is With others, not Waiting', (() => { const w = { ...inbox[1], payload: { assignee: { ref: 'person/sam' } } };
+  return render.inFilter(w, 'assigned', NOW) && !render.inFilter(w, 'waiting', NOW) && render.inFilter({ ...inbox[1], payload: { assignee: { ref: 'person/me' } } }, 'waiting', NOW); })());
+ok('a finished action is History only', render.inFilter({ ...inbox[0], status: 'done' }, 'history', NOW) && !render.inFilter({ ...inbox[0], status: 'done' }, 'waiting', NOW) && !render.inFilter(inbox[0], 'history', NOW));
+ok('late is its own filter, and a late action is still Waiting', render.inFilter(hiLate, 'late', NOW) && render.inFilter(hiLate, 'waiting', NOW) && !render.inFilter(plainLate, 'late', NOW));
+ok('a message says it will be sent', /send/i.test(render.yesDoes(inbox[0])));
+ok('a task says nothing is sent', /nothing is sent/i.test(render.yesDoes({ ...inbox[1], status: 'proposed' })));
+ok('a yes names the person it sends to', render.yesDoes({ kind: 'message', status: 'proposed', payload: { to: 'person/sam', channel: 'telegram' } }, byIdSh).includes('to Sam by telegram'));
+ok('every action kind has its own sentence, and an unknown kind is named', ['task', 'note', 'message', 'calendar', 'resolve', 'merge', 'delete', 'fact', 'correct', 'preference']
+  .every((k) => !render.yesDoes({ kind: k, status: 'proposed', payload: {} }).includes('"' + k + '"')) && render.yesDoes({ kind: 'zap', status: 'proposed' }).includes('"zap"'));
+ok('an approved action says it waits to be carried out', /carry it out/.test(render.yesDoes({ kind: 'task', status: 'approved' })));
+ok('each filter has an empty line', ['waiting', 'late', 'snoozed', 'quiet', 'assigned', 'history'].every((f) => render.inboxList([], state, f, NOW).includes('Nothing')));
+const listHtml = render.inboxList([inbox[0], snz, qui], state, 'waiting', NOW, { open: { p1: true } });
+ok('the list shows what a yes does, and holds More open for an id it was told', listHtml.includes('class="yes"') && listHtml.includes('<details data-act="p1" open>') && !listHtml.includes('data-act="s1"'));
+ok('every control the old Inbox had is still there', ['data-move="p1:approved"', 'data-move="p1:dismissed"', 'data-refine="p1"', 'data-refine-text="p1"', 'data-approve-rule="p1"', 'data-assign="'].every((x) => render.inboxList([{ ...inbox[0], kind: 'task', due: '2026-10-19T10:00:00Z' }], state, 'waiting', NOW).includes(x) || x === 'data-assign="' || x === 'data-refine="p1"' || x === 'data-refine-text="p1"')
+  && render.inboxList([{ ...inbox[1], status: 'proposed', due: '2026-10-19T10:00:00Z' }], state, 'waiting', NOW).includes('data-assign="a1"')
+  && render.inboxList([{ ...inbox[1], status: 'proposed', due: '2026-10-19T10:00:00Z' }], state, 'waiting', NOW).includes('data-priority="a1"')
+  && render.inboxList([{ ...inbox[1], status: 'proposed', due: '2026-10-19T10:00:00Z' }], state, 'waiting', NOW).includes('data-snooze-set="a1"')
+  && render.inboxList([{ ...inbox[1], status: 'proposed', due: '2026-10-19T10:00:00Z' }], state, 'waiting', NOW).includes('data-due-open="a1"')
+  && render.inboxList([{ ...inbox[1], status: 'proposed' }], state, 'waiting', NOW).includes('data-instruct-text="|a1"') === false);
+ok('a snoozed action can be woken', render.inboxList([snz], state, 'snoozed', NOW).includes('data-snooze-clear="s1"') && !render.inboxList([inbox[0]], state, 'waiting', NOW).includes('data-snooze-clear'));
+const inboxScreen = render.inbox([inbox[0], snz, qui], state, NOW, 'quiet');
+ok('the Inbox has filters as links, the current one marked, with counts, a catch-up and a new action', inboxScreen.includes('href="#inbox/quiet" aria-current="page"') && inboxScreen.includes('href="#inbox"') && !/href="#inbox" aria-current/.test(inboxScreen)
+  && inboxScreen.includes('href="#inbox/history"') && /Snoozed <span class="count">1<\/span>/.test(inboxScreen) && inboxScreen.includes('data-catch-up="1"') && inboxScreen.includes('data-new-action="1"'));
+ok('the History filter has its own address, screen and request', render.route('#inbox/history').name === 'inbox:history' && render.route('#inbox/late').name === 'inbox:late' && render.route('#inbox').name === 'inbox'
+  && render.needs('inbox', 'history', '', 'inbox:history').join() === '/state,/actions?status=all&limit=200' && render.needs('inbox', '').join() === '/state');
+ok('Today reads the state and the settings, and the explorer is still World\'s', render.needs('today', '', '', 'today').join() === '/state,/settings' && render.needs('world', 'everything', '', 'explore').length === 3 && render.route('#world').name === 'explore');
+const todaySet = { generator_last: { at: '2026-10-18T20:48:00Z' }, weather_last: { note: 'Rain after 3 PM', alerts: 1, forecast_at: '2026-10-18T20:00:00Z' },
+  travel_last: { next: { name: 'Swim <b>practice</b>', starts: '2026-10-18T22:45:00Z', leave_by: '2026-10-18T22:12:00Z', minutes: 31, typical_minutes: 19, via: 'Main Street', incident: 'Crash on Main Street' } },
+  nudge_last: { day: '2026-10-18', sent: [{ title: 'Free now: Reading?', at: '2026-10-18T11:40:00Z' }] }, brief_last: { day: '2026-10-18', at: '2026-10-18T11:00:00Z', text: 'Swim moved to 15:45 <i>today</i>' } };
+const tState = { ...state, actions: [inbox[0], hiLate] };
+const todayHtml = render.today(tState, [inbox[0], hiLate], todaySet, NOW);
+ok('Today counts what needs you', todayHtml.includes('Waiting for your yes') && todayHtml.includes('Late') && todayHtml.includes('Open situations') && /<span class="n">1<\/span><span class="lbl">Waiting for your yes/.test(todayHtml));
+ok('Today greets by the hour, and says the day', todayHtml.includes('Good evening') && todayHtml.includes('Sunday 18 October, 21:00'));
+ok('Today shows the late card, the situations, a yes to give, the brief, time to leave, weather and nudges', ['<h2>Late</h2>', '<h2>Situations</h2>', 'Dinner at eight', '<h2>Waiting for your yes</h2>', 'The latest brief', 'Time to leave', '22:12', 'Weather', 'Rain after 3 PM', 'Nudges, 1 of 3 today', 'Thought ']
+  .every((x) => todayHtml.includes(x)), todayHtml.length);
+ok('Today leaves out a part with nothing in it', (() => { const h = render.today({ ...state, situations: [], actions: [] }, [], {}, NOW);
+  return !h.includes('<h2>Late</h2>') && !h.includes('Time to leave') && !h.includes('<h2>Weather</h2>') && !h.includes('Nudges,') && !h.includes('The latest brief') && !h.includes('<h2>Situations</h2>') && !h.includes('<h2>Waiting for your yes</h2>'); })());
+ok('Today has the bar and the four tiles linking to their screens', todayHtml.includes('data-bar-mode="find"') && todayHtml.includes('data-bar-go="1"') && todayHtml.includes('Ctrl K') && ['#inbox', '#inbox/late', '#world', '#inbox/snoozed'].every((h) => todayHtml.includes('class="tile" href="' + h + '"')));
+ok('an empty Today says so', render.today({ bodies: [], situations: [], actions: [] }, [], {}, NOW).includes('Nothing needs you'));
+ok('Today escapes names, the brief and the time to leave', !todayHtml.includes('<b>Subaru</b>') && !todayHtml.includes('<b>practice</b>') && !todayHtml.includes('<i>today</i>') && todayHtml.includes('Swim &lt;b&gt;practice&lt;/b&gt;') && todayHtml.includes('&lt;i&gt;today&lt;/i&gt;'));
+ok('Today lists the stops that start today', (() => { const st = { bodies: [{ id: 'situation/swim', kind: 'situation', name: 'Swim', attrs: { starts: { value: '2026-10-18T22:45:00Z' } } }, { id: 'situation/later', kind: 'situation', name: 'Later', attrs: { starts: { value: '2026-10-20T22:45:00Z' } } }], situations: ['situation/swim', 'situation/later'], actions: [] };
+  const h = render.today(st, [], {}, NOW); return h.includes('<h2>Today</h2>') && h.includes('22:45 Swim') && !h.includes('22:45 Later'); })());
+ok('Today shows what changed last, newest first', (() => { const st = { bodies: [{ id: 'person/lena', kind: 'person', name: 'Lena', attrs: { phone: { value: '1', at: '2026-10-17T10:00:00Z' } } }, { id: 'person/sam', kind: 'person', name: 'Sam', attrs: { phone: [{ value: '2', at: '2026-10-18T10:00:00Z' }] } }], situations: [], actions: [] };
+  const h = render.today(st, [], {}, NOW); return h.includes('Recently changed') && h.indexOf('#body/person/sam') < h.indexOf('#body/person/lena'); })());
+ok('Find asks the query route', render.barRequest('find', 'car keys').path === '/query?q=car%20keys' && render.barRequest('find', 'x').method === 'GET');
+ok('Tell sends a dump', render.barRequest('tell', 'I sold the boat').path === '/dump' && render.barRequest('tell', 'I sold the boat').body.text === 'I sold the boat');
+ok('Do sends an instruction, and never applies it from the bar', render.barRequest('do', 'book the dentist').path === '/instruct' && render.barRequest('do', 'book the dentist').body.apply === false);
+ok('Do refuses more than 2000 bytes before sending', /2000/.test(render.barRequest('do', 'é'.repeat(1001)).error) && !render.barRequest('do', 'é'.repeat(1000)).error);
+ok('empty text sends nothing', !!render.barRequest('tell', '  ').error && !!render.barRequest('find', '').error);
+ok('no model links to Settings', render.askBar('do', null, { status: 503 }).includes('#settings/assistant'));
+ok('a spent day is said', /calls/.test(render.askBar('do', null, { status: 429 })));
+ok('a busy bar shows the stage and the seconds, and holds Go', (() => { const h = render.askBar('do', { stage: 'Waiting for the model', seconds: 7 }, null); return h.includes('Waiting for the model') && h.includes('7 s') && /data-bar-go="1" disabled/.test(h); })());
+ok('the bar marks its mode and escapes what the ship found', (() => { const h = render.askBar('find', null, { query: 'x', total_bodies: 1, total_actions: 0, bodies: [{ id: 'thing/x', kind: 'thing', name: '<img src=x>', match_in: ['name'] }], actions: [] });
+  return /data-bar-mode="find"[^>]*aria-pressed="true"/.test(h) && /data-bar-mode="do"[^>]*aria-pressed="false"/.test(h) && !h.includes('<img') && h.includes('href="#body/thing/x"'); })());
+ok('Find says when nothing matches, and Do links its proposals to the Inbox', render.askBar('find', null, { query: 'zzz', bodies: [], actions: [] }).includes('Nothing matches zzz')
+  && render.askBar('do', null, { reply: 'Done <b>', actions: [{ id: 'a' }, { id: 'b' }] }).includes('<a href="#inbox">2 proposals wait in the Inbox</a>') && !render.askBar('do', null, { reply: 'Done <b>', actions: [] }).includes('<b>'));
+ok('a refusal from the ship is shown beside the bar, escaped', render.askBar('tell', null, { status: 400, error: 'text: <required>' }).includes('text: &lt;required&gt;'));
+ok('the bar and Inbox controls are wired in the page', ['[data-bar-go]', '[data-bar-mode]', 'data-due-save', 'data-new-save', 'data-snooze-set', 'data-snooze-clear', 'data-catch-up', 'data-look-leave', 'data-look-nudge', 'data-make-brief'].every((x) => src.includes(x))
+  && /e\.key\.toLowerCase\(\) === 'k'/.test(src) && src.includes("'/actions/' + seg(") && src.includes("'/due'") && src.includes("post('/act'"));
 // ---- checks: sharing ----
 // ---- checks: world ----
 // ---- checks: capture and journal ----

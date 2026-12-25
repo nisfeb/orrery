@@ -420,8 +420,8 @@
   var replied = Object.create(null);
   function instructBox(about, action, hint) {
     var k = esc(about + '|' + action);
-    return '<div class="instruct"><textarea class="short" rows="2" data-instruct-text="' + k + '" placeholder="' + esc(hint) + '" aria-label="an instruction"></textarea>' +
-      '<p><button data-instruct="' + k + '">do it</button> <button data-instruct="' + k + '" data-propose="1">propose</button> <span class="muted" data-instruct-note="' + k + '">' + esc(replied[about + '|' + action] || '') + '</span></p></div>';
+    return '<div class="instruct"><label class="f">' + (action ? 'Answer it in words' : 'Tell the ship in words') + '<textarea class="i" rows="2" data-instruct-text="' + k + '" placeholder="' + esc(hint) + '"></textarea></label>' +
+      '<div class="bar"><button type="button" class="btn s p" data-instruct="' + k + '">Do it</button><button type="button" class="btn s" data-instruct="' + k + '" data-propose="1">Propose</button> <span class="hint" data-instruct-note="' + k + '">' + esc(replied[about + '|' + action] || '') + '</span></div></div>';
   }
 
   var MOVES = { waiting: ['dismissed'], proposed: ['approved', 'dismissed'], approved: ['done', 'failed', 'dismissed'], claimed: ['dismissed'] };
@@ -473,9 +473,10 @@
     if (id && /^[a-z0-9-]+\/[^\s]+$/.test(id) && (byId[id] || typeof v === 'object' || id.indexOf('person/') === 0)) return links([id], byId);
     return fmtValue(v);
   }
+  var MOVE_LABEL = { approved: 'Approve', dismissed: 'Dismiss', done: 'Mark done', failed: 'It failed' };
   function moveButtons(a) {
     return (MOVES[a.status] || []).map(function (s) {
-      return '<button data-move="' + esc(a.id) + ':' + s + '"' + (s === 'dismissed' || s === 'failed' ? ' class="danger"' : '') + '>' + s + '</button>';
+      return '<button type="button" class="btn s' + (s === 'approved' ? ' p' : s === 'dismissed' || s === 'failed' ? ' d' : '') + '" data-move="' + esc(a.id) + ':' + s + '">' + MOVE_LABEL[s] + '</button>';
     }).join('');
   }
   // an open action marked high whose due has passed and that is not
@@ -492,60 +493,26 @@
     var m = Math.round(ms / 60000);
     return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '');
   }
+  // the Late card (version 110): each late action with how late, and what to do about it
   function lateCard(actions, byId, now) {
     var late = actions.filter(function (a) { return lateBy(a, now) > 0; });
     if (!late.length) return '';
-    return '<div class="card late"><h2>Late</h2><ul>' + late.map(function (a) {
-      return '<li><strong>' + namedText(a.title, byId) + '</strong> <span class="bad">due ' + fmtTime(a.due) + ', ' + span(lateBy(a, now)) + ' ago</span> ' +
-        moveButtons(a) + ' <button data-snooze="' + esc(a.id) + '">snooze 1 h</button></li>';
-    }).join('') + '</ul></div>';
+    return card('Late', '<div class="rows">' + late.map(function (a) {
+      return '<div class="row"><span class="dot r"></span><span class="m"><b>' + namedText(a.title, byId) + '</b><div><span class="bad">Due ' + fmtTime(a.due) + ', ' + span(lateBy(a, now)) + ' ago.</span> ' +
+        'High priority, so it nags every 15 minutes.</div></span><span class="e">' + moveButtons(a) +
+        '<button type="button" class="btn s" data-snooze="' + esc(a.id) + '">Snooze 1 h</button>' +
+        '<button type="button" class="btn s" data-due-open="' + esc(a.id) + '" data-due-now="' + esc(a.due || '') + '">Move due</button></span></div>';
+    }).join('') + '</div>', { cls: 'late amb', icon: 'clock' });
   }
-  function inbox(actions, state, now) {
-    now = now || Date.now();
-    var out = '<h1>Inbox</h1>' + instructBox('', '', 'Tell the ship anything: "Dana was not in Barcelona", "Sam and Samuel are one person", "never propose calls"');
-    if (!actions || !actions.length) return out + '<p class="muted">Nothing waiting.</p>';
-    var byId = index(state);
-    out += lateCard(actions, byId, now) + '<ul class="actions">';
-    actions.forEach(function (a) {
-      var high = !!(a.payload && a.payload.priority === 'high'), late = lateBy(a, now);
-      var open = a.status === 'proposed' || a.status === 'approved';
-      out += '<li class="card' + (late ? ' late' : '') + '">' + badge(a.status) + (high ? ' <span class="status bad">high</span>' : '') +
-        (a.status === 'claimed' ? ' <span class="muted">claimed by ' + esc(claimant(a)) + '</span>' : '') +
-        (a.status === 'waiting' && a.payload && a.payload.depends_on ? ' <span class="muted">waiting on ' + esc(a.payload.depends_on) + '</span>' : '') +
-        ' <strong>' + namedText(a.title, byId) + '</strong> <span class="muted">' + esc(a.kind) +
-        ' &middot; proposed ' + fmtTime(a.proposed) + ' by ' + byWho(a.by, state) + (a.due ? ' &middot; due ' + fmtTime(a.due) : '') + '</span>' + forWhom(a, state) +
-        (late ? ' <span class="bad">late by ' + span(late) + '</span>' : '') +
-        (a.about && a.about.length ? '<div>about ' + links(a.about, byId) + '</div>' : '') + whyLine(a.payload, byId) + payloadLine(a.payload, byId) + '<div>';
-      out += moveButtons(a);
-      if (a.status === 'proposed' && a.kind !== 'merge' && a.kind !== 'delete') {
-        var rSpec = { effect: 'approve', kind: a.kind };
-        if (a.by) rSpec.by = a.by;
-        if (a.payload && a.payload.to) rSpec.to = a.payload.to;
-        else if (a.about && a.about.length) rSpec.about = a.about[0];
-        if (a.kind === 'message' && a.payload && (a.payload.channel || a.payload.via)) {
-          rSpec.channel = a.payload.channel || a.payload.via;
-        }
-        out += ' <button class="small" data-approve-rule="' + esc(a.id) + '" data-rule="' + esc(JSON.stringify(rSpec)) + '">always allow</button>';
-      }
-      // high (version 110): nagged about once late; only a due makes it late
-      if (open && a.due) out += ' <button class="small" data-priority="' + esc(a.id) + '" data-level="' + (high ? '' : 'high') + '">' + (high ? 'not high' : 'mark high') + '</button>';
-      if (late) out += ' <button class="small" data-snooze="' + esc(a.id) + '">snooze 1 h</button>';
-      out += '</div>';
-      // A note under a proposed action refines it before approval (version 36).
-      // The ship refines the reader's three kinds and no other, since a merge
-      // or a home action has no payload shape a note could be held to; the
-      // three are the lib's reader-kinds, fixed there, so they are fixed here.
-      if (a.status === 'proposed' && REFINABLE.indexOf(a.kind) >= 0) {
-        out += '<p class="refine"><input data-refine-text="' + esc(a.id) + '" placeholder="a note for this action"> <button data-refine="' + esc(a.id) + '">refine</button> <span class="muted" data-refine-note="' + esc(a.id) + '"></span></p>';
-      } else if (a.status === 'proposed') {
-        out += instructBox('', a.id, 'Answer it: "remove her", "she was never there"');
-      }
-      // who does it (version 95): someone with their own orrery gets it in
-      // their Inbox once this is approved
-      if (a.status === 'proposed' && ASSIGNABLE.indexOf(a.kind) >= 0 && !(a.payload && a.payload.twin)) out += assignBox(a, state);
-      out += '</li>';
-    });
-    return out + '</ul>';
+  // the whole Inbox: its head, the filters, the box for words, then the list
+  function inbox(actions, state, now, filter, opts) {
+    now = now || Date.now(); filter = filter || 'waiting'; opts = opts || {};
+    return '<div class="bar"><h1>Inbox</h1><span class="grow"></span>' +
+      '<button type="button" class="btn" data-catch-up="1">' + icon('spark') + 'Catch it up now</button>' +
+      '<button type="button" class="btn p" data-new-action="1">' + icon('plus') + 'New action</button></div>' +
+      inboxChips(opts.all || actions, filter, now) +
+      instructBox('', '', 'Tell the ship anything: "Dana was not in Barcelona", "Sam and Samuel are one person", "never propose calls"') +
+      inboxList(actions, state, filter, now, opts);
   }
 
   // the generator card: every setting but the key, which is written and
@@ -1865,14 +1832,291 @@
   // that were already here stay where they are and are exported above.
 
   // ---- area: today and inbox ----
-  SCREEN.today = function () { return 'explore'; };
-  SCREEN.inbox = function () { return 'inbox'; };
+  SCREEN.today = function () { return 'today'; };
+  // each filter is a screen of its own, so a move between filters draws; History also reads every action
+  SCREEN.inbox = function (tab) { return tab ? 'inbox:' + tab : 'inbox'; };
   TABS.today = [];
   TABS.inbox = [];
-  // the explorer is Today until Today is built: the state, every action, the records
-  NEEDS.explore = function () { return ['/state', '/actions?status=all', '/explore']; };
+  // Today reads the state and the settings page's records (travel, weather, nudges, the brief)
+  NEEDS.today = function () { return ['/state', '/settings']; };
   NEEDS.inbox = function () { return ['/state']; };
-  Object.assign(render, {});
+  NEEDS['inbox:history'] = function () { return ['/state', '/actions?status=all&limit=200']; };
+  // the explorer stays as World's Everything tab: NEEDS.explore is the world's
+  NEEDS.explore = function () { return ['/state', '/actions?status=all', '/explore']; };
+
+  // ---- the Inbox: filters, the sentence for a yes, the list ----
+  var OPEN_STATUS = { proposed: true, approved: true, claimed: true, waiting: true };
+  var INBOX_FILTERS = [['waiting', 'Waiting'], ['late', 'Late'], ['snoozed', 'Snoozed'], ['quiet', 'Quiet drafts'], ['assigned', 'With others'], ['history', 'History']];
+  var NOTHING = { waiting: 'Nothing waiting.', late: 'Nothing late.', snoozed: 'Nothing snoozed.', quiet: 'Nothing held for quiet hours.', assigned: 'Nothing with other people.', history: 'Nothing in the history yet.' };
+  function snoozedUntil(a, now) {
+    var t = Date.parse((a.payload || {}).snooze_until || '');
+    return !isNaN(t) && t > now ? t : 0;
+  }
+  function assignedAway(a) {
+    var who = a.payload && a.payload.assignee && a.payload.assignee.ref;
+    return !!(who && who !== 'person/me');
+  }
+  // inFilter(action, filter, now): does this action belong under that filter
+  function inFilter(a, filter, now) {
+    now = now || Date.now();
+    if (filter === 'history') return !OPEN_STATUS[a.status];
+    if (!OPEN_STATUS[a.status]) return false;
+    var snoozed = snoozedUntil(a, now) > 0, quiet = a.status === 'proposed' && !!(a.payload && a.payload.quiet === true);
+    if (filter === 'late') return lateBy(a, now) > 0;
+    if (filter === 'snoozed') return snoozed;
+    if (filter === 'quiet') return quiet && !snoozed;
+    if (filter === 'assigned') return assignedAway(a) && !snoozed;
+    return !snoozed && !quiet && !assignedAway(a);
+  }
+  // yesDoes(action, byId): the plain sentence for what approving it will do
+  function yesDoes(a, byId) {
+    var p = a.payload || {};
+    var nameOf = function (id) { var k = byId && byId[id]; return k && k.name ? k.name : id; };
+    if (a.status === 'approved') return 'Approved. It waits for the ship to carry it out.';
+    if (a.status === 'claimed') return 'Being carried out.';
+    if (a.status === 'waiting') return 'Waits for ' + (p.depends_on || 'what comes before it') + ' to finish.';
+    var who = p.assignee && p.assignee.ref && p.assignee.ref !== 'person/me' ? nameOf(p.assignee.ref) : '';
+    switch (a.kind) {
+      case 'task': return who ? 'Hands this task to ' + who + '. It stays open here until they finish it.' : 'Adds it to your todo list. Nothing is sent to anyone.';
+      case 'note': return 'Keeps this note. Nothing is sent to anyone.';
+      case 'message': return 'Sends this message' + (p.to ? ' to ' + nameOf(p.to) : '') + (p.channel || p.via ? ' by ' + (p.channel || p.via) : '') + '.' + (p.quiet === true ? ' It is a quiet draft, held until your quiet hours end.' : '');
+      case 'calendar': return p.mode === 'cancel' ? 'Takes this event off your calendar.' : 'Puts this event on your calendar.';
+      case 'resolve': return 'Closes the situation' + (p.outcome ? ' with the outcome "' + p.outcome + '"' : '') + '.';
+      case 'merge': return 'Merges the two into one. The facts move to the one kept and the other becomes a name for it.';
+      case 'delete': return 'Deletes it and everything the ship knows of it.';
+      case 'fact': return 'Files this as a fact.';
+      case 'correct': return 'Strikes the value as not true. It goes from every source and is not written again.';
+      case 'preference': return 'Becomes one of your standing preferences. Every reader and the generator follow it.';
+      default: return 'Does what a "' + a.kind + '" action does when you approve it.';
+    }
+  }
+  // the filters as chips, each a link to its address, with a count
+  function inboxChips(actions, filter, now) {
+    return '<div class="chips" role="group" aria-label="Filter">' + INBOX_FILTERS.map(function (f) {
+      var n = f[0] === 'history' ? 0 : (actions || []).filter(function (a) { return inFilter(a, f[0], now); }).length;
+      return '<a class="chip" href="#inbox' + (f[0] === 'waiting' ? '' : '/' + f[0]) + '"' + (f[0] === filter ? ' aria-current="page"' : '') + '>' + esc(f[1]) + (n ? ' <span class="count">' + n + '</span>' : '') + '</a>';
+    }).join('') + '</div>';
+  }
+  // what to do with an open action besides yes and no
+  var SNOOZES = [[60, '1 hour'], [240, '4 hours'], [1440, 'A day'], [10080, 'A week']];
+  function actionMore(a, state, now) {
+    var open = a.status === 'proposed' || a.status === 'approved', high = !!(a.payload && a.payload.priority === 'high'), out = '';
+    if (open) {
+      out += '<div class="f2"><label class="f">Due<span class="bar"><span>' + (a.due ? fmtTime(a.due) : 'No due date') + '</span> ' +
+        '<button type="button" class="btn s" data-due-open="' + esc(a.id) + '" data-due-now="' + esc(a.due || '') + '">Move due</button></span></label>' +
+        '<label class="f">Snooze<span class="bar"><select class="i" data-snooze-for="' + esc(a.id) + '" aria-label="Snooze for">' + SNOOZES.map(function (s) { return '<option value="' + s[0] + '">' + s[1] + '</option>'; }).join('') + '</select>' +
+        '<button type="button" class="btn s" data-snooze-set="' + esc(a.id) + '">Snooze</button>' +
+        (snoozedUntil(a, now) ? '<button type="button" class="btn s q" data-snooze-clear="' + esc(a.id) + '">Wake it now</button>' : '') + '</span></label></div>';
+      // high (version 110): nagged about once late; only a due makes it late
+      if (a.due) out += '<p><button type="button" class="btn s" data-priority="' + esc(a.id) + '" data-level="' + (high ? '' : 'high') + '">' + (high ? 'not high' : 'mark high') + '</button></p>';
+    }
+    // a note under a proposed action refines it before approval (version 36). The ship refines
+    // the reader's three kinds and no other; a merge or a home action has no payload shape a note could be held to.
+    if (a.status === 'proposed' && REFINABLE.indexOf(a.kind) >= 0) {
+      out += '<div class="refine"><label class="f">Change it in your words<input class="i" data-refine-text="' + esc(a.id) + '" placeholder="Say what should be different"></label>' +
+        '<div class="bar"><button type="button" class="btn s" data-refine="' + esc(a.id) + '">Rewrite</button><span class="hint" data-refine-note="' + esc(a.id) + '"></span></div></div>';
+    } else if (a.status === 'proposed') {
+      out += instructBox('', a.id, 'Answer it: "remove her", "she was never there"');
+    }
+    // who does it (version 95): someone with their own orrery gets it in their Inbox once this is approved
+    if (a.status === 'proposed' && ASSIGNABLE.indexOf(a.kind) >= 0 && !(a.payload && a.payload.twin)) out += assignBox(a, state);
+    if (a.status === 'proposed' && a.kind !== 'merge' && a.kind !== 'delete') {
+      var rSpec = { effect: 'approve', kind: a.kind };
+      if (a.by) rSpec.by = a.by;
+      if (a.payload && a.payload.to) rSpec.to = a.payload.to;
+      else if (a.about && a.about.length) rSpec.about = a.about[0];
+      if (a.kind === 'message' && a.payload && (a.payload.channel || a.payload.via)) rSpec.channel = a.payload.channel || a.payload.via;
+      out += '<p><button type="button" class="btn s q" data-approve-rule="' + esc(a.id) + '" data-rule="' + esc(JSON.stringify(rSpec)) + '">Always allow ones like this</button></p>';
+    }
+    return out;
+  }
+  // one action: what it is, what a yes does, and the rest behind More
+  function actionItem(a, state, byId, now, openSet) {
+    var high = !!(a.payload && a.payload.priority === 'high'), late = lateBy(a, now), snz = snoozedUntil(a, now);
+    var dot = late ? 'r' : a.status === 'proposed' ? 'a' : a.status === 'waiting' ? 'w' : 'g';
+    var pills = '<span class="pill">' + esc(a.kind) + '</span>' + (high ? '<span class="pill r">high</span>' : '') +
+      (a.status === 'approved' ? '<span class="pill g">approved</span>' : '') +
+      (a.status === 'claimed' ? '<span class="pill a">claimed by ' + esc(claimant(a)) + '</span>' : '') +
+      (a.status === 'waiting' ? '<span class="pill w">waiting' + (a.payload && a.payload.depends_on ? ' on ' + esc(a.payload.depends_on) : '') + '</span>' : '') +
+      (snz ? '<span class="pill w">snoozed until ' + fmtTime(new Date(snz).toISOString()) + '</span>' : '') +
+      (a.payload && a.payload.quiet === true && a.status === 'proposed' ? '<span class="pill">quiet draft</span>' : '');
+    var sub = 'Proposed ' + fmtTime(a.proposed) + ' by ' + byWho(a.by, state) + (a.due ? ' &middot; due ' + fmtTime(a.due) : '') + forWhom(a, state) +
+      (late ? ' <span class="bad">late by ' + span(late) + '</span>' : '') + (a.about && a.about.length ? '<br>about ' + links(a.about, byId) : '');
+    return '<li class="act' + (late ? ' late' : '') + '"><div class="row"><span class="dot ' + dot + '"></span><span class="m"><b>' + namedText(a.title, byId) + '</b><div>' + sub + '</div></span>' +
+      '<span class="e">' + pills + moveButtons(a) + '</span></div>' +
+      (OPEN_STATUS[a.status] ? '<p class="yes">' + esc(yesDoes(a, byId)) + '</p>' : '') + whyLine(a.payload, byId) + payloadLine(a.payload, byId) +
+      (OPEN_STATUS[a.status] ? '<details data-act="' + esc(a.id) + '"' + (openSet && openSet[a.id] ? ' open' : '') + '><summary>More</summary>' + actionMore(a, state, now) + '</details>' : '') + '</li>';
+  }
+  // inboxList(actions, state, filter, now, opts): the actions under one filter, newest first.
+  // opts.open: the ids whose More is open, which a refresh keeps open
+  function inboxList(actions, state, filter, now, opts) {
+    now = now || Date.now(); opts = opts || {};
+    var byId = index(state), mine = (actions || []).filter(function (a) { return inFilter(a, filter, now); });
+    if (!mine.length) return '<div class="empty"><b>' + esc(NOTHING[filter] || NOTHING.waiting) + '</b></div>';
+    return (filter === 'waiting' ? lateCard(mine, byId, now) : '') + '<ul class="acts">' + mine.map(function (a) { return actionItem(a, state, byId, now, opts.open); }).join('') + '</ul>';
+  }
+
+  // ---- the Find, Tell, Do bar ----
+  var BAR_MODES = [['find', 'Find', 'Find a person, place, plan or fact'], ['tell', 'Tell', 'Tell orrery something: Lena moved practice to 5'], ['do', 'Do', 'Ask it to do something: remind me to call the vet Monday']];
+  // barRequest(mode, text): the request the bar sends, or the reason it sends none.
+  // The ship reads q on /query and text in the body of /dump and /instruct. Do only
+  // proposes: what it makes waits in the Inbox.
+  function barRequest(mode, text) {
+    var t = String(text || '').trim();
+    if (!t) return { error: 'Type something first.' };
+    if (mode === 'find') return { method: 'GET', path: '/query?q=' + encodeURIComponent(t) };
+    if (mode === 'tell') return { method: 'POST', path: '/dump', body: { text: t } };
+    if (mode === 'do') {
+      if (new TextEncoder().encode(t).length > 2000) return { error: 'Do takes at most 2000 bytes. Cut it down, or use Tell for more.' };
+      return { method: 'POST', path: '/instruct', body: { text: t, apply: false } };
+    }
+    return { error: 'Pick Find, Tell or Do.' };
+  }
+  function findRows(r) {
+    var bodies = r.bodies || [], acts = r.actions || [], total = (r.total_bodies || 0) + (r.total_actions || 0);
+    if (!bodies.length && !acts.length) return '<p class="hint">Nothing matches ' + esc(r.query || '') + '.</p>';
+    var out = '<div class="rows">' + bodies.slice(0, 8).map(function (b) {
+      return '<a class="row" href="#body/' + esc(b.id) + '"><span class="mut">' + icon(ICONS[b.kind] ? b.kind : 'thing') + '</span><span class="m"><b>' + esc(b.name || b.id) + '</b><div>' + esc(b.kind) +
+        ((b.match_in || []).length ? ', matched in ' + esc(b.match_in.join(', ')) : '') + '</div></span></a>';
+    }).join('') + acts.slice(0, 5).map(function (a) {
+      return '<a class="row" href="#inbox' + (OPEN_STATUS[a.status] ? '' : '/history') + '"><span class="mut">' + icon('inbox') + '</span><span class="m"><b>' + esc(a.title) + '</b><div>' + esc(a.kind) + ', ' + esc(a.status) + '</div></span></a>';
+    }).join('') + '</div>';
+    var shown = Math.min(bodies.length, 8) + Math.min(acts.length, 5);
+    return out + (total > shown ? '<p class="hint">Showing ' + shown + ' of ' + total + '. Narrow the words to see the rest.</p>' : '');
+  }
+  // barOut(mode, busy, result): what sits under the bar. busy is { stage, seconds };
+  // result is the ship's answer, with its status, or { error }
+  function barOut(mode, busy, r) {
+    if (busy) return waitLine(busy.stage, busy.seconds);
+    if (!r) return '';
+    if (r.status === 503) return '<p class="bad" role="alert">No model is set up, so the ship cannot read or think for you. <a href="#settings/assistant">Set one up in Settings</a>. Find still works.</p>';
+    if (r.status === 429) return '<p class="bad" role="alert">The day\'s model calls are spent. Find still works. <a href="#settings/assistant">Raise the limit in Settings</a>, or try again tomorrow.</p>';
+    if (r.error || r.status >= 400) return '<p class="bad" role="alert">' + esc(r.error || 'The ship answered ' + r.status + '.') + '</p>';
+    if (mode === 'find') return findRows(r);
+    if (mode === 'tell') return '<p>Sent. The ship is reading it now. <a href="#capture">Watch it in Capture</a>.</p>';
+    var n = (r.actions || []).length;
+    return (r.reply ? '<p>' + esc(r.reply) + '</p>' : '') + (n ? '<p><a href="#inbox">' + n + (n === 1 ? ' proposal waits' : ' proposals wait') + ' in the Inbox</a> for your yes.</p>' : '<p class="hint">Nothing was proposed.</p>') +
+      (r.note ? '<p class="hint">' + esc(r.note) + '</p>' : '');
+  }
+  // askBar(mode, busy, result): the bar, its hint, and what it last said
+  function askBar(mode, busy, result) {
+    var cur = BAR_MODES.filter(function (m) { return m[0] === mode; })[0] || BAR_MODES[0];
+    return '<div class="cmd"><div class="seg" role="group" aria-label="What to do">' + BAR_MODES.map(function (m) {
+      return '<button type="button" data-bar-mode="' + m[0] + '" data-ph="' + esc(m[2]) + '" aria-pressed="' + (m[0] === cur[0]) + '">' + m[1] + '</button>';
+    }).join('') + '</div><input id="bar-text" data-bar-text="1" aria-label="Command" placeholder="' + esc(cur[2]) + '" autocomplete="off">' +
+      '<kbd>Ctrl K</kbd><button type="button" class="btn p" data-bar-go="1"' + (busy ? ' disabled' : '') + '>Go</button></div>' +
+      '<p class="hint">Find searches. Tell files facts. Do proposes an action, which waits in the Inbox for your yes.</p>' +
+      '<div id="bar-out" aria-live="polite">' + barOut(cur[0], busy, result) + '</div>';
+  }
+
+  // ---- Today ----
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function clock(t) { var d = new Date(t); return isNaN(d.getTime()) ? '' : pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
+  var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function textOfAttr(b, name, byId) {
+    var v = b && b.attrs && b.attrs[name];
+    if (Array.isArray(v)) v = v[0];
+    v = v && v.value;
+    if (v && typeof v === 'object' && typeof v.ref === 'string') { var k = byId[v.ref]; return k && k.name ? k.name : v.ref; }
+    return typeof v === 'string' ? v : '';
+  }
+  // an open situation as a row: what it needs, who it waits on, when it starts
+  function todaySituation(b, byId) {
+    var ph = phase(b), wait = textOfAttr(b, 'waiting-on', byId), needs = textOfAttr(b, 'needs', byId), at = timeOf(b, 'started') || timeOf(b, 'starts');
+    var sub = (wait ? 'Waiting on ' + wait + '. ' : '') + (needs ? 'Needs ' + needs + '. ' : '') + (at ? (ph === 'upcoming' ? 'Starts ' : 'Started ') + fmtTime(at) + '.' : '');
+    return '<a class="row" href="#body/' + esc(b.id) + '"><span class="dot ' + (wait ? 'w' : 'a') + '"></span><span class="m"><b>' + esc(b.name || b.id) + '</b><div>' + (sub ? esc(sub) : 'Nothing missing.') + '</div></span>' +
+      '<span class="e"><span class="pill' + (wait ? ' w' : ' a') + '">' + esc(wait ? 'Waiting' : ph) + '</span></span></a>';
+  }
+  function sameDay(t, now) {
+    var d = new Date(t), n = new Date(now);
+    return !isNaN(d.getTime()) && d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
+  }
+  // the newest time any attribute of a body was set
+  function changedAt(b) {
+    var best = '';
+    Object.keys(b.attrs || {}).forEach(function (k) {
+      [].concat(b.attrs[k] || []).forEach(function (r) { if (r && typeof r.at === 'string' && r.at > best) best = r.at; });
+    });
+    return best;
+  }
+  // how long, in words: a minute, 12 minutes, 3 hours
+  function ago(ms) {
+    var m = Math.max(0, Math.round(ms / 60000));
+    return m < 1 ? 'under a minute' : m === 1 ? 'a minute' : m < 90 ? m + ' minutes' : Math.round(m / 60) + ' hours';
+  }
+  // today(state, actions, settings, now, bar): the first screen. A part with
+  // nothing in it is left out, unless every part is empty
+  function today(state, actions, settings, now, bar) {
+    now = now || Date.now(); settings = settings || {}; actions = actions || []; bar = bar || {};
+    var byId = index(state), d = new Date(now), hour = d.getHours(), nowIso = d.toISOString();
+    var me = byId['person/me'] && byId['person/me'].name && byId['person/me'].name !== 'me' ? byId['person/me'].name : '';
+    var waitingYes = actions.filter(function (a) { return a.status === 'proposed' && inFilter(a, 'waiting', now); });
+    var lateN = actions.filter(function (a) { return lateBy(a, now) > 0; }).length;
+    var snoozedN = actions.filter(function (a) { return inFilter(a, 'snoozed', now); }).length;
+    var sits = ((state && state.situations) || []).map(function (id) { return byId[id]; }).filter(Boolean);
+    var tile = function (n, label, href) { return '<a class="tile" href="' + href + '"><span class="n">' + n + '</span><span class="lbl">' + label + '</span></a>'; };
+    var weather = settings.weather_last || {}, gen = settings.generator_last || {};
+    var out = '<div class="bar"><div><div class="kick">' + DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ', ' + clock(now) + '</div><h1 class="hello">' +
+      (hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') + (me ? ', ' + esc(me) : '') + '</h1></div><span class="grow"></span><div class="chips">' +
+      (weather.note ? '<span class="pill">' + icon('cloud') + esc(weather.note) + '</span>' : '') +
+      (gen.at && !isNaN(Date.parse(gen.at)) ? '<span class="pill">' + icon('spark') + 'Thought ' + esc(ago(now - Date.parse(gen.at))) + ' ago</span>' : '') + '</div></div>' +
+      askBar(bar.mode || 'find', bar.busy, bar.result) +
+      '<div class="g4">' + tile(waitingYes.length, 'Waiting for your yes', '#inbox') + tile(lateN, 'Late', '#inbox/late') + tile(sits.length, 'Open situations', '#world') + tile(snoozedN, 'Snoozed', '#inbox/snoozed') + '</div>';
+    var left = '', right = '';
+    left += lateCard(actions, byId, now);
+    if (sits.length) {
+      sits.sort(function (a, b) { var sa = timeOf(a, 'started') || timeOf(a, 'starts') || '9', sb = timeOf(b, 'started') || timeOf(b, 'starts') || '9'; return sa < sb ? -1 : sa > sb ? 1 : 0; });
+      left += card('Situations', '<div class="rows">' + sits.slice(0, 6).map(function (b) { return todaySituation(b, byId); }).join('') + '</div>' +
+        (sits.length > 6 ? '<p class="hint">and ' + (sits.length - 6) + ' more in World</p>' : ''), { icon: 'situation', right: '<a class="btn s q" href="#world">All situations</a>' });
+    }
+    if (waitingYes.length) {
+      left += card('Waiting for your yes', '<div class="rows">' + waitingYes.slice(0, 3).map(function (a) {
+        return '<div class="row"><span class="dot a"></span><span class="m"><b>' + namedText(a.title, byId) + '</b><div>' + esc(yesDoes(a, byId)) + '</div></span><span class="e">' + moveButtons(a) + '</span></div>';
+      }).join('') + '</div>', { icon: 'inbox', right: '<a class="btn s q" href="#inbox">See all ' + waitingYes.length + '</a>' });
+    }
+    var brief = settings.brief_last || {};
+    if (brief.text) {
+      left += card('The latest brief', '<p>' + esc(String(brief.text).slice(0, 600)) + '</p><hr><div class="bar"><a class="btn s" href="#journal">Read it all</a>' +
+        '<button type="button" class="btn s" data-make-brief="1">Make a new one</button><span class="hint">For ' + esc(brief.day || '') + (brief.at ? ', made ' + clock(brief.at) : '') + '</span></div>', { icon: 'journal' });
+    }
+    var nx = settings.travel_last && settings.travel_last.next;
+    if (nx && nx.name) {
+      var usual = nx.typical_minutes != null && nx.minutes >= nx.typical_minutes + 3 ? ' (' + nx.typical_minutes + ' usual)' : '';
+      right += card('Time to leave', '<div class="big">' + esc(clock(nx.leave_by)) + '</div><p>for <b>' + esc(nx.name) + '</b> at ' + esc(clock(nx.starts)) + '.</p><p class="hint">' + esc(String(nx.minutes)) + ' min with traffic' + esc(usual) +
+        (nx.via ? ' via ' + esc(nx.via) : '') + '.' + (nx.incident ? ' ' + esc(nx.incident) + '.' : '') + '</p><div class="bar"><button type="button" class="btn s" data-look-leave="1">Look now</button></div>', { cls: 'acc', icon: 'car' });
+    }
+    var stops = ((state && state.bodies) || []).filter(function (b) {
+      var at = timeOf(b, 'starts') || timeOf(b, 'started'), ph = phase(b, nowIso);
+      return (b.kind === 'situation' || b.kind === 'activity') && at && sameDay(at, now) && ph !== 'closed' && ph !== 'cancelled';
+    }).sort(function (a, b) { var x = timeOf(a, 'starts') || timeOf(a, 'started'), y = timeOf(b, 'starts') || timeOf(b, 'started'); return x < y ? -1 : x > y ? 1 : 0; });
+    if (stops.length) {
+      right += card('Today', '<div class="rows">' + stops.slice(0, 8).map(function (b) {
+        var at = timeOf(b, 'starts') || timeOf(b, 'started');
+        return '<a class="row" href="#body/' + esc(b.id) + '"><span class="dot ' + (at < nowIso ? 'g' : 'a') + '"></span><span class="m"><b>' + esc(clock(at) + ' ' + (b.name || b.id)) + '</b></span></a>';
+      }).join('') + '</div>', { icon: 'clock' });
+    }
+    if (weather.note || weather.alerts) {
+      right += card('Weather', (weather.note ? '<p>' + esc(weather.note) + '</p>' : '') + (weather.alerts ? '<p><span class="pill w">Alert</span> ' + esc(String(weather.alerts)) + (weather.alerts === 1 ? ' weather alert is' : ' weather alerts are') + ' in force.</p>' : '') +
+        (weather.forecast_at ? '<p class="hint">Forecast from ' + esc(clock(weather.forecast_at)) + '</p>' : ''), { icon: 'cloud' });
+    }
+    var sent = (settings.nudge_last && settings.nudge_last.sent) || [];
+    if (sent.length) {
+      right += card('Nudges, ' + sent.length + ' of 3 today', '<div class="rows">' + sent.map(function (s) {
+        return '<div class="row"><span class="dot g"></span><span class="m"><b>' + esc(clock(s.at) + ' ' + (s.title || '')) + '</b><div>Pushed</div></span></div>';
+      }).join('') + '</div><div class="bar"><button type="button" class="btn s" data-look-nudge="1">Look now</button></div>', { icon: 'spark' });
+    }
+    var recent = ((state && state.bodies) || []).filter(function (b) { return b.id !== 'person/me' && changedAt(b); })
+      .sort(function (a, b) { var x = changedAt(a), y = changedAt(b); return x < y ? 1 : x > y ? -1 : 0; }).slice(0, 5);
+    if (recent.length) {
+      right += card('Recently changed', '<div class="rows">' + recent.map(function (b) {
+        return '<a class="row" href="#body/' + esc(b.id) + '"><span class="mut">' + icon(ICONS[b.kind] ? b.kind : 'thing') + '</span><span class="m"><b>' + esc(b.name || b.id) + '</b><div>' + fmtTime(changedAt(b)) + '</div></span></a>';
+      }).join('') + '</div>', { icon: 'activity' });
+    }
+    if (!left && !right) return out + card('Nothing needs you', '<p>Nothing is late, waiting for your yes, or open. Use the bar above to find something, tell the ship something, or ask it to do something.</p>', { icon: 'check' });
+    return out + '<div class="cols"><div class="stack">' + left + '</div><div class="stack">' + right + '</div></div>';
+  }
+  Object.assign(render, { today: today, askBar: askBar, barOut: barOut, barRequest: barRequest, inboxList: inboxList, inboxChips: inboxChips, inFilter: inFilter, yesDoes: yesDoes, actionItem: actionItem, lateCard: lateCard, moveButtons: moveButtons, situationCards: situationCards });
 
   // ---- area: sharing ----
   // the spheres list and the keys page have their own screens; the other
@@ -2384,6 +2628,7 @@
       if (path === '/actions?status=all') return exploreExtras().then(function (x) { return x[0]; });
       if (path === '/explore') return exploreExtras().then(function (x) { return x[1]; });
       if (path === '/owners') return loadOwners();
+      if (path === '/settings' && v.name === 'today') return todaySettings();
       var p = api(path);
       return v.name === 'sharing' && SOFT[path] !== undefined ? p.catch(function () { return SOFT[path]; }) : p;
     }
@@ -2396,7 +2641,7 @@
       // the very answer drawn already needs no drawing again; asked before
       // the answer is kept below, or every answer would look drawn
       var again = seen[v.here] === d && drawn === v.here;
-      var s = v.name === 'body' ? d[1] : (v.name === 'explore' || v.name === 'sharing') ? d[0] : (v.name === 'bodies' || v.name === 'inbox' || v.name === 'spheres') ? d : null;
+      var s = v.name === 'body' ? d[1] : (v.name === 'explore' || v.name === 'sharing' || v.name === 'today' || v.name === 'inbox:history') ? d[0] : (v.name === 'bodies' || v.name.indexOf('inbox') === 0 || v.name === 'spheres') ? d : null;
       if (awaitMove > 0 && s) {
         var still = awaitGone ? (s.bodies || []).some(function (x) { return awaitGone.indexOf(x.id) >= 0; }) : s.rev === before;
         if (still) { awaitMove -= 1; if (awaitMove > 0) setTimeout(function () { refresh(!dirty); }, 1000); }
@@ -3817,10 +4062,162 @@
   // data attributes, as the handlers above do.
 
   // ---- area: today and inbox ----
-  // Today is the explorer until the Today screen is built
-  DRAW.today = function (v, d, show) { return drawExplore(v, d, show); };
-  DRAW.inbox = function (v, d, show) { return show(inbox(openActions(d), d)); };
+  // Today's settings (the travel, weather, nudge and brief records) cost the
+  // ship a read of many documents, so they are asked for at most every five
+  // minutes, as the explorer's extras are; a failed read leaves the part out
+  var todayHeld = null, todayAt = 0, todayP = null, todayMode = '';
+  function todaySettings() {
+    var mode = ownerInfo && ownerInfo.mode || '';
+    if (todayHeld && mode === todayMode && Date.now() - todayAt < 300000) return Promise.resolve(todayHeld);
+    if (todayP) return todayP;
+    todayP = api('/settings').then(function (d) { todayP = null; todayHeld = d; todayAt = Date.now(); todayMode = mode; return d; }, function (e) { todayP = null; return todayHeld || {}; });
+    return todayP;
+  }
+  // the bar: its mode, what was typed, the wait in progress and the last answer
+  var barMode = 'find', barText = '', barBusy = null, barResult = null, barTimer = 0, focusBar = false;
+  var inboxOpen = Object.create(null);
+  DRAW.today = function (v, d, show) {
+    var drew = show(today(d[0], openActions(d[0]), d[1] || {}, Date.now(), { mode: barMode, busy: barBusy, result: barResult }));
+    if (drew) {
+      var bi = document.getElementById('bar-text');
+      if (bi) { bi.value = barText; if (focusBar) { focusBar = false; bi.focus(); } }
+    }
+    return drew;
+  };
+  DRAW.inbox = function (v, d, show) {
+    var hist = v.name === 'inbox:history', state = hist ? d[0] : d;
+    return show(inbox(hist ? d[1] : openActions(state), state, Date.now(), v.r.tab || 'waiting', { all: openActions(state), open: inboxOpen }));
+  };
   // clicks: today and inbox
+  function barOutDraw() {
+    var el = document.getElementById('bar-out');
+    if (el) el.innerHTML = barOut(barMode, barBusy, barResult);
+    var go = view.querySelector('[data-bar-go]');
+    if (go) go.disabled = !!barBusy;
+  }
+  function barGo() {
+    if (barBusy) return;
+    var inp = document.getElementById('bar-text');
+    if (inp) barText = inp.value;
+    var mode = barMode, req = barRequest(mode, barText);
+    if (req.error) { barResult = { error: req.error }; barOutDraw(); return; }
+    var stage = { find: 'Searching', tell: 'Sending it to the ship', 'do': 'Waiting for the model' }[mode], t0 = Date.now();
+    barBusy = { stage: stage, seconds: 0 }; barResult = null; barOutDraw();
+    barTimer = setInterval(function () { if (barBusy) { barBusy.seconds = (Date.now() - t0) / 1000; barOutDraw(); } }, 1000);
+    var opts = { method: req.method, cache: 'no-store', credentials: 'include' };
+    if (req.body) { opts.headers = { 'content-type': 'application/json' }; opts.body = JSON.stringify(req.body); }
+    fetch(API + req.path, opts).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) { return { r: r, d: d && typeof d === 'object' ? d : {} }; });
+    }).then(function (x) {
+      barResult = x.r.ok ? Object.assign({ status: x.r.status }, x.d) : { status: x.r.status, error: x.d.error || x.d.description || 'The ship answered ' + x.r.status + '.' };
+      if (x.r.ok && mode !== 'find') {
+        barText = ''; dirty = false;
+        var i2 = document.getElementById('bar-text'); if (i2) i2.value = '';
+        if (mode === 'tell') api('/dumps').then(updateDumpBadge).catch(function () {}); else later();
+      }
+    }, function (e) { barResult = { error: 'The ship did not answer: ' + String(e.message || e) + '. Nothing was sent twice.' }; })
+      .then(function () { clearInterval(barTimer); barBusy = null; barOutDraw(); });
+  }
+  function toLocalInput(iso) {
+    var d = new Date(iso);
+    if (!iso || isNaN(d.getTime())) return '';
+    function two(n) { return (n < 10 ? '0' : '') + n; }
+    return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + 'T' + two(d.getHours()) + ':' + two(d.getMinutes());
+  }
+  // a status line that counts its seconds while something the ship does goes on
+  function ticking(stage, seconds, then) {
+    var t0 = Date.now(), n = 0;
+    var iv = setInterval(function () {
+      n = (Date.now() - t0) / 1000;
+      if (n >= seconds) { clearInterval(iv); say(then); return; }
+      say(stage + '. ' + Math.floor(n) + ' s');
+      if (Math.floor(n) % 10 === 9) refresh();
+    }, 1000);
+    say(stage + '. 0 s');
+  }
+  var dueFor = '';
+  function dueSave(due) {
+    var err = document.getElementById('dlg-err');
+    post('/actions/' + seg(dueFor) + '/due', { due: due }).then(function () { closeDialog(); say(due ? 'due date moved' : 'due date taken off'); later(); })
+      .catch(function (e) { if (err) err.textContent = e.message; else oops(e); });
+  }
+  function newActionDialog() {
+    var sits = (lastState && lastState.situations || []).map(function (id) { return index(lastState)[id]; }).filter(Boolean);
+    openDialog('New action',
+      '<div class="form"><label class="f">Kind<select class="i" id="new-kind"><option value="task">Task</option><option value="note">Note</option></select></label>' +
+      '<label class="f">Title<input class="i" id="new-title" placeholder="Call the vet"></label>' +
+      '<div class="f2"><label class="f">About<select class="i" id="new-about"><option value="">Nothing</option>' + sits.map(function (b) { return '<option value="' + esc(b.id) + '">' + esc(b.name || b.id) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="f">Due<input class="i" id="new-due" type="datetime-local"></label></div>' +
+      '<label class="f">Note<textarea class="i" id="new-note"></textarea></label>' +
+      '<label class="tog"><input type="checkbox" role="switch" id="new-high"><span>High priority, nag when late<small>Needs a due date.</small></span></label>' +
+      '<p class="hint">You wrote it, so it is approved at once.</p><p class="bad" id="dlg-err" role="alert"></p></div>',
+      [{ label: 'Add it', attr: 'data-new-save' }, { label: 'Cancel', attr: 'data-close' }]);
+  }
+  function newActionSave() {
+    var val = function (id) { return ((document.getElementById(id) || {}).value || '').trim(); }, err = document.getElementById('dlg-err');
+    var title = val('new-title'), kind = val('new-kind'), due = val('new-due');
+    if (!title) { err.textContent = 'Give it a title first.'; return; }
+    var body = { kind: kind, title: title, by: 'owner' }, payload = {};
+    if (val('new-about')) body.about = [val('new-about')];
+    if (due) body.due = new Date(due).toISOString();
+    if (val('new-note')) payload[kind === 'note' ? 'text' : 'notes'] = val('new-note');
+    if (due && (document.getElementById('new-high') || {}).checked) payload.priority = 'high';
+    if (Object.keys(payload).length) body.payload = payload;
+    post('/act', body).then(function (d) {
+      if (d && !d.existing && d.status === 'proposed') return post('/actions/' + seg(d.id), { status: 'approved', by: 'page' });
+    }).then(function () { closeDialog(); say('added'); later(); }).catch(function (e) { err.textContent = e.message; });
+  }
+  dlgEl.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.dueSave !== undefined) { var v = (document.getElementById('due-in') || {}).value; if (!v) { var er = document.getElementById('dlg-err'); if (er) er.textContent = 'Pick a time, or choose No due date.'; return; } dueSave(new Date(v).toISOString()); }
+    else if (b.dataset.dueNone !== undefined) dueSave(null);
+    else if (b.dataset.newSave !== undefined) newActionSave();
+  });
+  view.addEventListener('toggle', function (e) {
+    var el = e.target;
+    if (el && el.tagName === 'DETAILS' && el.dataset.act) { if (el.open) inboxOpen[el.dataset.act] = true; else delete inboxOpen[el.dataset.act]; }
+  }, true);
+  view.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.target && e.target.id === 'bar-text') { e.preventDefault(); barGo(); }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (!((e.ctrlKey || e.metaKey) && !e.altKey && e.key && e.key.toLowerCase() === 'k')) return;
+    e.preventDefault();
+    var bi = document.getElementById('bar-text');
+    if (bi) { bi.focus(); bi.select(); } else { focusBar = true; location.hash = '#today'; }
+  });
+  view.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.barMode) {
+      barMode = b.dataset.barMode; barResult = null;
+      Array.prototype.forEach.call(view.querySelectorAll('[data-bar-mode]'), function (m) { m.setAttribute('aria-pressed', String(m === b)); });
+      var bi = document.getElementById('bar-text'); if (bi) { bi.placeholder = b.dataset.ph || ''; bi.focus(); }
+      barOutDraw();
+    } else if (b.dataset.barGo) {
+      barGo();
+    } else if (b.dataset.dueOpen) {
+      dueFor = b.dataset.dueOpen;
+      openDialog('Move the due date', '<label class="f">Due<input class="i" id="due-in" type="datetime-local" value="' + esc(toLocalInput(b.dataset.dueNow)) + '"></label>' +
+        '<p class="hint">In your own clock. A late high action stops nagging once its due is ahead again.</p><p class="bad" id="dlg-err" role="alert"></p>',
+        [{ label: 'Move it', attr: 'data-due-save' }, { label: 'No due date', attr: 'data-due-none' }, { label: 'Cancel', attr: 'data-close' }]);
+    } else if (b.dataset.snoozeSet || b.dataset.snoozeClear) {
+      var sid = b.dataset.snoozeSet || b.dataset.snoozeClear, pick = view.querySelector('[data-snooze-for="' + sid + '"]');
+      var mins = b.dataset.snoozeClear ? 0 : Number(pick && pick.value) || 60;
+      post('/actions/' + seg(sid) + '/snooze', { minutes: mins }).then(function () { say(mins ? 'snoozed' : 'awake again'); later(); }).catch(oops);
+    } else if (b.dataset.newAction) {
+      newActionDialog();
+    } else if (b.dataset.catchUp) {
+      post('/generate', {}).then(function () { ticking('Asked the ship for a pass', 60, 'The pass may still be running. New proposals appear here when it ends.'); }).catch(oops);
+    } else if (b.dataset.lookLeave) {
+      post('/travel/wake', {}).then(function () { todayHeld = null; ticking('Asked the ship to look at the drive', 12, 'Looked. The time to leave is updated if the ship could tell.'); setTimeout(refresh, 8000); }).catch(oops);
+    } else if (b.dataset.lookNudge) {
+      post('/nudge/wake', {}).then(function () { todayHeld = null; ticking('Looking for a good moment', 12, 'Looked. A nudge is sent only if one is worth it.'); setTimeout(refresh, 8000); }).catch(oops);
+    } else if (b.dataset.makeBrief) {
+      post('/brief/wake', {}).then(function () { todayHeld = null; ticking('Writing the brief', 30, 'The brief is written when the ship finishes.'); setTimeout(refresh, 15000); }).catch(oops);
+    }
+  });
 
   // ---- area: sharing ----
   DRAW.sharing = function (v, d, show) {

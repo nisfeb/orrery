@@ -242,6 +242,49 @@ textarea.i.i { min-height: 84px; resize: vertical; }
 }
 
 /* ==== area: today and inbox ==== */
+.hello { font-size: 1.7rem; margin: .1rem 0 .8rem; }
+.cmd { display: flex; gap: 10px; align-items: center; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 99px; padding: 6px 8px 6px 10px; box-shadow: var(--shadow-card); }
+.cmd input { flex: 1; min-width: 0; border: 0; background: none; font: inherit; padding: 6px 4px; }
+.cmd input:focus-visible { outline: none; }
+.cmd:focus-within { border-color: var(--accent); }
+.cmd kbd { font: 600 .72rem var(--mono); color: var(--text-muted); border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px; white-space: nowrap; }
+.cmd + .hint { margin: 7px 16px 12px; }
+#bar-out { margin: 0 0 1rem; }
+#bar-out:empty { display: none; }
+.g4 { margin-bottom: 1rem; }
+.tile .lbl { color: var(--text-secondary); font-size: .86rem; }
+a.tile:hover { background: var(--surface-hover); }
+.big { font: 650 2rem var(--mono); }
+.mut { color: var(--text-muted); }
+hr { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
+.card .stack { gap: 10px; }
+.cols > .stack { align-content: start; }
+.acts { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
+.act { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: .6rem 1rem .8rem; box-shadow: var(--shadow-card); min-width: 0; }
+.act.late { border-left: 4px solid var(--red); }
+.act .yes { margin: .1rem 0 .4rem 19px; color: var(--text-secondary); font-size: .88rem; }
+.act .why, .act .payload { margin-left: 19px; font-size: .86rem; }
+.act details { margin: .5rem 0 0 19px; }
+.act summary { cursor: pointer; color: var(--accent); font-weight: 560; font-size: .86rem; }
+.act details > * { margin-top: .6rem; }
+.act .bar > span { min-width: 0; }
+.instruct textarea.i { min-height: 56px; }
+.chips + .instruct, .chips + .acts, .chips + .empty, .chips + .card { margin-top: 1rem; }
+.bar + .chips { margin-top: .8rem; }
+.instruct { margin: 1rem 0; }
+.instruct .bar { margin-top: 8px; }
+.act > .row, .card.amb .row { flex-wrap: wrap; }
+.act > .row > .m, .card.amb .row > .m { flex: 1 1 60%; }
+.act > .row > .e, .card.amb .row > .e { margin-left: 19px; justify-content: flex-start; }
+.act .refine .bar, .act .assign { margin-top: 6px; }
+@media (max-width: 600px) {
+  .cmd { flex-wrap: wrap; border-radius: 20px; padding: 8px; }
+  .cmd .seg { width: 100%; }
+  .cmd .seg button { flex: 1; }
+  .cmd kbd { display: none; }
+  .cmd input { flex-basis: 60%; }
+  .hello { font-size: 1.45rem; }
+}
 /* ==== area: sharing ==== */
 /* ==== area: world ==== */
 /* ==== area: capture and journal ==== */
