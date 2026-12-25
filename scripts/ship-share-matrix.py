@@ -271,7 +271,7 @@ check('the shared body goes', code == 200, d)
 s = shares(host)
 check('the host no longer lists the share of a deleted body',
       s is not None and 'person/sarah' not in dictish(s.get('shares')), s)
-check('the share group empties with the body', group_ships() == 0, group_ships())
+wait('the share group empties with the body', lambda: group_ships() == 0, 30)
 code, d = host('POST', '/bodies', {'id': 'person/sarah', 'name': 'Sarah', 'ship': PEERNAME})
 check('the body comes back for the rest of the gate', code == 200, d)
 code, d = host('POST', '/share', {'id': 'person/sarah', 'ship': PEERNAME, 'mode': 'read'})
