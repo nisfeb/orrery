@@ -448,7 +448,7 @@ const libVersion = parseInt((require('fs').readFileSync(require('path').join(__d
 const jsonVersion = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'code', 'version.json'), 'utf8')).version;
 ok('the lib\'s version is the desk\'s', libVersion === jsonVersion, [libVersion, jsonVersion]);
 ok('each view is one request: the settings page reads /settings, the chat lists in it; the inbox reads the state',
-  render.needs('settings', 'assistant').join() === '/settings' && src.includes("var l = d.chat_lists || {};")
+  render.needs('settings', 'assistant').join() === '/settings' && src.includes("var l = obj(doc.chat_lists);")
   && render.needs('inbox', '').join() === '/state' && src.includes("DRAW.inbox = function (v, d, show) { return show(inbox(openActions(d), d)); };") && !src.includes("api('/actions?status=open')")
   && !src.includes("api('/chat/lists')"));
 ok('a view seen before draws at once, even while another answer is out, except the two whose forms save whole documents',
@@ -598,7 +598,7 @@ ok('a refresh whose fetches were out while the owner typed on the same view does
   && src.includes("if ((edits !== mark || graphView.touching) && v.here === drawn) { held = true; say('not refreshed: a form holds unsaved changes'); return false; }")
   && (src.match(/view\.innerHTML = /g) || []).length === 2
   && src.includes("drawView(v, held === undefined ? seen[v.here] : held, function (html) { view.innerHTML = html; drawn = v.here; return true; });")
-  && src.includes("show(settings(") && src.includes("if (!held) { say(pending); pending = ''; }"));
+  && src.includes("show(settingsTab(") && src.includes("if (!held) { say(pending); pending = ''; }"));
 ok('a refine keeps the page-wide dirty flag on submit and fetches the revised row on success',
   src.indexOf("dirty = Array.prototype.some.call(view.querySelectorAll('[data-refine-text]')") > src.indexOf("post('/actions/' + seg(rid) + '/refine'")
   && src.indexOf("refresh(true);", src.indexOf("post('/actions/' + seg(rid) + '/refine'")) < src.indexOf("} else if (el) el.textContent = (d && d.note) || 'not refined';")
@@ -994,7 +994,7 @@ Object.assign(COVER, {
 });
 // ---- COVER: settings ----
 Object.assign(COVER, {
-  'GET /log': { stage: 12 },
+  'GET /log': "'/log'",
   'GET /settings': "'/settings'",
   'GET /preferences': "'/preferences'",
   'POST /unalias': "'/unalias'",
@@ -1081,5 +1081,131 @@ ok('each row is a text, a skip with a reason, or a stage', Object.values(COVER).
 // ---- checks: world ----
 // ---- checks: capture and journal ----
 // ---- checks: settings ----
+// the ship's /settings answer, full: every card has something to say
+const setDoc = {
+  schema: { kinds: { person: { attrs: ['status'] } }, style: 'Short and plain', preferences: ['Never propose calls before ten'] },
+  policy: { auto: ['task'], push: 'proposed', retention_days: 365, sensitive: ['health'], todo_calendar: 'c1', event_calendar: 'c2',
+    rules: [{ id: 'r1', kind: 'calendar', by: 'mail', effect: 'approve' }] },
+  generator: Object.assign({}, gen, { home_zone: '' }), generator_last: genLast,
+  reconcile_last: { at: '2026-09-20T01:00:00Z', times: 2, activities: ['activity/ballet'], people_made: 1, participants: 3, proposed: 1, merged: 0, retired: 20, pruned: 0 },
+  telegram: tg, telegram_last: Object.assign({}, tgLast, { down: { update_id: 9, at: '2026-09-21T02:00:00Z', notes: ['model: 404'] } }),
+  exec_last: execLast,
+  chat: chat, chat_last: Object.assign({}, chatLast, { lists_seen: { dms: 2, channels: 1, at: '2026-10-10T00:00:00Z' }, down: { at: '2026-09-22T22:07:08Z', notes: ['model: 502'] } }),
+  chat_lists: { dms: { items: [{ id: '~sampel-palnet', name: 'Sam' }, { id: '~zod', name: '' }], note: '' }, channels: { items: [], note: 'groups desk not installed' } },
+  calendar_last: calLast,
+  mail: { enabled: true, poll_minutes: 10, model: 'x/y' }, mail_last: { at: '2026-09-23T11:00:00Z', since: '2026-09-23T10:00:00Z', conversations: 2, changed: 3, read: 2, filed: 4, strangers: 1, held: 0, read_today: 2, notes: ['A1: approved'] },
+  brief_last: { day: '2026-09-23', at: '2026-09-23T11:00:05Z', tags: { a: 1 }, notes: [], map: 'pin-l-1+d9534f(-89.5,39.6)' },
+  read: { enabled: true, model: 'x/y' }, read_last: { at: '2026-09-24T20:00:00Z', read: 1, filed: 4, read_today: 3, notes: ['n'] },
+  reasons: [{ reason: 'Already done', count: 11 }, { reason: 'Never propose calls before ten', count: 2 }],
+  tally: [{ by: 'generator', kind: 'task', kept: 41, dismissed: 9, reasoned: 3, waiting: 1, failed: 0 }],
+  corrections: [{ id: '1', subject: 'person/a', attr: 'x', value: 'y', why: 'we changed it', at: '2026-09-17T00:00:00Z', by: 'owner' }],
+  travel: { enabled: true, token_set: true, lead_min: 10, buffer_min: 5, position_at: '2026-10-04T20:00:00Z' },
+  travel_last: { next: { name: 'Parent meeting', starts: '2026-10-04T21:00:00Z', minutes: 32, leave_by: '2026-10-04T20:23:00Z' }, notes: ['told the owner'] },
+  review_last: { at: '2026-10-11T22:00:00Z', text: 'Your week' },
+  health_days: 9, health_last: { day: '2026-10-11', steps: 4210, workouts: [{}] }, work_last: { day: '2026-10-11', active_minutes: 545 },
+  nudge_last: { day: '2026-10-11', sent: [{ title: 'Desk time', at: '2026-10-11T15:00:00Z' }] },
+  rhythm: { quiet_from: '22:00', quiet_to: '07:00', family_from: '', family_to: '', evening_from: '18:00', evening_to: '21:00', weekend_from: '09:00', weekend_to: '12:00', per_window: 2, young_age: 0, young_share: 100, review_at: '20:00', brief: true, brief_at: '06:30', week_review: false, paused: false },
+  outdoors: { weather: true, pota: true, pota_location: 'US-GT', pota_radius_km: 30 }, weather_last: { forecast_at: '2026-10-11T08:00:00Z', alerts: 1, note: '' }, parks_last: { at: '2026-10-11T08:00:00Z', near: 4, added: 2 },
+  search: { enabled: true, api_key_set: true, monthly_cap: 500 }, search_last: { at: '2026-10-11T06:00:00Z', looked: 3, filled: 5, used: 61 },
+  browsing: { enabled: true, interval_hours: 3, model: 'z/zdr', exclude: ['news.example'] }, browsing_last: { pass_at: '2026-10-11T08:00:00Z', unread: 5, tied: 2, sent: 1, filed: 1 },
+  browsing_interests: { at: '2026-10-11T00:00:00Z', topics: [{ topic: 'canoes' }] },
+  armillary: { offered: true, rev: 3, mode: 'follow', settings: { generator: { following: false, model: 'm/own', applied: true }, mail: { following: true, applied: true, model: 'm/mail' }, search: { following: true, applied: true } } },
+};
+const setTabs = ['assistant', 'rules', 'readers', 'day', 'around', 'jobs', 'backup', 'advanced'];
+ok('Settings has its eight groups, in order, behind tabs', render.tabList('settings').map((t) => t[0]).join() === setTabs.join()
+  && render.route('#settings/rules').tab === 'rules' && render.route('#settings').tab === 'assistant');
+ok('each group draws from an empty ship', setTabs.every((t) => render.settingsTab(t, {}, null).length > 0));
+ok('an unknown group draws the first', render.settingsTab('nosuch', {}, null) === render.settingsTab('assistant', {}, null));
+ok('a saved key is only said to be set', (() => { const h = render.settingsTab('assistant', { generator: { api_key_set: true } }, null); return h.includes('A key is set') && !/value="[^"]*sk-/.test(h); })());
+ok('no key says so', render.settingsTab('assistant', { generator: { api_key_set: false } }, null).includes('No key is set'));
+ok('spend is shown as money', render.settingsTab('assistant', { generator_last: { month: '2026-12', spend_month_micro: 1230000, calls_today: 4 } }, null).includes('$1.23'));
+ok('a pass that failed or skipped is said so', render.settingsTab('assistant', { generator_last: { at: '2026-09-19T01:07:41Z', error: 'http 402 <b>' } }, null).includes('failed: http 402 &lt;b&gt;')
+  && render.settingsTab('assistant', { generator_last: { at: '2026-09-19T01:07:41Z', skipped: true } }, null).includes('skipped'));
+ok('backup is off on a co-owner ship', (() => { const h = render.settingsTab('backup', {}, coDelegate); return !h.includes('data-export="1"') && h.includes('~zod'); })());
+ok('backup on the main ship saves a copy and inspects one', (() => { const h = render.settingsTab('backup', {}, null); return h.includes('data-export="1"') && h.includes('data-import-check="1"') && h.includes('id="import-preview"') && h.includes('name="bundle"'); })());
+ok('the log is escaped and may be empty', /Nothing written/.test(render.logTable([], '')) && !render.logTable([{ op: '<i>' }], '').includes('<i>'));
+const logRows = [
+  { op: 'observe', ok: true, why: '', by: 'talon', at: '2026-12-24T08:41:00Z' },
+  { op: 'act', ok: false, why: 'about: no such body <b>x</b>', by: 'mail', at: '2026-12-24T09:00:00Z' },
+  { op: 'merge', ok: true, why: '', by: 'owner', at: '2026-12-23T09:00:00Z' },
+];
+ok('the log shows newest first, what came of each, and why a refusal', (() => { const h = render.logTable(logRows, '');
+  return h.indexOf('act') < h.indexOf('observe') && h.indexOf('observe') < h.indexOf('merge') && h.includes('Applied') && h.includes('Refused') && h.includes('about: no such body &lt;b&gt;x&lt;/b&gt;') && h.includes('data-label="When"'); })());
+ok('the log can be narrowed by a word, and says when nothing matches', (() => { const h = render.logTable(logRows, 'MAIL');
+  return h.includes('about: no such') && !h.includes('talon') && /Nothing written matches/.test(render.logTable(logRows, 'zzz')); })());
+ok('a long log shows the newest hundred and says how many more', (() => { const many = Array.from({ length: 130 }, (_, i) => ({ op: 'op' + i, ok: true, why: '', by: 'x', at: '2026-12-24T08:41:00Z' }));
+  const h = render.logTable(many, ''); return h.includes('op129') && !h.includes('>op0<') && h.includes('30 more'); })());
+ok('Advanced holds the schema, the policy and the log, and the page reads the log', (() => { const h = render.settingsTab('advanced', setDoc, null);
+  return h.includes('id="schema"') && h.includes('id="policy"') && h.includes('data-save="schema"') && h.includes('data-save="policy"') && h.includes('id="log-rows"') && h.includes('data-search="log"'); })()
+  && render.needs('settings', 'advanced').join() === '/settings' && src.includes("api('/log')"));
+
+// every name and data attribute the old screen drew is still drawn, in one of the groups
+const oldSet = (d, ow) => { const l = d.chat_lists || {};
+  return render.settings(d.schema, d.policy, d.generator, d.generator_last, d.reconcile_last, d.telegram, d.telegram_last, d.exec_last, d.chat, d.chat_last, l.dms, l.channels, d.calendar_last, d.mail, d.mail_last, d.brief_last, d.read, d.read_last, d.reasons, d.tally, d.corrections, d.travel, d.travel_last,
+    { owners: ow, review: d.review_last, healthDays: d.health_days, health: d.health_last, work: d.work_last, nudge: d.nudge_last, rhythm: d.rhythm, outdoors: d.outdoors, weather: d.weather_last, parks: d.parks_last, search: d.search, searchLast: d.search_last, armillary: d.armillary, browsing: d.browsing, browsingLast: d.browsing_last, browsingInterests: d.browsing_interests }); };
+const setTmpls = { trip: { name: 'Trip', steps: [{ title: 'Book' }, { title: 'Pack' }] } };
+const setReins = { available: true, config: { enabled: true, fallback_openrouter: true, host: '~zod', agent: 'claude', model: 'm', account: 'a' }, hosts: [{ ship: '~zod', harness: 'claude', agents: ['claude'] }], active_target: { host: '~zod', agent: 'claude' } };
+const importSample = { bodies: 3, observations: 4, actions: 1, docs: 2, existing_bodies: 5, existing_actions: 1, from_ship: '~zod', version: 160 };
+const oldAll = oldSet(setDoc, null) + render.templatesCard(setTmpls) + render.reinsCard(setReins) + render.importPreview(importSample, 'a.jam');
+const newAll = setTabs.map((t) => render.settingsTab(t, setDoc, null)).join('') + render.setTemplates(setTmpls) + render.setReins(setReins) + render.setRules(setDoc.policy) + render.importPreview(importSample, 'a.jam');
+const attrsOf = (h) => [...new Set([...h.matchAll(/\s(name|data-[a-z-]+|id)="?([^"\s>]*)/g)].map((m) => m[1] === 'name' || m[1] === 'id' ? m[1] + '=' + m[2] : m[1]))].sort();
+// each of these is named and has a reason; nothing else may go missing
+const SET_GONE = {};
+const lostAttrs = attrsOf(oldAll).filter((a) => !attrsOf(newAll).includes(a) && !SET_GONE[a]);
+ok('every name and data attribute of the old settings screen is drawn in the groups', lostAttrs.length === 0, lostAttrs);
+ok('every name on the skip list has a reason', Object.values(SET_GONE).every((r) => r.length > 10));
+// inside each form, every field the old one held is still there, so a save never loses one
+const FORMS_IN = ['generator', 'telegram', 'chat', 'mail', 'read', 'browsing', 'travel', 'rhythm', 'outdoors', 'search', 'reins-card', 'transfer'];
+const namesBy = (h) => { const out = {}; const marks = [...h.matchAll(new RegExp('\\sid="(' + FORMS_IN.join('|') + ')"', 'g'))];
+  marks.forEach((m, i) => { const seg = h.slice(m.index, i + 1 < marks.length ? marks[i + 1].index : h.length); out[m[1]] = out[m[1]] || new Set(); [...seg.matchAll(/\sname="([^"]+)"/g)].forEach((x) => out[m[1]].add(x[1])); }); return out; };
+const oldNames = namesBy(oldAll), newNames = namesBy(newAll);
+const lostNames = Object.keys(oldNames).flatMap((f) => [...oldNames[f]].filter((n) => !(newNames[f] && newNames[f].has(n))).map((n) => f + '/' + n));
+ok('each form keeps every field it had', lostNames.length === 0 && Object.keys(oldNames).length === FORMS_IN.length, lostNames);
+// every button the groups draw has a handler on the page
+const ownData = [...new Set([...newAll.matchAll(/\s(data-[a-z-]+)=/g)].map((m) => m[1]))].filter((a) => !['data-settings-tab', 'data-label', 'data-was-dms', 'data-was-channels', 'data-id', 'data-empty', 'data-picked', 'data-matches', 'data-search', 'data-now'].includes(a));
+const camel = (a) => a.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+ok('every data attribute the groups draw is read by the page', ownData.every((a) => src.includes('dataset.' + camel(a))), ownData.filter((a) => !src.includes('dataset.' + camel(a))));
+ok('the old screen drew a lot, so the check means something', attrsOf(oldAll).length > 120, attrsOf(oldAll).length);
+
+// one form to a group: a save only ever sends what is on the screen
+const idsIn = (h) => [...h.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+const FORMS = ['generator', 'telegram', 'chat', 'mail', 'read', 'browsing', 'travel', 'rhythm', 'outdoors', 'search', 'prefs', 'reins-card', 'schema', 'policy', 'transfer'];
+ok('each form is in exactly one group', FORMS.every((id) => setTabs.filter((t) => idsIn(render.settingsTab(t, setDoc, null)).includes(id)).length === 1), FORMS.filter((id) => setTabs.filter((t) => idsIn(render.settingsTab(t, setDoc, null)).includes(id)).length !== 1));
+ok('a form is whole inside its group: your day holds every rhythm field', (() => { const h = render.settingsTab('day', setDoc, null);
+  return ['quiet_from', 'quiet_to', 'family_from', 'family_to', 'evening_from', 'evening_to', 'weekend_from', 'weekend_to', 'per_window', 'young_age', 'young_share', 'review_at', 'brief', 'brief_at', 'week_review'].every((n) => h.includes('name="' + n + '"')) && h.includes('data-save-rhythm="1"'); })());
+ok('the day shows its saved values and ticks', (() => { const h = render.settingsTab('day', setDoc, null);
+  return h.includes('name="quiet_from" value="22:00"') && h.includes('name="family_from" value=""') && /name="brief"[^>]* checked/.test(h) && !/name="week_review"[^>]* checked/.test(h) && h.includes('name="brief_at" value="06:30"'); })());
+ok('the calendar choices sit with a save of their own', (() => { const h = render.settingsTab('day', setDoc, null); return h.includes('id="todo-cal" data-now="c1"') && h.includes('id="event-cal" data-now="c2"') && h.includes('data-save-cals="1"'); })());
+ok('readers keep their forms and last lines', (() => { const h = render.settingsTab('readers', setDoc, null);
+  return ['telegram', 'chat', 'mail', 'read', 'browsing'].every((id) => h.includes('id="' + id + '"')) && h.includes('A token is set. Leave blank to keep it') && h.includes('No secret is set')
+    && h.includes('data-picked="dms"><li data-id="~sampel-palnet">Sam') && h.includes('groups desk not installed')
+    && h.includes('Update 9 is waiting since') && h.includes('canoes') && h.includes('news.example'); })());
+ok('emptied chat lists are flagged in the readers group', render.settingsTab('readers', Object.assign({}, setDoc, { chat: { dms: [], channels: [] } }), null).includes('Your DM and channel lists are empty, but on 2026-10-'));
+ok('chat can be picked from in the readers group', render.settingsTab('readers', setDoc, null).includes('name="dms-find"'));
+ok('the jobs table runs each job and shows when it last ran', (() => { const h = render.settingsTab('jobs', setDoc, null);
+  return ['data-generate', 'data-reconcile', 'data-exec-wake', 'data-wake', 'data-chat-wake', 'data-mail-wake', 'data-read-wake', 'data-browsing-wake', 'data-travel-wake', 'data-brief-wake', 'data-review-wake'].every((a) => h.includes(a + '="1"'))
+    && h.includes('3 filed, 1 dropped') && h.includes('data-label="Last ran"') && !/on(click)=/.test(h); })());
+ok('a job that is down says so beside its time', render.settingsTab('jobs', setDoc, null).includes('class="pill r"'));
+ok('the assistant group holds the pause, the model, the limits and the style', (() => { const h = render.settingsTab('assistant', setDoc, null);
+  return h.includes('data-pause-toggle="1"') && h.includes('data-save-generator="1"') && h.includes('name="max_daily" value="24"') && h.includes('data-follow-armillary="generator"') && h.includes('id="reins-slot"') && h.includes('id="pref-style"') && h.includes('data-prefer="Already done"') && !h.includes('data-prefer="Never propose'); })());
+ok('a pause that is on offers to resume', render.settingsTab('assistant', { rhythm: { paused: true } }, null).includes('data-pause-toggle="0"') && render.settingsTab('assistant', { rhythm: { paused_until: '2099-01-01T18:00:00Z' } }, null).includes('Paused until 2099-01-01 18:00'));
+ok('the rules group holds the rules, templates, corrections', (() => { const h = render.settingsTab('rules', setDoc, null);
+  return h.includes('id="rules-slot"') && h.includes('data-drop-rule="r1"') && h.includes('id="templates-slot"') && h.includes('data-uncorrect="1"') && h.includes('person/a'); })());
+ok('the rules and templates come into their slots and may be empty', render.setRules({}).includes('No standing rules') && render.setTemplates({}).includes('No templates')
+  && render.setTemplates(setTmpls).includes('data-apply-template="trip"') && render.setTemplates(setTmpls).includes('2 steps') && render.setReins(null).includes('Checking'));
+ok('getting around holds the drive, the weather and the lookups', (() => { const h = render.settingsTab('around', setDoc, null);
+  return ['travel', 'outdoors', 'search'].every((id) => h.includes('id="' + id + '"')) && h.includes('data-save-travel="1"') && h.includes('data-save-outdoors="1"') && h.includes('data-save-search="1"') && h.includes('A key is set. Leave blank to keep it') && h.includes('Next: Parent meeting'); })());
+ok('ship text is escaped in every group', setTabs.every((t) => { const h = render.settingsTab(t, { generator_last: { at: '2026-09-19T01:07:41Z', notes: ['<img src=x>'] }, telegram_last: { at: '2026-09-19T01:07:41Z', outcome: '<u>' }, corrections: [{ id: '1', subject: '<s>', attr: 'a', value: 'v' }] }, null); return !h.includes('<img src=x>') && !h.includes('<u>') && !h.includes('<s>'); }));
+ok('the cards the Journal may still call keep their signatures', ['function briefCard(last) {', 'function weekCard(w) {', 'function readCard(c, last) {', 'function browsingCard(c, last, interests) {'].every((t) => src.includes(t)));
+
+// text typed in one group survives opening another, and a refresh
+const f1 = [{ key: '#generator/model', now: 'b', was: 'a' }, { key: '#generator/url', now: 'u', was: 'u' }, { key: '#telegram/enabled', now: true, was: false }];
+ok('a draft is only what differs from what was drawn', JSON.stringify(render.draftsOf(f1)) === JSON.stringify({ '#generator/model': 'b', '#telegram/enabled': true }));
+ok('a draft comes back where the field is drawn again and holds something else', JSON.stringify(render.draftsApply({ '#generator/model': 'b', '#chat/model': 'q', '#mail/model': 'same' }, [{ key: '#generator/model', was: 'a' }, { key: '#mail/model', was: 'same' }])) === JSON.stringify([{ key: '#generator/model', value: 'b' }]));
+ok('a form that was just saved is not restored, the others are', JSON.stringify(render.draftsApply({ '#generator/api_key': 'sk-x', '#telegram/model': 'm' }, [{ key: '#generator/api_key', was: '' }, { key: '#telegram/model', was: 'old' }], '#generator/')) === JSON.stringify([{ key: '#telegram/model', value: 'm' }]));
+ok('a list picked and not saved is a draft too', JSON.stringify(render.draftsOf([{ key: '#chat/picked-dms', now: '~a,~b', was: '~a' }])) === JSON.stringify({ '#chat/picked-dms': '~a,~b' }));
+ok('the page keeps drafts for each group, takes them as the person types, and puts them back', src.includes('draftsApply(') && src.includes("addEventListener('input', noteDrafts") && src.includes('data-settings-tab'));
+ok('a save sends only the fields that are on the screen', src.includes("var el = view.querySelector('#rhythm [name=\"' + k + '\"]')") && !src.includes("rf[k] = rv(k)"));
+ok('the pause may be for a time', src.includes("{ hours: ") && src.includes('pause_hours'));
 
 console.log('ALL OK (' + n + ' checks)');

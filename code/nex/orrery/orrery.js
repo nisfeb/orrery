@@ -1902,9 +1902,418 @@
 
   // ---- area: settings ----
   SCREEN.settings = function () { return 'settings'; };
-  TABS.settings = [];
+  TABS.settings = [['assistant', 'Assistant'], ['rules', 'Rules'], ['readers', 'Readers'], ['day', 'Your day'], ['around', 'Getting around'], ['jobs', 'Jobs'], ['backup', 'Backup'], ['advanced', 'Advanced']];
   NEEDS.settings = function () { return ['/settings']; };
-  Object.assign(render, {});
+
+  // small builders: a label or hint is page words, a value is ship text
+  function setNum(v) { return v != null && v !== '' ? esc(String(v)) : ''; }
+  function setField(label, input, hint) { return '<label class="f">' + label + input + (hint ? '<small>' + hint + '</small>' : '') + '</label>'; }
+  function setIn(name, val, o) {
+    o = o || {};
+    return '<input class="i" name="' + name + '"' + (o.type ? ' type="' + o.type + '"' : '') + (o.type === 'password' ? '' : ' value="' + setNum(val) + '"') +
+      (o.ph ? ' placeholder="' + esc(o.ph) + '"' : '') + (o.num ? ' inputmode="numeric"' : '') + ' autocomplete="off">';
+  }
+  // a secret is never drawn: the box only says whether one is held
+  function setSecret(name, held, what) { return setIn(name, '', { type: 'password', ph: held ? 'A ' + what + ' is set. Leave blank to keep it' : 'No ' + what + ' is set' }); }
+  function setTog(name, on, label, hint) {
+    return '<label class="tog"><input type="checkbox" role="switch" name="' + name + '"' + (on ? ' checked' : '') + '><span>' + label + (hint ? '<small>' + hint + '</small>' : '') + '</span></label>';
+  }
+  function setBtn(label, attr, cls) { return '<button type="button" class="btn' + (cls ? ' ' + cls : '') + '" ' + attr + '>' + label + '</button>'; }
+  function setRow(dot, title, sub, end) {
+    return '<div class="row"><span class="dot ' + dot + '"></span><span class="m"><b>' + title + '</b>' + (sub ? '<div>' + sub + '</div>' : '') + '</span><span class="e">' + (end || '') + '</span></div>';
+  }
+  function setNotes(last) { return (last.notes || []).map(function (n) { return '<p class="hint">' + esc(n) + '</p>'; }).join(''); }
+  function setPill(text, cls) { return '<span class="pill' + (cls ? ' ' + cls : '') + '">' + text + '</span>'; }
+
+  // ---- assistant
+  function setPause(rh) {
+    rh = rh || {};
+    var until = rh.paused_until && Date.parse(rh.paused_until) > Date.now() ? rh.paused_until : '';
+    var on = !!rh.paused || !!until;
+    var opts = [['2', 'For 2 hours'], ['8', 'For 8 hours'], ['24', 'For a day'], ['168', 'For a week'], ['', 'Until I say so']];
+    return card('Pause', '<div class="bar"><span id="pause-pick"' + (on ? ' hidden' : '') + '><select class="i" name="pause_hours" data-search="pause" aria-label="Pause for">' +
+      opts.map(function (o) { return '<option value="' + o[0] + '">' + o[1] + '</option>'; }).join('') + '</select></span>' +
+      setBtn(on ? 'Resume' : 'Pause proactive work', 'data-pause-toggle="' + (on ? '0' : '1') + '"') +
+      '<span id="pause-status" class="hint">' + (rh.paused ? 'Paused. Briefs, nudges and generator passes wait.' : until ? 'Paused until ' + fmtTime(until) + '.' : '') + '</span></div>' +
+      '<p class="hint">Late alerts still come.</p>', { icon: 'clock' });
+  }
+  function setArmillary(a) {
+    if (!a || !a.offered) return '';
+    var st = a.settings || {}, own = 0;
+    var rows = Object.keys(ARM_NAMES).map(function (k) {
+      var x = st[k] || {}, model = x.model ? '<code>' + esc(x.model) + '</code>' : 'nothing yet';
+      if (k === 'generator' && (x.following === false || x.own_key)) {
+        own++;
+        return setRow('w', ARM_NAMES[k], (x.following === false ? 'Your own model' : 'Your vendor\'s model') + (x.model ? ' ' + model : '') + ', ' + (x.own_key ? 'your own address and key' : 'your vendor\'s address and key'),
+          setBtn('Use your vendor\'s', 'data-follow-armillary="generator"', 's'));
+      }
+      if (x.following === false) {
+        own++;
+        return setRow('w', ARM_NAMES[k], 'Your own pick', setBtn('Use your vendor\'s', 'data-follow-armillary="' + esc(k) + '"', 's'));
+      }
+      return setRow(x.applied ? 'g' : '', ARM_NAMES[k], x.applied ? 'Your vendor\'s, ' + (k === 'search' ? 'search through your vendor' : model) : 'Your vendor\'s, once it offers one', '');
+    }).join('');
+    return card('Armillary', '<p class="hint">Your Armillary vendor runs your AI (revision ' + esc(a.rev || 0) + ', ' + esc(a.mode || '') + ' mode). Picking a model by hand makes it your own, and it stops following. The generator keeps your vendor\'s address and key until you give your own.</p>' +
+      '<div class="rows">' + rows + '</div>' + (own ? '<div class="bar">' + setBtn('Use Armillary AI defaults for everything', 'data-follow-armillary=""', 's') + '</div>' : ''), { icon: 'spark' });
+  }
+  function setGenerator(g, last) {
+    g = g || {}; last = last || {};
+    var effort = g.reasoning && g.reasoning.enabled === false ? 'off' : (g.reasoning && g.reasoning.effort) || '';
+    var zone = '';
+    try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
+    var home = g.home_zone === undefined ? '' : (g.home_zone
+      ? '<p class="hint">Home time zone: ' + esc(g.home_zone) + '.</p>'
+      : '<p class="bad">No home time zone is set, so every time is read and shown in UTC. An all-day event or a late evening can land on the wrong day. ' +
+        (zone ? setBtn('Use ' + esc(zone), 'data-home-zone="' + esc(zone) + '"', 's') : 'Set one with PUT /api/generator {"timezone": "America/New_York"}.') + '</p>');
+    var u = last.usage || {};
+    var spend = '<div class="g3">' +
+      '<div class="tile"><span class="n">' + (last.spend_month_micro != null ? '$' + (last.spend_month_micro / 1e6).toFixed(2) : '&ndash;') + '</span>This month</div>' +
+      '<div class="tile"><span class="n">' + (last.calls_today != null ? esc(String(last.calls_today)) : '&ndash;') + '</span>Passes today' + (last.urgent_today ? ' (' + esc(String(last.urgent_today)) + ' urgent)' : '') + '</div>' +
+      '<div class="tile"><span class="n">' + (u.cost != null ? '$' + Number(u.cost).toFixed(4) : '&ndash;') + '</span>Last pass</div></div>';
+    var line = '';
+    if (last.at) {
+      line = '<p class="hint">Last pass ' + fmtTime(last.at) + ': ' + (last.skipped ? 'skipped' : (last.error ? 'failed: ' + esc(last.error) : (last.filed || 0) + ' filed, ' + (last.dropped || 0) + ' dropped' + (last.seconds != null ? ', ' + esc(String(last.seconds)) + ' s' : ''))) + '.</p>' + setNotes(last);
+    }
+    return card('Where the thinking runs', home + '<div id="generator" class="form">' +
+      setTog('enabled', g.enabled, 'On', 'A pass runs when the state changes.') +
+      '<div class="f2">' + setField('Address', setIn('url', g.url, { ph: 'https://openrouter.ai/api/v1' })) + setField('Model', setIn('model', g.model, { ph: 'moonshotai/kimi-k3' })) +
+      setField('Key', setSecret('api_key', g.api_key_set, 'key')) + setField('Effort', setIn('effort', effort, { ph: 'high, medium, low, or off' })) +
+      setField('Longest answer', setIn('max_tokens', g.max_tokens, { num: 1 }), 'Tokens') + setField('Most actions in a pass', setIn('max_actions', g.max_actions, { num: 1 })) + '</div>' +
+      '<div class="kick">Limits and spend</div>' + spend +
+      '<div class="g3">' + setField('Minutes between passes', setIn('cooldown_minutes', g.cooldown_minutes, { num: 1 })) + setField('Passes a day', setIn('max_daily', g.max_daily, { num: 1 })) +
+      setField('Urgent passes', setIn('max_urgent', g.max_urgent, { num: 1 })) + '</div>' +
+      '<div class="bar">' + setBtn('Save', 'data-save-generator="1"', 'p') + setBtn('Run a pass now', 'data-generate="1"', 's') + '<span class="hint">Nothing changes until you save.</span></div></div>' + line, { icon: 'spark' });
+  }
+  function setReins(r) {
+    if (!r) return card('Reins (subscriptions)', '<p class="hint">Checking %reins on this ship&hellip;</p>', { id: 'reins-card', icon: 'code' });
+    var cfg = r.config || {}, hosts = Array.isArray(r.hosts) ? r.hosts : [];
+    var hostLine = !r.available ? 'Not installed on this ship.' : (!hosts.length ? 'Installed, no online hosts reported.' : hosts.map(function (h) {
+      return h.ship + ' [' + (h.harness || 'unknown') + ']' + (Array.isArray(h.agents) && h.agents.length ? ' (' + h.agents.join(', ') + ')' : '');
+    }).join('; '));
+    var target = r.active_target ? ' Active target: <code>' + esc(r.active_target.host) + '</code> / <code>' + esc(r.active_target.agent) + '</code>.' : (r.note ? ' ' + esc(r.note) : '');
+    return card('Reins (subscriptions)', '<p class="hint">Run the AI jobs on your own computer through its Claude or agent subscription, not on OpenRouter credits. ' + esc(hostLine) + target + '</p>' +
+      '<div class="form">' + setTog('enabled', cfg.enabled, 'Use Reins for the AI jobs') + setTog('fallback_openrouter', cfg.fallback_openrouter !== false, 'Fall back to the address above when Reins is offline') +
+      '<div class="f2">' + setField('Computer', setIn('host', cfg.host, { ph: 'auto from dispatch' })) + setField('Agent', setIn('agent', cfg.agent, { ph: 'auto (claude-code)' })) +
+      setField('Model', setIn('model', cfg.model, { ph: 'default' })) + setField('Account', setIn('account', cfg.account, { ph: 'auto' })) + '</div>' +
+      '<div class="bar">' + setBtn('Save', 'data-save-reins="1"', 'p') + setBtn('Test it', 'data-test-reins="1"', 's') + '<span id="reins-test-out" class="hint"></span></div></div>', { id: 'reins-card', icon: 'code' });
+  }
+  function setPrefs(schema, reasons) {
+    schema = schema || {};
+    var prefs = Array.isArray(schema.preferences) ? schema.preferences.filter(function (p) { return typeof p === 'string'; }) : [];
+    var have = Object.create(null);
+    prefs.forEach(function (p) { have[p.trim().toLowerCase()] = true; });
+    var fresh = (reasons || []).filter(function (r) { return r && r.reason && !have[String(r.reason).trim().toLowerCase()]; });
+    return card('How it writes and what you prefer', '<div class="form"><p class="hint">Every prompt reads these.</p>' +
+      setField('Style', '<textarea class="i" id="pref-style" rows="3">' + esc(typeof schema.style === 'string' ? schema.style : '') + '</textarea>') +
+      setField('Preferences, one a line', '<textarea class="i" id="pref-list" rows="5">' + esc(prefs.join('\n')) + '</textarea>') +
+      '<div class="bar">' + setBtn('Save', 'data-save-prefs="1"', 'p') + '</div></div>' +
+      (fresh.length ? '<hr><div class="kick">Reasons you gave for dismissing</div><p class="hint">A reason you give again and again is taste. Keep it as a preference and every prompt reads it.</p><div class="rows">' +
+        fresh.map(function (r) { return setRow('', esc(r.reason), r.count > 1 ? esc(String(r.count)) + ' times' : 'Once', setBtn('Keep as a preference', 'data-prefer="' + esc(r.reason) + '"', 's')); }).join('') + '</div>' : ''), { id: 'prefs', icon: 'note' });
+  }
+  function setTally(tally) {
+    if (!tally || !tally.length) return '';
+    return card('How well it does', '<div class="scroll">' + thead(['Who proposed', 'Kind', 'Kept', 'Dismissed', 'Waiting', 'Failed', 'Kept of decided']) + tally.map(function (t) {
+      var decided = (t.kept || 0) + (t.dismissed || 0);
+      return '<tr>' + cell('Who proposed', esc(t.by)) + cell('Kind', esc(t.kind)) + cell('Kept', String(t.kept || 0)) +
+        cell('Dismissed', (t.dismissed || 0) + (t.reasoned ? ' <span class="muted">(' + t.reasoned + ' with a reason)</span>' : '')) +
+        cell('Waiting', String(t.waiting || 0)) + cell('Failed', String(t.failed || 0)) + cell('Kept of decided', decided ? Math.round(100 * (t.kept || 0) / decided) + '%' : '&ndash;') + '</tr>';
+    }).join('') + '</tbody></table></div>', { icon: 'check' });
+  }
+
+  // ---- rules
+  function setRules(policy) {
+    var rules = (policy && Array.isArray(policy.rules)) ? policy.rules : [];
+    var body = '<p class="hint">These approve or hold a proposed action by themselves. Merge and delete always wait for you.</p>';
+    if (!rules.length) return card('Standing rules', body + '<div class="empty"><p>No standing rules yet. Press Always allow on a proposal in the Inbox to make one.</p></div>', { id: 'rules-card', icon: 'rule' });
+    return card('Standing rules', body + '<div class="rows">' + rules.map(function (r) {
+      var conds = ['kind', 'sphere', 'about', 'to', 'channel', 'by'].filter(function (k) { return r[k]; }).map(function (k) { return k + '=' + r[k]; }).join(', ');
+      var end = r.until === 'when-closed' ? 'Until ' + (r.situation || 'it') + ' closes' : (r.until ? 'Until ' + fmtTime(r.until) : '');
+      return setRow('', '<code>' + esc(conds) + '</code>', end, setPill(esc(r.effect || 'approve'), r.effect === 'hold' ? 'w' : 'g') + setBtn('Remove', 'data-drop-rule="' + esc(r.id || '') + '"', 's q'));
+    }).join('') + '</div>', { id: 'rules-card', icon: 'rule' });
+  }
+  function setTemplates(tmpls) {
+    if (!tmpls) return card('Templates', '<p class="hint">Reading the templates&hellip;</p>', { id: 'templates-card', icon: 'box' });
+    tmpls = typeof tmpls === 'object' ? tmpls : {};
+    var ids = Object.keys(tmpls).sort();
+    var body = '<p class="hint">A template starts a situation with its steps already chained.</p>';
+    if (!ids.length) return card('Templates', body + '<div class="empty"><p>No templates yet. Add one with PUT /api/templates/&lt;id&gt;.</p></div>', { id: 'templates-card', icon: 'box' });
+    return card('Templates', body + '<div class="rows">' + ids.map(function (id) {
+      var t = tmpls[id] || {}, n = Array.isArray(t.steps) ? t.steps.length : 0;
+      return setRow('', esc(t.name || id), n + ' step' + (n === 1 ? '' : 's'),
+        setBtn('Start one', 'data-apply-template="' + esc(id) + '"', 's p') + setBtn('Delete', 'data-drop-template="' + esc(id) + '"', 's d'));
+    }).join('') + '</div>', { id: 'templates-card', icon: 'box' });
+  }
+  function setStruck(cs) {
+    if (!cs || !cs.length) return '';
+    return card('What you struck as wrong', '<p class="hint">The writer refuses these, and every prompt is told of them.</p><div class="rows">' + cs.map(function (c) {
+      return setRow('r', '<a href="#body/' + esc(c.subject) + '">' + esc(c.subject) + '</a> ' + esc(c.attr) + ' = ' + esc(c.value), (c.why ? esc(c.why) + ' ' : '') + fmtTime(c.at), setBtn('Take back', 'data-uncorrect="' + esc(c.id) + '"', 's'));
+    }).join('') + '</div>', { icon: 'x' });
+  }
+
+  // ---- readers
+  function setLimits(c) {
+    return '<div class="g3">' + setField('Reads a day at most', setIn('max_daily_messages', c.max_daily_messages, { num: 1 })) + setField('Gate', setIn('gate', c.gate, { num: 1 }), 'Hundredths') +
+      setField('Escalate', setIn('escalate', c.escalate, { num: 1 }), 'Hundredths') + '</div>';
+  }
+  function setReader(title, id, sub, on, form, buttons, tail, attrs) {
+    return card(title, '<p class="hint">' + sub + '</p><div id="' + id + '" class="form"' + (attrs || '') + '>' + form + '<div class="bar">' + buttons + '</div></div>' + tail,
+      { right: setPill(on ? 'On' : 'Off', on ? 'g' : ''), icon: 'inbox' });
+  }
+  function setDown(last, text) {
+    return last.down && last.down.at ? '<p class="bad">' + text + '</p>' + (last.down.notes || []).map(function (n) { return '<p class="hint">' + esc(n) + '</p>'; }).join('') : '';
+  }
+  function setTelegram(t, last) {
+    t = t || {}; last = last || {};
+    var people = t.people ? JSON.stringify(t.people, null, 2) : '{}';
+    var tail = '';
+    if (last.at) tail += '<p class="hint">Last update ' + esc(String(last.update_id)) + ' at ' + fmtTime(last.at) + ' from ' + esc(last.from || '') + ' in ' + esc(last.chat || '') + ': ' + esc(last.outcome || '') + '. Read today: ' + (last.read_today || 0) + '.</p>' + setNotes(last);
+    if (last.down && last.down.update_id) {
+      tail += '<p class="bad">Update ' + esc(String(last.down.update_id)) + ' is waiting since ' + fmtTime(last.down.at) + '. The model could not be read. It tries again every five minutes. Fix the model or the key, then wake the reader.</p>' +
+        (last.down.notes || []).map(function (n) { return '<p class="hint">' + esc(n) + '</p>'; }).join('') + '<p>' + setBtn('Wake the reader', 'data-wake="1"', 's') + '</p>';
+    }
+    return setReader('Telegram', 'telegram', 'Messages sent to your bot, read through its webhook.', t.enabled,
+      setTog('enabled', t.enabled, 'On') +
+      '<div class="f2">' + setField('Bot token', setSecret('token', t.token_set, 'token')) +
+      setField('Webhook secret', setSecret('secret', t.secret_set, 'secret'), setBtn('Make one', 'data-make-secret="1"', 's q')) +
+      setField('Public address of this ship', setIn('public_url', t.public_url, { ph: 'https://your.ship' })) + setField('Reader model', setIn('model', t.model)) + '</div>' +
+      setField('Chats', setIn('chats', (t.chats || []).join(',')), 'Ids, with commas') +
+      setField('People', '<textarea class="i" name="people" rows="3">' + esc(people) + '</textarea>', 'Telegram user id to body id, as JSON') + setLimits(t),
+      setBtn('Save', 'data-save-telegram="1"', 's p') + setBtn('Register the webhook', 'data-webhook="1"', 's') + setBtn('What Telegram holds', 'data-webhook-info="1"', 's') + '<span id="webhook-info" class="hint"></span>', tail);
+  }
+  // the chat reader: the DMs and channels the ship holds are picked from a search box
+  function setChat(c, last, dms, channels) {
+    c = c || {}; last = last || {}; dms = dms || {}; channels = channels || {};
+    chatLists = { dms: dms.items || [], channels: channels.items || [] };
+    var people = c.people ? JSON.stringify(c.people, null, 2) : '{}';
+    function pick(kind, what, title, list, held) {
+      return '<div class="kick">' + title + '</div>' + (kind === 'dms' ? '<p class="hint">None picked means every DM.</p>' : '') + pickedList(kind, list) +
+        (held.note ? '<p class="hint">' + esc(held.note) + '</p>'
+          : setField('Add a ' + what, '<input class="i" name="' + kind + '-find" placeholder="Type a name or id to filter" autocomplete="off">') + '<ul class="matches" data-matches="' + kind + '"></ul>');
+    }
+    var tail = '';
+    if (last.at) {
+      tail += '<p class="hint">Last pass at ' + fmtTime(last.at) + ', from ' + fmtTime(last.since) + ': ' + (last.conversations || 0) + ' conversations changed' + (last.unpicked ? ' (' + last.unpicked + ' not picked)' : '') + ', ' + (last.changed || 0) + ' messages' + (last.own ? ' (' + last.own + ' of your own left unread)' : '') + '. Read ' + (last.read || 0) + ', filed ' + (last.filed || 0) + ', strangers ' + (last.strangers || 0) + ', held ' + (last.held || 0) + '. Read today: ' + (last.read_today || 0) + '.</p>' + setNotes(last);
+    }
+    tail += setDown(last, 'The model could not be read at ' + fmtTime((last.down || {}).at) + '. The pass stopped there and tries again on the next tick. Fix the model or the key, then read now.');
+    return setReader('Chat', 'chat', 'Tlon DMs and channels, read every few minutes.', c.enabled,
+      setTog('enabled', c.enabled, 'On') + listsGone(c, last.lists_seen) + pick('dms', 'DM', 'DMs and group DMs', c.dms || [], dms) + pick('channels', 'channel', 'Channels', c.channels || [], channels) +
+      setField('People', '<textarea class="i" name="people" rows="3">' + esc(people) + '</textarea>', 'Ship to body id, as JSON. A person body with a ship needs no row.') +
+      setTog('read_own', c.read_own, 'Read what I write too') + setTog('send_dms', c.send_dms, 'Send approved chat messages as DMs', 'Needs the kernel\'s DM marc. Off, the client sends them.') +
+      '<div class="f2">' + setField('Look every', setIn('poll_minutes', c.poll_minutes, { num: 1 }), 'Minutes') + setField('Look back at first', setIn('backfill_hours', c.backfill_hours, { num: 1 }), 'Hours') +
+      setField('Reader model', setIn('model', c.model)) + '</div>' + setLimits(c),
+      setBtn('Save', 'data-save-chat="1"', 's p') + setBtn('Read now', 'data-chat-wake="1"', 's'), tail,
+      ' data-was-dms="' + esc((c.dms || []).join(',')) + '" data-was-channels="' + esc((c.channels || []).join(',')) + '"');
+  }
+  function setMail(c, last) {
+    c = c || {}; last = last || {};
+    var tail = '';
+    if (last.at) tail += '<p class="hint">Last pass at ' + fmtTime(last.at) + ', from ' + fmtTime(last.since) + ': ' + (last.conversations || 0) + ' threads, ' + (last.changed || 0) + ' messages. Read ' + (last.read || 0) + ', filed ' + (last.filed || 0) + ', strangers ' + (last.strangers || 0) + ', held ' + (last.held || 0) + '. Read today: ' + (last.read_today || 0) + '.</p>' + setNotes(last);
+    tail += setDown(last, 'The model could not be read at ' + fmtTime((last.down || {}).at) + '. The pass stopped there and tries again on the next tick.');
+    return setReader('Mail', 'mail', 'The mail Auspex holds, read every few minutes.', c.enabled,
+      setTog('enabled', c.enabled, 'On') + '<div class="f2">' + setField('Look every', setIn('poll_minutes', c.poll_minutes, { num: 1 }), 'Minutes') + setField('Look back at first', setIn('backfill_hours', c.backfill_hours, { num: 1 }), 'Hours') +
+      setField('Reader model', setIn('model', c.model)) + '</div>' + setLimits(c),
+      setBtn('Save', 'data-save-mail="1"', 's p') + setBtn('Read now', 'data-mail-wake="1"', 's'), tail);
+  }
+  function setRead(c, last) {
+    c = c || {}; last = last || {};
+    var tail = '';
+    if (last.at) tail += '<p class="hint">Last read at ' + fmtTime(last.at) + ': read ' + (last.read || 0) + ', filed ' + (last.filed || 0) + '. Read today: ' + (last.read_today || 0) + '.</p>' + setNotes(last);
+    tail += setDown(last, 'The model could not be read at ' + fmtTime((last.down || {}).at) + '. The text waits and is tried again in five minutes.');
+    return setReader('Text you hand in', 'read', 'A page from the browser extension, or a note a key sends, goes through the reader like a message.', c.enabled,
+      setTog('enabled', c.enabled, 'On') + '<div class="f2">' + setField('Reader model', setIn('model', c.model)) + '</div>' + setLimits(c),
+      setBtn('Save', 'data-save-read="1"', 's p') + setBtn('Read now', 'data-read-wake="1"', 's'), tail);
+  }
+  function setBrowsing(c, last, interests) {
+    c = c || {}; last = last || {}; interests = interests || {};
+    var on = c.enabled !== false, tail = '';
+    if (!c.model) tail += '<p class="bad">No zero-retention model yet. Your Armillary vendor names one, or set one above. Until then pages wait on the ship and no model reads them.</p>';
+    if (last.pass_at) tail += '<p class="hint">Last pass ' + fmtTime(last.pass_at) + ': ' + (last.unread || 0) + ' new pages, ' + (last.tied || 0) + ' tied to something, ' + (last.sent || 0) + ' read by the model, ' + (last.filed || 0) + ' filed' + (last.trimmed ? ', ' + last.trimmed + ' old texts trimmed' : '') + '.</p>' + setNotes(last);
+    var topics = (interests.topics || []).map(function (t) { return t.topic; }).filter(Boolean);
+    if (topics.length) tail += '<p>Lately you have been into ' + topics.map(esc).join(', ') + ' <span class="hint">(the week to ' + fmtTime(interests.at) + ')</span>.</p>';
+    return setReader('Browsing', 'browsing', 'What the browser extension sends. The ship keeps it and asks a zero-retention model only about pages tied to a plan, a todo, a person or a place. Banking and medical sites are never read.', on,
+      setTog('enabled', on, 'On') + '<div class="f2">' + setField('Read every', setIn('interval_hours', c.interval_hours, { num: 1 }), 'Hours') + setField('Model', setIn('model', c.model), 'Zero retention only') + '</div>' +
+      setField('Also never read', '<textarea class="i" name="exclude" rows="3">' + esc((c.exclude || []).join('\n')) + '</textarea>', 'One site a line'),
+      setBtn('Save', 'data-save-browsing="1"', 's p') + setBtn('Read now', 'data-browsing-wake="1"', 's'), tail);
+  }
+
+  // ---- your day
+  function setRhythm(rh) {
+    rh = rh || {};
+    var v = function (n) { return setIn(n, rh[n] != null ? String(rh[n]) : '', { ph: 'HH:MM' }); };
+    return '<div id="rhythm" class="stack">' +
+      card('Your hours', '<p class="hint">Times as HH:MM on your clock. Leave family time blank if you have none.</p><div class="f2">' +
+        setField('Quiet from', v('quiet_from')) + setField('Quiet to', v('quiet_to')) + setField('Family time from', v('family_from')) + setField('Family time to', v('family_to')) +
+        setField('Evening habits from', v('evening_from')) + setField('Evening habits to', v('evening_to')) + setField('Weekend mornings from', v('weekend_from')) + setField('Weekend mornings to', v('weekend_to')) +
+        setField('Habits in one window', setIn('per_window', rh.per_window, { num: 1 })) + setField('A young child is under', setIn('young_age', rh.young_age, { num: 1 }), 'Years old') +
+        setField('Their share of your time', setIn('young_share', rh.young_share, { num: 1 }), 'Percent') + '</div>', { icon: 'clock' }) +
+      card('What it writes for you', '<div class="f2">' + setTog('brief', rh.brief, 'A brief each morning') + setField('At', setIn('brief_at', rh.brief_at, { ph: '07:00' })) +
+        setTog('week_review', rh.week_review, 'A look back each Sunday', 'At six in the evening.') + '<span></span>' + setField('Evening review reminder at', setIn('review_at', rh.review_at, { ph: 'Blank for none' })) + '</div>' +
+        '<p class="hint">Each brief and each week\'s write-up is kept for your journal, which lattice shows under journal/.</p>', { icon: 'journal' }) +
+      '<div class="bar">' + setBtn('Save your day', 'data-save-rhythm="1"', 'p') + '<span class="hint">Nothing changes until you save.</span></div></div>';
+  }
+  function setReceived(d) {
+    var h = d.health_last || {}, w = d.work_last || {}, nu = d.nudge_last || {}, sent = nu.sent || [], days = d.health_days || 0;
+    return card('What reached it, and the nudges', '<dl class="kv"><dt>Health</dt><dd>' + (days ? days + ' day' + (days === 1 ? '' : 's') + ' kept' + (days < 14 ? '. The baseline needs 14' : '') +
+      (h.day ? '. Last, ' + esc(h.day) + ': ' + (h.steps != null ? esc(String(h.steps)) + ' steps' : 'no steps') + ', ' + (h.workouts || []).length + ' workout' + ((h.workouts || []).length === 1 ? '' : 's') : '') : 'Nothing from your phone yet') + '</dd>' +
+      '<dt>Work</dt><dd>' + (w.day ? esc(w.day) + ': ' + Math.floor((w.active_minutes || 0) / 60) + ' h ' + ((w.active_minutes || 0) % 60) + ' min at the computer' : 'Nothing from your computer yet') + '</dd>' +
+      '<dt>Nudges</dt><dd>' + (nu.day ? 'On ' + esc(nu.day) + ': ' + sent.length + ' of 3' : 'Today: none yet') + (sent.length ? '. Last: ' + esc(sent[sent.length - 1].title || '') + ' (' + fmtTime(sent[sent.length - 1].at) + ')' : '') + '</dd></dl>' +
+      '<p class="hint">Three nudges a day at most, none in your quiet hours.</p>', { icon: 'cloud' });
+  }
+  function setCalendars(policy) {
+    policy = policy || {};
+    return card('Calendars', '<div class="f2">' +
+      setField('Put todos in', '<select class="i" id="todo-cal" data-now="' + esc(policy.todo_calendar || '') + '"><option value="">The calendar\'s default</option></select>', 'Todos stay on your ship. Google Calendar and most CalDAV servers do not show them.') +
+      setField('Put events in', '<select class="i" id="event-cal" data-now="' + esc(policy.event_calendar || '') + '"><option value="">The calendar\'s default</option></select>') + '</div>' +
+      '<div class="bar">' + setBtn('Save', 'data-save-cals="1"', 's p') + '</div>', { icon: 'today' });
+  }
+
+  // ---- getting around
+  function setTravel(t, last) {
+    t = t || {}; last = last || {};
+    var out = '<p class="hint">Your phone says where it is, and the ship keeps only the latest. It tells you when to leave for an appointment you go to, with Mapbox\'s live traffic, and sends Mapbox the appointment\'s address.</p>' +
+      '<div id="travel" class="form">' + setTog('enabled', t.enabled, 'Tell me when to leave') + '<div class="g3">' + setField('Mapbox token', setSecret('token', t.token_set, 'token')) +
+      setField('Tell me ahead', setIn('lead_min', t.lead_min, { num: 1, ph: '10' }), 'Minutes') + setField('Spare time', setIn('buffer_min', t.buffer_min, { num: 1, ph: '5' }), 'Minutes to park and walk in') + '</div>' +
+      '<div class="bar">' + setBtn('Save', 'data-save-travel="1"', 's p') + setBtn('Look now', 'data-travel-wake="1"', 's') + '</div></div>' +
+      '<p class="hint">' + (t.position_at ? 'Your phone last said where you are ' + fmtTime(t.position_at) + '.' : 'Your phone has not said where you are.') + ' Sharing where you are is on <a href="#sharing">Sharing</a>.</p>';
+    var n = last.next;
+    if (n && n.name) {
+      var usual = n.typical_minutes != null && n.minutes >= n.typical_minutes + 3 ? ' (' + n.typical_minutes + ' usual)' : '';
+      out += '<p>Next: ' + esc(n.name) + ' at ' + fmtTime(n.starts) + ', ' + esc(String(n.minutes)) + ' min with traffic' + esc(usual) + (n.via ? ' via ' + esc(n.via) : '') + ', leave by ' + fmtTime(n.leave_by) + '.' +
+        (n.learned_min ? ' Your arrivals there add ' + esc(String(n.learned_min)) + ' min to park.' : '') + '</p>';
+      if (n.incident) out += '<p class="hint">On the way: ' + esc(n.incident) + '</p>';
+    }
+    return card('Time to leave', out + setNotes(last), { icon: 'car' });
+  }
+  function setOutdoors(od, wl, pl) {
+    od = od || {}; wl = wl || {}; pl = pl || {};
+    return card('Weather and parks', '<p class="hint">The weather for home adds minutes to the time to leave in rain or storms, and the brief names the days an outing\'s weather comes. ' +
+      (wl.forecast_at ? 'Forecast ' + fmtTime(wl.forecast_at) + (wl.alerts ? ', ' + wl.alerts + ' alert' + (wl.alerts === 1 ? '' : 's') : '') + '.' : esc(wl.note || 'No forecast yet.')) +
+      (pl.at ? ' Parks ' + fmtTime(pl.at) + ': ' + (pl.near || 0) + ' near, ' + (pl.added || 0) + ' new' + (pl.note ? ' (' + esc(pl.note) + ')' : '') + '.' : '') + '</p>' +
+      '<div id="outdoors" class="form"><div class="f2">' + setTog('weather', od.weather !== false, 'Read the weather for home', 'From the National Weather Service.') + setTog('pota', od.pota, 'Parks on the Air') +
+      setField('Park location', setIn('pota_location', od.pota_location, { ph: 'US-CO' })) + setField('Within', setIn('pota_radius_km', od.pota_radius_km, { num: 1, ph: '40' }), 'Kilometres') + '</div>' +
+      '<div class="bar">' + setBtn('Save', 'data-save-outdoors="1"', 's p') + '</div></div>', { icon: 'cloud' });
+  }
+  function setSearch(sc, sl) {
+    sc = sc || {}; sl = sl || {};
+    return card('Place lookups', '<p class="hint">Brave Search fills in what a place is missing (address, phone, hours, website), ten at most twice a day, never over your facts. Each lookup sends Brave the place\'s name and your home\'s area, never a person.' +
+      (sl.at ? ' Last ' + fmtTime(sl.at) + ': ' + (sl.looked || 0) + ' looked up, ' + (sl.filled || 0) + ' facts, ' + (sl.used || 0) + ' this month' + (sl.note ? ' (' + esc(sl.note) + ')' : '') + '.' : '') + '</p>' +
+      '<div id="search" class="form">' + setTog('enabled', sc.enabled, 'Fill in missing addresses, phones and hours') + '<div class="f2">' + setField('Brave Search key', setSecret('api_key', sc.api_key_set, 'key')) +
+      setField('At most a month', setIn('monthly_cap', sc.monthly_cap, { num: 1, ph: '500' })) + '</div>' +
+      '<div class="bar">' + setBtn('Save', 'data-save-search="1"', 's p') + '</div></div>', { icon: 'place' });
+  }
+
+  // ---- jobs
+  function setJobs(d) {
+    function pass(l, f) { return l.error ? setPill('Failed', 'r') + ' ' + esc(l.error) : f(l); }
+    function down(l) { return l.down && (l.down.at || l.down.update_id) ? setPill('Down', 'r') + ' ' : ''; }
+    var g = d.generator_last || {}, rc = d.reconcile_last || {}, ex = d.exec_last || {}, tl = d.telegram_last || {}, cl = d.chat_last || {}, ml = d.mail_last || {}, rl = d.read_last || {}, bl = d.browsing_last || {};
+    var tr = (d.travel_last || {}).next || {}, br = d.brief_last || {}, rv = d.review_last || {}, wl = d.weather_last || {}, pl = d.parks_last || {}, sl = d.search_last || {}, cal = d.calendar_last || {};
+    var exMore = (ex.failed || []).map(function (f) { return '<div class="bad">Failed: ' + esc(f.title || f.id || '') + ' <span class="muted">' + esc(f.note || '') + '</span></div>'; }).join('') +
+      (ex.missing || []).map(function (m) { return '<div class="bad">The ' + esc(m) + ' desk is not installed. What it would carry out stays approved for another executor.</div>'; }).join('') + setNotes(ex);
+    var lines = [
+      ['Proposals', g.at, g.skipped ? 'Skipped' : pass(g, function (l) { return (l.filed || 0) + ' filed, ' + (l.dropped || 0) + ' dropped'; }), 'data-generate="1"', setNotes(g)],
+      ['Clean-up', rc.at, (rc.times || 0) + ' time rows fixed, ' + (rc.proposed || 0) + ' merges proposed, ' + (rc.merged || 0) + ' merged, ' + (rc.retired || 0) + ' retired, ' + (rc.pruned || 0) + ' pruned', 'data-reconcile="1"'],
+      ['Carrying out', ex.at, ex.acted_at ? (ex.claimed || 0) + ' claimed, ' + (ex.sent || 0) + ' sent, ' + (ex.placed || 0) + ' placed, ' + (ex.ticked || 0) + ' todos ticked, ' + (ex.deleted || 0) + ' deleted, ' + (ex.moved || 0) + ' moved' : 'Nothing done yet', 'data-exec-wake="1"', exMore],
+      ['Calendar', cal.at, (cal.events || 0) + ' events on the calendar' + (cal.acted_at ? ', ' + (cal.made || 0) + ' bodies made, ' + (cal.rows || 0) + ' facts, ' + (cal.cancelled || 0) + ' cancelled' : ''), ''],
+      ['Telegram', tl.at, down(tl) + esc(tl.outcome || '') + (tl.read_today ? '. Read today: ' + tl.read_today : ''), 'data-wake="1"', setNotes(tl)],
+      ['Chat', cl.at, down(cl) + (cl.changed || 0) + ' messages, read ' + (cl.read || 0) + ', filed ' + (cl.filed || 0), 'data-chat-wake="1"', setNotes(cl)],
+      ['Mail', ml.at, down(ml) + (ml.changed || 0) + ' messages, read ' + (ml.read || 0) + ', filed ' + (ml.filed || 0), 'data-mail-wake="1"', setNotes(ml)],
+      ['Text you hand in', rl.at, down(rl) + 'Read ' + (rl.read || 0) + ', filed ' + (rl.filed || 0), 'data-read-wake="1"', setNotes(rl)],
+      ['Browsing', bl.pass_at, (bl.unread || 0) + ' new pages, ' + (bl.sent || 0) + ' read by the model, ' + (bl.filed || 0) + ' filed', 'data-browsing-wake="1"', setNotes(bl)],
+      ['Time to leave', tr.starts, tr.name ? 'Next: ' + esc(tr.name) + ', leave by ' + fmtTime(tr.leave_by) : 'Nothing to leave for', 'data-travel-wake="1"'],
+      ['Daily brief', br.at, br.at ? 'For ' + esc(br.day || '') + ', ' + Object.keys(br.tags || {}).length + ' actions tagged' : '', 'data-brief-wake="1"', setNotes(br)],
+      ['Week review', rv.at, rv.at ? 'Written' : '', 'data-review-wake="1"'],
+      ['Weather', wl.forecast_at, wl.forecast_at ? (wl.alerts || 0) + ' alerts' : esc(wl.note || ''), ''],
+      ['Parks', pl.at, pl.at ? (pl.near || 0) + ' near, ' + (pl.added || 0) + ' new' : '', ''],
+      ['Place lookups', sl.at, sl.at ? (sl.looked || 0) + ' looked up, ' + (sl.filled || 0) + ' facts' : '', ''],
+    ];
+    return card('Everything that runs on its own', '<div class="scroll">' + thead(['Job', 'Last ran', 'What it did', '']) + lines.map(function (j) {
+      return '<tr>' + cell('Job', '<b>' + esc(j[0]) + '</b>') + cell('Last ran', j[1] ? fmtTime(j[1]) : '<span class="muted">Never</span>') +
+        cell('What it did', '<span>' + (j[2] || '<span class="muted">Nothing yet</span>') + (j[4] || '') + '</span>') + cell('', j[3] ? setBtn('Run now', j[3], 's') : '') + '</tr>';
+    }).join('') + '</tbody></table></div>', { icon: 'job' });
+  }
+
+  // ---- backup
+  function setBackup(owners) {
+    var del = owners && owners.mode === 'delegate';
+    var co = card('Co-owner ships', '<p class="hint">' + (del ? 'This ship is connected as a co-owner to <code>' + esc(owners.primary || '') + '</code>. ' : 'Give other ships you control full owner access to this Orrery. ') + '<a href="#sharing">Manage co-owner ships on Sharing</a>.</p>', { icon: 'share' });
+    if (del) {
+      return card('Save a copy', '<p class="hint">Saving a copy and putting one back run only on the main ship, <code>' + esc(owners.primary || '') + '</code>.</p>', { id: 'transfer', icon: 'box' }) + co;
+    }
+    return card('Save a copy', '<p class="hint">Everything this ship holds in one <code>.jam</code> file: bodies, every fact and its history, actions, settings, keys, journals and browsing. Live shares with other ships are left out.</p><div class="bar">' +
+      setBtn('Download the copy', 'data-export="1"', 'p') + '</div>', { icon: 'box' }) +
+      card('Put a copy back', '<div id="transfer" class="stack"><p class="hint">Pick a file and look inside it first. Putting it back replaces this ship\'s state and rewrites <code>person/me</code> to this ship.</p>' +
+        '<input class="i" type="file" name="bundle" accept=".jam,application/octet-stream" aria-label="Copy to put back"><div class="bar">' + setBtn('Look inside', 'data-import-check="1"', 's') + '</div><div id="import-preview"></div></div>', { icon: 'box' }) + co;
+  }
+
+  // ---- advanced
+  // logTable(entries, filter): the write log, newest first, a hundred rows at most
+  function logTable(entries, filter) {
+    var all = Array.isArray(entries) ? entries : [], q = String(filter || '').trim().toLowerCase();
+    var hits = all.slice().reverse().sort(function (a, b) { var x = String(obj(a).at || ''), y = String(obj(b).at || ''); return x < y ? 1 : x > y ? -1 : 0; }).filter(function (e) {
+      e = obj(e);
+      return !q || [e.op, e.by, e.why].some(function (x) { return String(x == null ? '' : x).toLowerCase().indexOf(q) >= 0; });
+    });
+    if (!hits.length) return '<p class="muted">' + (q ? 'Nothing written matches that.' : 'Nothing written yet.') + '</p>';
+    return '<div class="scroll">' + thead(['When', 'What', 'Who', 'Came to']) + hits.slice(0, 100).map(function (e) {
+      e = obj(e);
+      return '<tr>' + cell('When', fmtTime(e.at)) + cell('What', esc(e.op == null ? '' : e.op)) + cell('Who', esc(e.by == null ? '' : e.by)) +
+        cell('Came to', (e.ok === false ? setPill('Refused', 'r') : setPill('Applied', 'g')) + (e.why ? ' <span class="muted">' + esc(e.why) + '</span>' : '')) + '</tr>';
+    }).join('') + '</tbody></table></div>' + (hits.length > 100 ? '<p class="hint">' + (hits.length - 100) + ' more. Type a word to narrow.</p>' : '');
+  }
+  function setJson(title, id, doc, hint) {
+    return card(title, '<p class="hint">' + hint + '</p><textarea class="i json" id="' + id + '" rows="14" aria-label="' + id + '.json">' + esc(JSON.stringify(doc, null, 2)) + '</textarea>' +
+      '<div class="bar">' + setBtn('Save ' + id, 'data-save="' + id + '"', 'p') + '<span class="hint">Nothing changes until you save.</span></div>', { icon: 'code' });
+  }
+
+  // settingsTab(tab, doc, owners): one group of Settings, from the ship's /settings answer
+  function settingsTab(tab, doc, owners) {
+    doc = obj(doc);
+    var out;
+    if (tab === 'rules') {
+      out = '<div id="rules-slot">' + setRules(doc.policy) + '</div><div id="templates-slot">' + setTemplates(null) + '</div>' + setStruck(doc.corrections);
+    } else if (tab === 'readers') {
+      var l = obj(doc.chat_lists);
+      out = setTelegram(doc.telegram, doc.telegram_last) + setChat(doc.chat, doc.chat_last, l.dms, l.channels) + setMail(doc.mail, doc.mail_last) + setBrowsing(doc.browsing, doc.browsing_last, doc.browsing_interests) + setRead(doc.read, doc.read_last);
+    } else if (tab === 'day') {
+      out = setRhythm(doc.rhythm) + setReceived(doc) + setCalendars(doc.policy);
+    } else if (tab === 'around') {
+      out = setTravel(doc.travel, doc.travel_last) + setOutdoors(doc.outdoors, doc.weather_last, doc.parks_last) + setSearch(doc.search, doc.search_last);
+    } else if (tab === 'jobs') {
+      out = setJobs(doc);
+    } else if (tab === 'backup') {
+      out = setBackup(owners);
+    } else if (tab === 'advanced') {
+      out = setJson('Schema', 'schema', doc.schema, 'What each kind of thing can carry, and the kinds and attributes the readers know.') +
+        setJson('Policy', 'policy', doc.policy, 'What is approved without asking, what is pushed, how long old facts are kept, and the rules.') +
+        card('What was written', '<label class="f">Narrow by a word<input class="i" data-search="log" placeholder="A name, a reader or a reason" autocomplete="off"></label><div id="log-rows"><p class="hint">Reading the log&hellip;</p></div>' +
+          '<p class="hint">The last 500 writes, newest first.</p>', { icon: 'rule' });
+    } else {
+      tab = 'assistant';
+      out = setPause(doc.rhythm) + setArmillary(doc.armillary) + setGenerator(doc.generator, doc.generator_last) + '<div id="reins-slot">' + setReins(null) + '</div>' + setPrefs(doc.schema, doc.reasons) + setTally(doc.tally);
+    }
+    return '<div class="stack" data-settings-tab="' + tab + '">' + out + '</div>';
+  }
+
+  // the page keeps what was typed and not saved: a draft is a field whose
+  // value is not the one it was drawn with. fields: [{ key, now, was }]
+  function draftsOf(fields) {
+    var out = {};
+    (fields || []).forEach(function (f) { if (JSON.stringify(f.now) !== JSON.stringify(f.was)) out[f.key] = f.now; });
+    return out;
+  }
+  // draftsApply(drafts, fields, skip): what to put back on a page just drawn.
+  // fields: [{ key, was }]. A key that is no longer drawn, or already holds
+  // the draft, or starts with skip (the form just saved), is left alone.
+  function draftsApply(drafts, fields, skip) {
+    var out = [];
+    (fields || []).forEach(function (f) {
+      if (!Object.prototype.hasOwnProperty.call(drafts || {}, f.key) || (skip && f.key.indexOf(skip) === 0)) return;
+      if (JSON.stringify(drafts[f.key]) !== JSON.stringify(f.was)) out.push({ key: f.key, value: drafts[f.key] });
+    });
+    return out;
+  }
+  Object.assign(render, { settingsTab: settingsTab, logTable: logTable, setRules: setRules, setTemplates: setTemplates, setReins: setReins, draftsOf: draftsOf, draftsApply: draftsApply });
 
   if (typeof module !== 'undefined' && module.exports) { module.exports = render; }
   if (typeof document === 'undefined') { return; }
@@ -2713,8 +3122,9 @@
       var now = document.getElementById('reins-slot');
       if (!now) return;
       var ae = document.activeElement;
-      if (!force && (dirty || (ae && now.contains(ae)))) return;
-      now.innerHTML = reinsCard(r);
+      if (!force && ae && now.contains(ae)) return;
+      now.innerHTML = setReins(r);
+      applyDrafts('');
     }).catch(function () {});
   }
   function fillDumps(force) {
@@ -2730,7 +3140,7 @@
     if (!slot) return;
     api('/policy').then(function (pol) {
       var now = document.getElementById('rules-slot');
-      if (now) now.innerHTML = rulesCard(pol);
+      if (now) now.innerHTML = setRules(pol);
     }).catch(function () {});
   }
   function fillTemplates() {
@@ -2738,7 +3148,7 @@
     if (!slot) return;
     api('/templates').then(function (t) {
       var now = document.getElementById('templates-slot');
-      if (now) now.innerHTML = templatesCard(t);
+      if (now) now.innerHTML = setTemplates(t);
     }).catch(function () {});
   }
   function fillBodyPrep() {
@@ -2984,11 +3394,15 @@
       api('/templates/' + seg(b.dataset.dropTemplate), { method: 'DELETE' }).then(function () { say('template deleted'); fillTemplates(); }).catch(oops);
     } else if (b.dataset.pauseToggle !== undefined) {
       var wantPause = b.dataset.pauseToggle === '1';
-      post('/pause', { paused: wantPause }).then(function () {
+      var hoursEl = view.querySelector('[name="pause_hours"]');
+      var pauseBody = wantPause && hoursEl && hoursEl.value ? { hours: parseInt(hoursEl.value, 10) } : { paused: wantPause };
+      post('/pause', pauseBody).then(function (r) {
         b.dataset.pauseToggle = wantPause ? '0' : '1';
-        b.textContent = wantPause ? 'resume proactive work' : 'pause proactive work';
+        b.textContent = wantPause ? 'Resume' : 'Pause proactive work';
+        var pick = document.getElementById('pause-pick');
+        if (pick) pick.hidden = wantPause;
         var st = document.getElementById('pause-status');
-        if (st) st.textContent = wantPause ? ' Proactive briefs, nudges and generator passes are paused.' : '';
+        if (st) st.textContent = wantPause ? (r && r.paused_until ? 'Paused until ' + fmtTime(r.paused_until) + '.' : 'Paused. Briefs, nudges and generator passes wait.') : '';
         say(wantPause ? 'proactive work paused' : 'proactive work resumed');
       }).catch(oops);
     } else if (b.dataset.move) {
@@ -3070,7 +3484,7 @@
       say('saving generator settings');
       post('/generator', gf, 'PUT').then(function () {
         var ak = view.querySelector('#generator input[name="api_key"]');
-        if (ak && gf.api_key) { ak.value = ''; ak.placeholder = 'a key is set; leave blank to keep it'; }
+        if (ak && gf.api_key) { ak.value = ''; ak.placeholder = 'A key is set. Leave blank to keep it'; }
         dirty = false;
         say('generator saved');
         refresh(true);
@@ -3082,17 +3496,17 @@
       say('saving time to leave');
       post('/travel', tf, 'PUT').then(function () {
         var tk = view.querySelector('#travel input[name="token"]');
-        if (tk && tf.token) { tk.value = ''; tk.placeholder = 'set; blank keeps it'; }
+        if (tk && tf.token) { tk.value = ''; tk.placeholder = 'A token is set. Leave blank to keep it'; }
         dirty = false;
         say('time to leave saved');
         refresh(true);
       }).catch(oops);
     } else if (b.dataset.saveRhythm) {
-      var rv = function (name) { return field('#rhythm', name); };
-      var rf = {};
-      ['quiet_from', 'quiet_to', 'family_from', 'family_to', 'evening_from', 'evening_to', 'weekend_from', 'weekend_to', 'review_at', 'brief_at'].forEach(function (k) { rf[k] = rv(k); });
-      ['per_window', 'young_age', 'young_share'].forEach(function (k) { rf[k] = numOrNull(rv(k)); });
-      ['brief', 'week_review'].forEach(function (k) { rf[k] = !!view.querySelector('#rhythm input[name="' + k + '"]:checked'); });
+      // a field that is not on the screen is left out, never sent as if emptied
+      var rf = {}, rhythmPut = function (names, put) { names.forEach(function (k) { var el = view.querySelector('#rhythm [name="' + k + '"]'); if (el) rf[k] = put(el); }); };
+      rhythmPut(['quiet_from', 'quiet_to', 'family_from', 'family_to', 'evening_from', 'evening_to', 'weekend_from', 'weekend_to', 'review_at', 'brief_at'], function (el) { return el.value.trim(); });
+      rhythmPut(['per_window', 'young_age', 'young_share'], function (el) { return numOrNull(el.value); });
+      rhythmPut(['brief', 'week_review'], function (el) { return el.checked; });
       say('saving your day');
       post('/rhythm', rf, 'PUT').then(function () { dirty = false; say('your day saved'); }).catch(oops);
     } else if (b.dataset.locShare) {
@@ -3174,7 +3588,7 @@
       say('saving place lookups');
       post('/search', sf, 'PUT').then(function () {
         var sk = view.querySelector('#search input[name="api_key"]');
-        if (sk && sf.api_key) { sk.value = ''; sk.placeholder = 'set; blank keeps it'; }
+        if (sk && sf.api_key) { sk.value = ''; sk.placeholder = 'A key is set. Leave blank to keep it'; }
         dirty = false;
         say('place lookups saved');
         refresh(true);
@@ -3201,8 +3615,8 @@
         // read back, so the card is right at once and the full reload
         // (six requests, a second each on the ship) comes later
         var tok = view.querySelector('#telegram input[name="token"]'), sec = view.querySelector('#telegram input[name="secret"]');
-        if (tok && t.token) { tok.value = ''; tok.placeholder = 'a token is set; leave blank to keep it'; }
-        if (sec && t.secret) { sec.value = ''; sec.placeholder = 'a secret is set; leave blank to keep it'; }
+        if (tok && t.token) { tok.value = ''; tok.placeholder = 'A token is set. Leave blank to keep it'; }
+        if (sec && t.secret) { sec.value = ''; sec.placeholder = 'A secret is set. Leave blank to keep it'; }
         dirty = false;
         say('telegram saved');
         b.disabled = false;
@@ -3870,12 +4284,97 @@
 
   // ---- area: settings ----
   DRAW.settings = function (v, d, show) {
-    var l = d.chat_lists || {};
-    var drew = show(settings(d.schema, d.policy, d.generator, d.generator_last, d.reconcile_last, d.telegram, d.telegram_last, d.exec_last, d.chat, d.chat_last, l.dms, l.channels, d.calendar_last, d.mail, d.mail_last, d.brief_last, d.read, d.read_last, d.reasons, d.tally, d.corrections, d.travel, d.travel_last,
-      { owners: ownerInfo, review: d.review_last, healthDays: d.health_days, health: d.health_last, work: d.work_last, nudge: d.nudge_last, rhythm: d.rhythm, outdoors: d.outdoors, weather: d.weather_last, parks: d.parks_last, search: d.search, searchLast: d.search_last, armillary: d.armillary, browsing: d.browsing, browsingLast: d.browsing_last, browsingInterests: d.browsing_interests }));
-    if (drew) { fillCalendars(); fillTemplates(); fillReins(); }
+    var tab = tabList('settings').some(function (t) { return t[0] === v.r.tab; }) ? v.r.tab : 'assistant';
+    var drew = show(settingsTab(tab, d, ownerInfo));
+    if (drew) {
+      var fresh = savedForm && Date.now() - savedForm.at < 300000 && !statusEl.classList.contains('bad') ? savedForm.skip : '';
+      savedForm = null;
+      fillCalendars(); fillTemplates(); fillReins(); fillLog();
+      applyDrafts(fresh);
+    }
     return drew;
   };
+  // What was typed and not saved is kept for each group as it is typed, so
+  // opening another group, or a refresh, puts it back. A form that was just
+  // saved is not put back: the ship holds it now.
+  var settingsDrafts = {}, savedForm = null, logHeld = null;
+  function settingsRoot() { return view.querySelector('[data-settings-tab]'); }
+  function settingsFields() {
+    var root = settingsRoot(), out = [];
+    if (!root) return out;
+    Array.prototype.forEach.call(root.querySelectorAll('input, textarea, select'), function (el) {
+      var name = el.name || '';
+      // a file, a filter, the calendar lists (filled later from the calendar) and the pause length are not forms
+      if (el.type === 'file' || !(name || el.id) || el.dataset.search || /-find$/.test(name) || el.id === 'todo-cal' || el.id === 'event-cal') return;
+      var host = el.id ? null : el.closest('[id]'), was, now;
+      if (el.type === 'checkbox' || el.type === 'radio') { now = el.checked; was = el.defaultChecked; }
+      else if (el.tagName === 'SELECT') { var dflt = Array.prototype.filter.call(el.options, function (o) { return o.defaultSelected; })[0] || el.options[0]; now = el.value; was = dflt ? dflt.value : ''; }
+      else { now = el.value; was = el.defaultValue; }
+      out.push({ key: el.id ? '#' + el.id : '#' + (host ? host.id : '') + '/' + name, el: el, now: now, was: was });
+    });
+    var chat = document.getElementById('chat');
+    ['dms', 'channels'].forEach(function (kind) {
+      var ul = root.querySelector('[data-picked="' + kind + '"]');
+      if (!ul || !chat) return;
+      out.push({ key: '#chat/picked-' + kind, kind: kind, ul: ul, was: chat.dataset[kind === 'dms' ? 'wasDms' : 'wasChannels'] || '',
+        now: Array.prototype.map.call(ul.querySelectorAll('li[data-id]'), function (li) { return li.dataset.id; }).join(',') });
+    });
+    return out;
+  }
+  // the drafts of the group on screen: what differs now, and what was kept for a field not drawn yet
+  function noteDrafts() {
+    var root = settingsRoot();
+    if (!root) return;
+    var tab = root.dataset.settingsTab, fields = settingsFields(), here = {}, next = draftsOf(fields), old = settingsDrafts[tab] || {};
+    fields.forEach(function (f) { here[f.key] = true; });
+    Object.keys(old).forEach(function (k) { if (!here[k] && !(k in next)) next[k] = old[k]; });
+    settingsDrafts[tab] = next;
+  }
+  function applyDrafts(skip) {
+    var root = settingsRoot();
+    if (!root) return;
+    var tab = root.dataset.settingsTab, drafts = settingsDrafts[tab] || {}, fields = settingsFields(), byKey = {};
+    fields.forEach(function (f) { byKey[f.key] = f; });
+    var todo = draftsApply(drafts, fields.map(function (f) { return { key: f.key, was: f.was }; }), skip);
+    todo.forEach(function (t) {
+      var f = byKey[t.key];
+      if (f.kind) {
+        f.ul.outerHTML = pickedList(f.kind, t.value ? t.value.split(',') : []);
+        var find = view.querySelector('#chat input[name="' + f.kind + '-find"]'), box = view.querySelector('[data-matches="' + f.kind + '"]');
+        if (box) box.innerHTML = matchesHtml(f.kind, find ? find.value : '');
+      } else if (f.el.type === 'checkbox' || f.el.type === 'radio') f.el.checked = !!t.value;
+      else f.el.value = t.value;
+    });
+    if (skip) Object.keys(drafts).forEach(function (k) { if (k.indexOf(skip) === 0) delete drafts[k]; });
+    if (todo.length) { dirty = true; edits += 1; }
+    noteDrafts();
+  }
+  view.addEventListener('input', noteDrafts);
+  view.addEventListener('change', noteDrafts);
+  view.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('button');
+    if (b && settingsRoot() && Object.keys(b.dataset).some(function (k) { return k.indexOf('save') === 0; })) {
+      var host = b.closest('#generator, #telegram, #chat, #mail, #read, #browsing, #travel, #rhythm, #outdoors, #search, #reins-card, #prefs');
+      savedForm = { at: Date.now(), skip: b.dataset.save ? '#' + b.dataset.save : host ? (host.id === 'prefs' ? '#pref-' : host.id === 'reins-card' ? '#reins-card/' : '#' + host.id + '/') : '' };
+    }
+    setTimeout(noteDrafts, 0);
+  });
+  // the write log is read when Advanced opens, and filtered where it is
+  function fillLog() {
+    if (!document.getElementById('log-rows')) return;
+    api('/log').then(function (list) {
+      logHeld = list;
+      var now = document.getElementById('log-rows'), q = view.querySelector('[data-search="log"]');
+      if (now) now.innerHTML = logTable(list, q ? q.value : '');
+    }).catch(function (e) {
+      var now = document.getElementById('log-rows');
+      if (now) now.innerHTML = '<p class="bad">The log could not be read: ' + esc(String(e.message || e)) + '. The rest of Settings still works.</p>';
+    });
+  }
+  view.addEventListener('input', function (e) {
+    var el = e.target, slot = document.getElementById('log-rows');
+    if (el && el.dataset && el.dataset.search === 'log' && slot && logHeld) slot.innerHTML = logTable(logHeld, el.value);
+  });
   // clicks: settings
 
   loadOwners().then(function () { refresh(true); });
