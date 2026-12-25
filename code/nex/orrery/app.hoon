@@ -1834,7 +1834,7 @@
     %get-actions            (serve-actions eyre-id args act)
     %post-actions           (serve-set-action eyre-id s2 jon act)
     %post-actions-refine    (serve-refine eyre-id s2 jon act)
-    %get-settings           (serve-settings eyre-id)
+    %get-settings           (serve-settings eyre-id args)
     %get-preferences        (serve-preferences eyre-id)
     %post-unalias           (serve-unalias eyre-id jon)
     %post-correct           (serve-correct eyre-id jon act)
@@ -7538,10 +7538,12 @@
   (send-json eyre-id 200 (preferences-json:orr (with-preferences:orr schema style.p.req prefs.p.req)))
 ::  +serve-settings: everything the settings page shows, in one answer,
 ::  each document as its own route answers it: one request for the
-::  page, where seventeen took forty seconds on the owner's ship
+::  page, where seventeen took forty seconds on the owner's ship. With
+::  ?lists=no the chat lists are left out: they are over half its time
+::  and one tab shows them (version 161)
 ::
 ++  serve-settings
-  |=  eyre-id=@ta
+  |=  [eyre-id=@ta args=quay:eyre]
   =/  m  (fiber:fiber:nexus ,~)
   ^-  form:m
   =/  doc  |=(n=@ta (read-json (rf 1 / n)))
@@ -7584,7 +7586,10 @@
   ;<  reins-work=json  bind:m  (doc %'reins-work.json')
   ;<  reins-work-last=json  bind:m  (doc %'reins-work-last.json')
   ;<  offer=(unit json)  bind:m  armillary-offer
-  ;<  lists=json  bind:m  chat-lists
+  ;<  lists=json  bind:m
+    =/  mj  (fiber:fiber:nexus ,json)
+    ?:  =(`'no' (get-key:kv:html-utils 'lists' args))  (pure:mj ~)
+    chat-lists
   ;<  acts=(list [id=@ta a=action:orr])  bind:m  (load-actions 1)
   %^  send-json  eyre-id  200
   %-  pairs:enjs:format

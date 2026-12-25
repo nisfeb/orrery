@@ -456,7 +456,7 @@ const libVersion = parseInt((require('fs').readFileSync(require('path').join(__d
 const jsonVersion = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'code', 'version.json'), 'utf8')).version;
 ok('the lib\'s version is the desk\'s', libVersion === jsonVersion, [libVersion, jsonVersion]);
 ok('each view is one request: the settings page reads /settings, the chat lists in it; the inbox reads the state',
-  render.needs('settings', 'assistant').join() === '/settings' && src.includes("var l = obj(doc.chat_lists);")
+  render.needs('settings', 'readers').join() === '/settings' && render.needs('settings', 'assistant').join() === '/settings?lists=no' && src.includes("var l = obj(doc.chat_lists);")
   && render.needs('inbox', '').join() === '/state' && src.includes("DRAW.inbox = function (v, d, show) {") && !src.includes("api('/actions?status=open')")
   && !src.includes("api('/chat/lists')"));
 ok('a view seen before draws at once, even while another answer is out, except the two whose forms save whole documents',
@@ -1551,7 +1551,7 @@ ok('a long name without a space wraps', /\.sh h1[^}]*overflow-wrap: anywhere/.te
   ok('What agents see shows the digest escaped with a copy button', ag.includes('Today is Sunday.') && !ag.includes('<i>x</i>') && ag.includes('data-copy-digest') && /<pre/.test(ag));
   ok('no digest says so', /digest/.test(jr('agents', {})));
   ok('Journal opens on the day and lists its tabs', render.route('#journal').tab === 'day' && render.tabList('journal', state).map((x) => x[0]).join() === 'day,week,body,agents');
-  ok('each Journal tab asks only for what it shows', render.needs('journal', 'day', '').join() === '/settings,/briefs' && render.needs('journal', 'week', '').join() === '/settings,/reviews' && render.needs('journal', 'body', '').join() === '/health,/work' && render.needs('journal', 'agents', '').join() === '/world');
+  ok('each Journal tab asks only for what it shows', render.needs('journal', 'day', '').join() === '/settings?lists=no,/briefs' && render.needs('journal', 'week', '').join() === '/settings?lists=no,/reviews' && render.needs('journal', 'body', '').join() === '/health,/work' && render.needs('journal', 'agents', '').join() === '/world');
 }
 // ---- checks: settings ----
 // the ship's /settings answer, full: every card has something to say
@@ -1610,7 +1610,7 @@ ok('a long log shows the newest hundred and says how many more', (() => { const 
   const h = render.logTable(many, ''); return h.includes('op129') && !h.includes('>op0<') && h.includes('30 more'); })());
 ok('Advanced holds the schema, the policy and the log, and the page reads the log', (() => { const h = render.settingsTab('advanced', setDoc, null);
   return h.includes('id="schema"') && h.includes('id="policy"') && h.includes('data-save="schema"') && h.includes('data-save="policy"') && h.includes('id="log-rows"') && h.includes('data-search="log"'); })()
-  && render.needs('settings', 'advanced').join() === '/settings' && src.includes("api('/log')"));
+  && render.needs('settings', 'advanced').join() === '/settings?lists=no' && src.includes("api('/log')"));
 
 // every name and data attribute the old screen drew is still drawn, in one of the groups
 const setTmpls = { trip: { name: 'Trip', steps: [{ title: 'Book' }, { title: 'Pack' }] } };

@@ -2598,12 +2598,12 @@
   NEEDS.cread = function () { return ['/explore']; };
   NEEDS.cbrowsing = function () { return ['/browsing', '/browsing/recent']; };
   NEEDS.cpages = function () { return ['/follows', '/state']; };
-  NEEDS.jday = function () { return ['/settings', '/briefs']; };
-  NEEDS.jweek = function () { return ['/settings', '/reviews']; };
+  NEEDS.jday = function () { return ['/settings?lists=no', '/briefs']; };
+  NEEDS.jweek = function () { return ['/settings?lists=no', '/reviews']; };
   NEEDS.jbody = function () { return ['/health', '/work']; };
   NEEDS.jagents = function () { return ['/world']; };
   // an old name for the screen still opens Journal's first tab
-  NEEDS.journal = function () { return ['/settings', '/briefs']; };
+  NEEDS.journal = function () { return ['/settings?lists=no', '/briefs']; };
 
   var READERS_LINK = '<a href="#settings/readers">Settings</a>', DAY_LINK = '<a href="#settings/day">Settings</a>';
   function cjHead(title, right) { return '<div class="bar"><h1>' + esc(title) + '</h1><span class="grow"></span>' + (right || '') + '</div>'; }
@@ -2804,7 +2804,8 @@
   // ---- area: settings ----
   SCREEN.settings = function () { return 'settings'; };
   TABS.settings = [['assistant', 'Assistant', 0, 'spark'], ['rules', 'Rules', 0, 'rule'], ['readers', 'Readers', 0, 'inbox'], ['day', 'Your day', 0, 'clock'], ['around', 'Getting around', 0, 'car'], ['jobs', 'Jobs', 0, 'job'], ['backup', 'Backup', 0, 'box'], ['advanced', 'Advanced', 0, 'code']];
-  NEEDS.settings = function () { return ['/settings']; };
+  // the chat lists are over half the ship's time for this answer, and only Readers shows them
+  NEEDS.settings = function (id, tab) { return [tab === 'readers' ? '/settings' : '/settings?lists=no']; };
 
   // small builders: a label or hint is page words, a value is ship text
   function setNum(v) { return v != null && v !== '' ? esc(String(v)) : ''; }
@@ -5262,7 +5263,7 @@
     var mode = ownerInfo && ownerInfo.mode || '';
     if (todayHeld && mode === todayMode && Date.now() - todayAt < 300000) return Promise.resolve(todayHeld);
     if (todayP) return todayP;
-    todayP = api('/settings').then(function (d) { todayP = null; todayHeld = d; todayAt = Date.now(); todayMode = mode; return d; }, function (e) { todayP = null; return todayHeld || {}; });
+    todayP = api('/settings?lists=no').then(function (d) { todayP = null; todayHeld = d; todayAt = Date.now(); todayMode = mode; return d; }, function (e) { todayP = null; return todayHeld || {}; });
     return todayP;
   }
   // Today is drawn from the state at once; the first read of the settings
