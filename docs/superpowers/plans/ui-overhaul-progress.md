@@ -25,7 +25,11 @@
 - Two test races fixed: sphere-matrix read the preview before a row was held, and co-owner-matrix shared a body before the ship had filed it. Both pass alone on pair 2.
 - Passed on pair 2: sphere, co-owner, key, twins, situation, location, pairing, sharing. MCP fails the known 36. Passed on pair 1: page-smoke and quiet-gate.
 - Speed, old page to new, in ms: first screen 1948 to 2797, Inbox 1008 to 803, Graph 1125 to 1101, Everything 1894 to 950, Single shares 10218 to 1320. Spheres is slower, 466 to 1276, because it now reads who each sphere is shared with. The plan wanted no area slower, so the owner should hear this.
-- Running: `pair2.sh`, log `~/fleet/oui/logs/pair2-chain.log`. The full API gate twice, then the ship share gate both ways. Not run: the check with the main ship not answering, which needs the owner's yes to stop a ship.
+- The API gate found two old ship faults, both also on `main` and both fixed here. e8d73a4: a save answered before it was written, so a read straight after missed 4 facts of 9 every time. A one-fact save now answers in about 1 s instead of 0.2 s, and the data is readable at about the same moment as before. 2ce7d97: a followed page whose situation closed just after a read could stand as followed for up to five minutes.
+- A stopped API run leaves test bodies behind that fail the next run. Run `sweep.sh URL JAR` after stopping one.
+- Browser runs repeated on pair 1 after e8d73a4, all passing: keyboard, World, Today, Settings, sharing, page-smoke, and a write from a second client shown on an open page in 2.4 s (`ui-second.mjs`).
+- Key and co-owner cannot pass on pair 3 any more: a stopped API run used up `thing/subaru` there, and a share left over blocks the pairing. Pair 2 is the ship that counts.
+- Running: `pair2k.sh`, log `~/fleet/oui/logs/pair2k.log`, build 2ce7d97. The full API gate two or three times until two in a row pass, the ship share gate both ways, then every other matrix. Not run: the check with the main ship not answering, which needs the owner's yes to stop a ship.
 
 ## State
 
