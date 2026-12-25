@@ -1568,7 +1568,7 @@
   // when a body starts, for a list of one day: a bare date, or midnight to midnight here, lasts all day
   function dayClock(b) {
     var at = timeOf(b, 'starts') || timeOf(b, 'started'), end = timeOf(b, 'ends') || timeOf(b, 'ended');
-    return !clock(at) || (clock(at) === '00:00' && end > at && clock(end) === '00:00') ? 'All day' : clock(at);
+    return !clock(at) || (clock(at) === '00:00' && Date.parse(end) > Date.parse(at) && (clock(end) || '00:00') === '00:00') ? 'All day' : clock(at);
   }
   var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -6156,12 +6156,15 @@
           }, Promise.resolve());
         };
         stay.forEach(function (x) { chain = chain.then(function () { return letGo(x); }); });
+        // asked again now: a task or a mention may have come while the question was open
+        var now = {};
+        chain = chain.then(function () { return api('/state'); }).then(function (st) { shCame(st, a.shGoneDel).forEach(function (x) { now[x.id] = 1; }); });
         // the state holds only the winning facts, so each thing's whole history is read before it goes
         kids.forEach(function (x) {
           // one that is gone already went in an earlier try that stopped half way
           chain = chain.then(function () { return api('/body/' + seg(x.id)).catch(function (e) { if (e.status !== 404) throw e; }); }).then(function (full) {
             if (!full) return;
-            if (!(full.observations || []).every(function (o) { return o.status === 'retracted' || shTheirs(o.attr, o, from); })) return letGo(x);
+            if (!now[x.id] || !(full.observations || []).every(function (o) { return o.status === 'retracted' || shTheirs(o.attr, o, from); })) return letGo(x);
             took += 1;
             return api('/body/' + seg(x.id), { method: 'DELETE' });
           });
