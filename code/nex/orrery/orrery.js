@@ -3796,7 +3796,9 @@
     var mark = edits, held = false;
     function show(html) {
       if ((edits !== mark || graphView.touching) && v.here === drawn) { held = true; say('not refreshed: a form holds unsaved changes'); return false; }
-      view.innerHTML = html; drawn = v.here; return true;
+      // the button or link the keyboard is on is replaced too: its twin takes the focus
+      var at = v.here === drawn && view.contains(document.activeElement) ? document.activeElement : null;
+      view.innerHTML = html; focusTwin(at); drawn = v.here; return true;
     }
     // the paths come from needs(): the state carries the open actions,
     // /settings every document the settings page shows, and a body's page
@@ -5130,11 +5132,9 @@
   // the browser gives focus back to what opened the dialog, unless a redraw
   // behind it replaced that button: then its twin in the new drawing takes it
   var dlgFrom = null;
-  function twinOf(el, all) { var key = JSON.stringify(el.dataset); return Array.prototype.filter.call(all, function (x) { return x.tagName === el.tagName && JSON.stringify(x.dataset) === key; })[0]; }
-  dlgEl.addEventListener('close', function () {
-    if (!dlgFrom || dlgFrom.isConnected || dlgEl.open) return;
-    var twin = twinOf(dlgFrom, view.querySelectorAll('button, a')); if (twin) twin.focus();
-  });
+  function twinOf(el, all) { var key = function (x) { return x.tagName + (x.href || '') + JSON.stringify(x.dataset); }, k = key(el); return k === el.tagName + '{}' ? undefined : Array.prototype.filter.call(all, function (x) { return key(x) === k; })[0]; }
+  function focusTwin(el) { var twin = el && !el.isConnected && twinOf(el, view.querySelectorAll('button, a')); if (twin) twin.focus({ preventScroll: true }); }
+  dlgEl.addEventListener('close', function () { if (!dlgEl.open) focusTwin(dlgFrom); });
   function closeDialog() { if (dlgEl.open) dlgEl.close(); }
   document.addEventListener('click', function (e) {
     var t = e.target.closest && e.target.closest('button');

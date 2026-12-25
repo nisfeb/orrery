@@ -1749,7 +1749,7 @@ ok('no name is declared twice in the page' + (twice.length ? ': ' + twice.join('
 const twin = new Function((src.match(/function twinOf\(el, all\) \{[^\n]*\}/) || [''])[0] + ' return twinOf;')();
 const btn = (id) => ({ tagName: 'BUTTON', dataset: { shLook: '1', sphere: id } }), redrawn = [btn('a'), { tagName: 'A', dataset: btn('b').dataset }, btn('b')];
 ok('a dialog gives focus back to the same button in a new drawing, or to none', twin(btn('b'), redrawn) === redrawn[2] && twin(btn('c'), redrawn) === undefined
-  && src.includes("dlgEl.addEventListener('close'"));
+  && twin({ tagName: 'BUTTON', dataset: {} }, [{ tagName: 'BUTTON', dataset: {} }]) === undefined && src.includes("dlgEl.addEventListener('close'") && src.includes('view.innerHTML = html; focusTwin(at);'));
 
 const soon = (held) => { let drew = 0; const f = new Function('todayHeld', 'todaySettings', 'viewNow', 'refresh', src.slice(src.indexOf('function todaySoon()'), src.indexOf("// the bar: its mode, what was typed")) + ' return todaySoon();');
   const out = f(held, () => ({ then: (g) => { g(); return 'waits'; } }), () => ({ name: 'today' }), () => { drew += 1; }); return [out, drew]; };
