@@ -1082,6 +1082,10 @@
   function dumpError(e) {
     return /^no model configured/.test(e) ? 'No model is set up, so the ship cannot read this. <a href="#settings/assistant">Set one up in Settings</a>, then try again.' : esc(e);
   }
+  // the texts opened with See the text, by id: the list redraws while one
+  // is on its way, so the list draws them and not the answer
+  var dumpOpen = Object.create(null);
+  function dumpText(id) { return dumpOpen[id] === undefined ? '' : '<pre class="dump-preview">' + esc(dumpOpen[id]) + '</pre>'; }
   function dumpLists(dumps, state) {
     dumps = Array.isArray(dumps) ? dumps : [];
     var bodies = (state && Array.isArray(state.bodies)) ? state.bodies : [];
@@ -1160,7 +1164,7 @@
           (d.error ? '<p class="bad">' + dumpError(d.error) + '</p>' : '') +
           '<div class="bar">' + retryBtn + '<button type="button" class="btn s" data-dump-view="' + esc(d.id) + '">See the text</button>' +
           '<button type="button" class="btn s d" data-dump-drop="' + esc(d.id) + '">Delete</button></div>' +
-          '<div id="dump-raw-' + esc(d.id) + '"></div></div>';
+          '<div id="dump-raw-' + esc(d.id) + '">' + dumpText(d.id) + '</div></div>';
       }).join('');
     }
     return out + '</div>';
@@ -1826,7 +1830,7 @@
     factsCard: factsCard, factsRows: factsRows, factsQuery: factsQuery,
     bodies: bodies, body: body, inbox: inbox, settings: settings, keys: keys, spheres: spheres, locationCard: locationCard, pairingCard: pairingCard, browsingCard: browsingCard, transferCard: transferCard, ownersCard: ownersCard, ownerBanner: ownerBanner, importPreview: importPreview, byWho: byWho, sharing: sharing, bodySharingCard: bodySharingCard, forWhom: forWhom, assignBox: assignBox,
     personPicker: personPicker, matchScore: matchScore, pickMatches: pickMatches, pickList: pickList, payloadLine: payloadLine, namedText: namedText, esc: esc, fmtValue: fmtValue,
-    seg: seg, route: route, sseEvent: sseEvent, graphOf: graphOf, nodePane: nodePane, edgePane: edgePane, dupesOf: dupesOf, tidyCard: tidyCard, prefsCard: prefsCard, rulesCard: rulesCard, templatesCard: templatesCard, reinsCard: reinsCard, dumpView: dumpView, dumpLists: dumpLists, qualityCard: qualityCard, correctionsCard: correctionsCard, instructBox: instructBox, notTrue: notTrue,
+    seg: seg, route: route, sseEvent: sseEvent, graphOf: graphOf, nodePane: nodePane, edgePane: edgePane, dupesOf: dupesOf, tidyCard: tidyCard, prefsCard: prefsCard, rulesCard: rulesCard, templatesCard: templatesCard, reinsCard: reinsCard, dumpView: dumpView, dumpLists: dumpLists, dumpOpen: dumpOpen, qualityCard: qualityCard, correctionsCard: correctionsCard, instructBox: instructBox, notTrue: notTrue,
   };
   // ==== areas, drawing half ====
   // One block for each area. The lane that fills an area edits only its own
@@ -5419,11 +5423,9 @@
         .catch(function (e) { b.disabled = false; oops(e); });
     } else if (b.dataset.dumpView) {
       var vid = b.dataset.dumpView;
-      var rawBox = document.getElementById('dump-raw-' + vid);
-      if (rawBox && rawBox.innerHTML) { rawBox.innerHTML = ''; return; }
-      api('/dumps/' + seg(vid)).then(function (d) {
-        if (rawBox) rawBox.innerHTML = '<pre class="dump-preview">' + esc((d && d.text) || '') + '</pre>';
-      }).catch(oops);
+      var showText = function () { var box = document.getElementById('dump-raw-' + vid); if (box) box.innerHTML = dumpText(vid); };
+      if (dumpOpen[vid] !== undefined) { delete dumpOpen[vid]; showText(); return; }
+      api('/dumps/' + seg(vid)).then(function (d) { dumpOpen[vid] = (d && d.text) || ''; showText(); }).catch(oops);
     } else if (b.dataset.dumpDrop) {
       if (!confirm('Delete this dump and its text? What it already filed stays.')) return;
       api('/dumps/' + seg(b.dataset.dumpDrop), { method: 'DELETE' }).then(function () { dirty = false; say('dump removed'); fillDumps(true); }).catch(oops);
@@ -5683,12 +5685,17 @@
     clearTimeout(timer);
     timer = setTimeout(function () { if (!editing()) refresh(); }, 300);
   }
+  // A page left behind keeps its stream open in the browser's back and
+  // forward store, and six of those leave no connection for the next page.
+  var streamStop = null;
+  window.addEventListener('pagehide', function () { if (streamStop) streamStop.abort(); });
   async function stream() {
     var streamDown = false;
     for (;;) {
       if (document.hidden) { await new Promise(function (r) { setTimeout(r, 1000); }); continue; }
       try {
-        var resp = await fetch(KEEP, { headers: { Accept: 'text/event-stream' } });
+        streamStop = new AbortController();
+        var resp = await fetch(KEEP, { headers: { Accept: 'text/event-stream' }, signal: streamStop.signal });
         if (!resp.ok) {
           streamDown = true;
           say('live updates off', true);

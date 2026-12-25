@@ -1726,6 +1726,11 @@ ok('Capture asks for the world as it is now, so what a text just made has its na
   ok('one fact and one action are counted as one', filed(1, 1).includes('1 fact, 1 action<') && filed(4, 0).includes('4 facts, 0 actions<'));
 }
 
+// what a slow ship does to the page
+render.dumpOpen.d3 = 'the <b>whole</b> text';
+ok('an opened text is drawn by the list, so a redraw keeps it', render.captureTab('dump', { dumps: [{ id: 'd3', status: 'filed', title: 'Newsletter', created: '2026-10-17T10:00:00Z' }], state: state }, '2026-10-17T10:00:00Z').includes('<pre class="dump-preview">the &lt;b&gt;whole&lt;/b&gt; text</pre>'));
+delete render.dumpOpen.d3;
+ok('the live stream is let go when the page is left', /addEventListener\('pagehide', function \(\) \{ if \(streamStop\) streamStop\.abort\(\); \}\)/.test(src) && /fetch\(KEEP, \{[^\n]*signal: streamStop\.signal \}\)/.test(src));
 // a second function or var of one name silently replaces the first
 const named = {};
 src.split('\n').forEach((line) => {
