@@ -448,14 +448,14 @@ const libVersion = parseInt((require('fs').readFileSync(require('path').join(__d
 const jsonVersion = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'code', 'version.json'), 'utf8')).version;
 ok('the lib\'s version is the desk\'s', libVersion === jsonVersion, [libVersion, jsonVersion]);
 ok('each view is one request: the settings page reads /settings, the chat lists in it; the inbox reads the state',
-  src.includes("if (v.name === 'settings') return api('/settings');") && src.includes("var l = d.chat_lists || {};")
-  && src.includes("if (v.name === 'inbox') return show(inbox(openActions(d), d));") && !src.includes("api('/actions?status=open')")
+  render.needs('settings', 'assistant').join() === '/settings' && src.includes("var l = d.chat_lists || {};")
+  && render.needs('inbox', '').join() === '/state' && src.includes("DRAW.inbox = function (v, d, show) { return show(inbox(openActions(d), d)); };") && !src.includes("api('/actions?status=open')")
   && !src.includes("api('/chat/lists')"));
 ok('a view seen before draws at once, even while another answer is out, except the two whose forms save whole documents',
   src.includes("cached: name !== 'settings' && name !== 'keys'") && src.includes("if (v.here === drawn || !v.cached || !seen[v.here]) return;")
   && src.includes("if (refreshing) { again = true; drawSeen(v); return; }"));
 ok('an answer that lands after the owner moved to another view is kept, not drawn over it',
-  src.includes("seen[v.here] = d;") && src.indexOf("if (viewNow().here !== v.here || again) { if (!held) { say(pending); pending = ''; } return; }") > src.indexOf("seen[v.here] = d;"));
+  src.includes("seen[v.here] = d;") && src.indexOf("if (!isCurrent(v.token, viewNow().token) || again) { if (!held) { say(pending); pending = ''; } return; }") > src.indexOf("seen[v.here] = d;"));
 ok('the state is asked for only if it moved: the page names its rev, and "same" keeps what it holds, drawn once',
   src.includes("var rev = had && typeof had.rev === 'number' ? '?rev=' + had.rev : '';") && src.includes("return api('/state' + rev).then(function (s) { return s && s.same ? had : s; });")
   && src.includes('var again = seen[v.here] === d && drawn === v.here;')
@@ -544,7 +544,7 @@ ok('the diagram is flat and centred on a body: no turning, no spin, a tap centre
   && src.includes('if (fp) { fp.x *= 0.7; fp.y *= 0.7; fp.vx = 0; fp.vy = 0; }'));
 const css = require('fs').readFileSync(require('path').join(__dirname, '..', 'code', 'nex', 'orrery', 'orrery.css'), 'utf8');
 ok('the page has its own dark palette, and the diagram draws in the page\'s colours, labels haloed',
-  css.includes('@media (prefers-color-scheme: dark)') && css.includes(':root { color-scheme: light dark; }')
+  css.includes('@media (prefers-color-scheme: dark)') && css.includes('color-scheme: dark;') && css.includes('[data-theme=dark]')
   && src.includes("return { ink: v('--ink', '#101541'), muted: v('--muted', '#6b6f80'), card: v('--card', '#ffffff') };")
   && !src.includes("ctx.fillStyle = '#101541'") && !src.includes("ctx.strokeStyle = '#101541'") && src.includes('ctx.strokeText(text, at[0], at[1]);'));
 ok('a label goes where no label before it lies and inside the canvas, or is left out unless it must be drawn',
@@ -584,8 +584,8 @@ ok('hidden situations fold into a count on the line between those they shared', 
   && foldSits.edges.length === 1 && foldSits.edges[0].attr === '1 event');
 ok('nothing hidden shows every kind as a node', render.graphOf({ bodies: [{ id: 'activity/a', kind: 'activity', name: 'a', attrs: { participants: [{ value: { ref: 'person/me' } }] }, involved: [] }, { id: 'person/me', kind: 'person', name: 'me', attrs: {}, involved: [] }] }, false, {}).nodes.length === 2);
 ok('a refresh holds while a form is dirty or focused, and only the owner\'s own moves force one',
-  src.includes("if (editing() && !force) { say('not refreshed: a form holds unsaved changes'); return; }")
-  && src.includes('if (dirty || graphView.touching) return true;')
+  src.includes("if (keepForm(dirty, fieldFocused(), v.here === drawn) && !force) { say('not refreshed: a form holds unsaved changes'); return; }")
+  && src.includes('if (graphView.touching) return true;')
   && src.includes('function later(gone) { dirty = typedNote(); awaitGone = Array.isArray(gone) ? gone : null; awaitMove = awaitGone ? 20 : 10; setTimeout(function () { refresh(!dirty); }, 300); }')
   && src.includes("window.addEventListener('hashchange', function () { dirty = false; refresh(true); });"));
 ok('a refine holds the row\'s move buttons while it runs and frees them on a refusal or an error',
@@ -597,7 +597,7 @@ ok('a refresh whose fetches were out while the owner typed on the same view does
   src.includes("if (el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT')) { dirty = true; edits += 1; }")
   && src.includes("if ((edits !== mark || graphView.touching) && v.here === drawn) { held = true; say('not refreshed: a form holds unsaved changes'); return false; }")
   && (src.match(/view\.innerHTML = /g) || []).length === 2
-  && src.includes("drawView(v, seen[v.here], function (html) { view.innerHTML = html; drawn = v.here; return true; });")
+  && src.includes("drawView(v, held === undefined ? seen[v.here] : held, function (html) { view.innerHTML = html; drawn = v.here; return true; });")
   && src.includes("show(settings(") && src.includes("if (!held) { say(pending); pending = ''; }"));
 ok('a refine keeps the page-wide dirty flag on submit and fetches the revised row on success',
   src.indexOf("dirty = Array.prototype.some.call(view.querySelectorAll('[data-refine-text]')") > src.indexOf("post('/actions/' + seg(rid) + '/refine'")
@@ -799,4 +799,283 @@ ok('delegate mode disables key mint/revoke and backup export/import in UI',
   && !render.transferCard(coDelegate).includes('data-export="1"') && render.transferCard(coDelegate).includes('~zod'));
 ok('calendar picker uses proxied /calendar/calendars route instead of local calendar desk',
   src.includes("fetch(API + '/calendar/calendars'"));
+
+// ======================================================================
+// The new page frame (lane A). Shared checks first, then one block per
+// area, so the lanes that fill an area add to their own block only.
+// ======================================================================
+const fs = require('fs');
+const html = fs.readFileSync(path.join(__dirname, '..', 'code', 'nex', 'orrery', 'orrery.html'), 'utf8');
+const lib = fs.readFileSync(path.join(__dirname, '..', 'code', 'lib', 'orrery.hoon'), 'utf8');
+const appHoon = fs.readFileSync(path.join(__dirname, '..', 'code', 'nex', 'orrery', 'app.hoon'), 'utf8');
+// the sorted --name list of the first css block whose selector ends in sel
+const tokens = (sel) => {
+  for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (m[1].trim().endsWith(sel)) return [...m[2].matchAll(/(--[\w-]+)\s*:/g)].map((t) => t[1]).sort();
+  }
+  return [];
+};
+
+// ---- frame: addresses, areas, shared pieces ----
+const at = (h) => { const r = render.route(h); return [r.area, r.tab, r.id].join('|'); };
+ok('new addresses', at('') === 'today||' && at('#today') === 'today||' && at('#world/graph') === 'world|graph|'
+  && at('#settings/rules') === 'settings|rules|' && at('#sharing/sphere/sphere/home/people') === 'sharing|people|sphere/home');
+ok('every old address opens its new screen', at('#explore') === 'world|everything|' && at('#bodies') === 'world|everything|'
+  && at('#body/thing/subaru') === 'world|thing|thing/subaru' && at('#inbox') === 'inbox||' && at('#dump') === 'capture|dump|'
+  && at('#spheres') === 'sharing|spheres|' && at('#sharing') === 'sharing|spheres|' && at('#keys') === 'sharing|keys|'
+  && at('#settings') === 'settings|assistant|');
+ok('an unknown address opens Today', at('#nonsense/x') === 'today||');
+ok('an old address keeps the old screen name', render.route('#bodies').name === 'bodies' && render.route('#explore').name === 'explore'
+  && render.route('#spheres').name === 'spheres' && render.route('#sharing').name === 'sharing' && render.route('#keys').name === 'keys'
+  && render.route('#body/thing/subaru').name === 'body' && render.route('#dump').name === 'dump' && render.route('#today').name === 'explore');
+ok('a tab can be asked for by address', at('#inbox/late') === 'inbox|late|' && at('#capture/pages') === 'capture|pages|' && at('#journal') === 'journal|day|');
+ok('an address named like an Object property opens Today and needs only the state', ['#constructor', '#toString', '#__proto__', '#hasOwnProperty', '#today/constructor'].every((h) => { const r = render.route(h); return r.area === 'today' && r.name === 'explore' && render.needs(r.area, r.tab, r.id, r.name).length > 0; }));
+ok('a tab named like an Object property does not throw', ['#world/constructor', '#sharing/__proto__'].every((h) => { const r = render.route(h); return !!r.area && Array.isArray(render.needs(r.area, r.tab, r.id, r.name)); }));
+ok('#bodies and #explore have different tokens', render.tokenOf(render.route('#bodies')) !== render.tokenOf(render.route('#explore')) && render.tokenOf(render.route('#world/graph')) === render.tokenOf(render.route('#world/graph')));
+ok('a view is drawn from the tab cache while the rev holds, and the old card rule is gone', /tabCache\.get\(v\.token, lastRev\)/.test(src) && !/^\.card \{ background: var\(--card\)/m.test(css));
+ok('seven areas in order', render.AREAS.map((a) => a.id).join() === 'today,inbox,world,capture,journal,sharing,settings');
+ok('every area has a label and an icon', render.AREAS.every((a) => a.label && render.icon(a.icon).includes('<svg')));
+ok('typed text survives a refresh', render.keepForm(true, false, true) && render.keepForm(false, true, true) && !render.keepForm(true, true, false));
+ok('a wait shows stage and seconds', render.waitLine('Reading', 12).includes('Reading') && render.waitLine('Reading', 12).includes('12 s'));
+ok('a wait with no stage still shows the seconds', render.waitLine('', 3).includes('3 s'));
+ok('icons take the text colour and are hidden from readers', /aria-hidden="true"/.test(render.icon('inbox')) && render.icon('inbox').includes('currentColor'));
+ok('no inline handlers', !/\son(click|input|change|submit)=/.test(src) && !/\son\w+=/.test(html));
+ok('both themes have the same tokens', tokens(':root').length > 0 && tokens(':root').join() === tokens('[data-theme=dark]').join());
+ok('the page keeps the strings the ship swaps in', html.includes('<link rel="stylesheet" href="/apps/orrery/orrery.css">') && html.includes('<script src="/apps/orrery/orrery.js"></script>'));
+ok('the frame keeps its ids', ['status', 'owner-banner', 'inbox-count', 'dump-count', 'view'].every((i) => html.includes('id="' + i + '"')) && html.includes('<dialog'));
+ok('one dialog element, no second script', (html.match(/<dialog/g) || []).length === 1 && (html.match(/<script/g) || []).length === 1);
+ok('the bottom bar has Today, Inbox, World, Sharing and More', ['today', 'inbox', 'world', 'sharing'].every((a) => html.includes('data-bar="' + a + '"')) && html.includes('data-more'));
+ok('links the ship writes need no address', !/\/apps\/orrery[^'"\s]*#/.test(appHoon + lib) && at('') === 'today||');
+const tabsHtml = render.tabs('sharing', [['spheres', 'Spheres', 2], ['keys', 'Keys', 0]], 'keys');
+ok('tabs mark the current one and link by address', tabsHtml.includes('href="#sharing/spheres"') && /href="#sharing\/keys"[^>]*aria-current="page"/.test(tabsHtml) && !/href="#sharing\/spheres"[^>]*aria-current/.test(tabsHtml));
+ok('tabs show a count only when there is one', tabsHtml.includes('>2<') && !tabsHtml.includes('>0<'));
+ok('tabs escape their labels', !render.tabs('x', [['a', '<i>', 0]], 'a').includes('<i>'));
+const cardHtml = render.card('Late <b>', '<p>x</p>', { icon: 'inbox', right: '<button>go</button>', cls: 'late' });
+ok('a card has a heading, a body and the extras', cardHtml.includes('<h2>') && cardHtml.includes('<p>x</p>') && cardHtml.includes('<button>go</button>') && cardHtml.includes('late') && cardHtml.includes('<svg') && !cardHtml.includes('Late <b>'));
+const dlgHtml = render.dialog('Stop sharing', '<p>They keep what they have.</p>', [{ label: 'Stop', attr: 'data-confirm', danger: true }, { label: 'Cancel', attr: 'data-close' }]);
+ok('a dialog has a title, a body and buttons that carry data attributes', dlgHtml.includes('Stop sharing') && dlgHtml.includes('They keep what they have.') && dlgHtml.includes('data-confirm') && dlgHtml.includes('data-close') && !/\son\w+=/.test(dlgHtml));
+
+// ---- frame: requests per screen, late answers, the cache ----
+const OLD_REQUESTS = { explore: 3, bodies: 1, inbox: 1, spheres: 1, body: 2, dump: 2, settings: 1, keys: 2, sharing: 7 };
+ok('Today loads no more than the old first screen', render.needs('today', '').length <= OLD_REQUESTS.explore);
+ok('every old screen loads no more than it did', Object.keys(OLD_REQUESTS).every((k) => {
+  const r = render.route({ explore: '#explore', bodies: '#bodies', inbox: '#inbox', spheres: '#spheres', body: '#body/thing/x', dump: '#dump', settings: '#settings', keys: '#keys', sharing: '#sharing' }[k]);
+  return render.needs(r.area, r.tab, r.id, r.name).length <= OLD_REQUESTS[k];
+}), Object.keys(OLD_REQUESTS).map((k) => k));
+ok('a body asks for itself by id', render.needs('world', 'thing', 'thing/x', 'body')[0] === '/body/thing/x');
+ok('an unknown screen needs only the state, and the Journal stand-in nothing', render.needs('world', 'x', '', 'nosuch').join() === '/state' && render.needs('journal', 'day').length === 0);
+ok('a late answer for another tab is dropped', !render.isCurrent('world/graph', 'world/map') && render.isCurrent('world/map', 'world/map'));
+ok('an opened tab is drawn from its last answer until rev moves', (() => { const c = render.tabCache; c.put('a', 5, 'x');
+  const same = c.get('a', 5) === 'x', moved = c.get('a', 6) === undefined; c.put('b', 1, 'y'); c.drop('b'); return same && moved && c.get('b', 1) === undefined; })());
+ok('a silent main ship turns writes off', !render.mayWrite(coErr) && render.mayWrite(coDelegate) && !render.mayWrite(coPerm) && render.mayWrite(null) && render.mayWrite(coPrimary));
+const writeBtns = '<p><button data-x="1">save</button></p>';
+ok('mainOnly turns a control off and names the main ship', (() => { const h = render.mainOnly(coDelegate, writeBtns); return h.includes('disabled') && h.includes('~zod') && h.includes('<button'); })());
+ok('mainOnly leaves the main ship alone', render.mainOnly(coPrimary, writeBtns) === writeBtns && render.mainOnly(null, writeBtns) === writeBtns);
+
+// ---- frame: every ship route has a place on the page ----
+const shipRoutes = [...lib.matchAll(/&\(=\('(\w+)' meth\)\s+\?=\(\[%api ([^\]]*?)\s*~\] suffix\)\)/g)]
+  .map((m) => m[1] + ' /' + m[2].trim().split(/\s+/).map((s) => s === '@' ? '@' : s.replace(/^%/, '')).join('/'));
+// one row per route: text the script must hold, or { skip: why }, or { stage: n } for a screen built later.
+// One block per area, so a lane edits only its own rows.
+const COVER = {};
+// ---- COVER: today and inbox ----
+Object.assign(COVER, {
+  'POST /act': { skip: "for agents and keys" },
+  'GET /actions': "'/actions?",
+  'POST /actions/@': "'/actions/' +",
+  'POST /actions/@/refine': "'/refine'",
+  'POST /instruct': "'/instruct'",
+  'POST /generate': "'/generate'",
+  'POST /actions/@/assign': "'/assign'",
+  'POST /actions/@/priority': "'/priority'",
+  'POST /actions/@/snooze': "'/snooze'",
+  'POST /actions/@/due': { stage: 4 },
+});
+// ---- COVER: sharing ----
+Object.assign(COVER, {
+  'POST /share': "'/share'",
+  'DELETE /share/@/@/@': "'/share/' +",
+  'GET /shares': "'/shares'",
+  'POST /accept': "'/accept'",
+  'POST /decline': "'/decline'",
+  'POST /sync': "'/sync'",
+  'POST /clients': "'/clients'",
+  'GET /clients': "'/clients'",
+  'DELETE /clients/@': "'/clients/' +",
+  'GET /location': "'/location'",
+  'POST /sphere-share': "'/sphere-share'",
+  'DELETE /sphere-share/@/@/@': "'/sphere-share/' +",
+  'POST /sphere-accept': "'/sphere-accept'",
+  'POST /private': "'/private'",
+  'GET /pairing': "'/pairing'",
+  'GET /private': "'/private'",
+  'POST /sphere-decline': "'/sphere-decline'",
+  'POST /sphere-leave': "'/sphere-leave'",
+  'POST /leave': "'/leave'",
+  'POST /pairing': "'/pairing'",
+  'POST /location/share': "'/location/share'",
+  'DELETE /location/share/@': "'/location/share/' +",
+  'POST /location/accept': "'/location/accept'",
+  'POST /location/decline': "'/location/decline'",
+  'GET /owners': "'/owners'",
+  'POST /owners': "'/owners'",
+  'DELETE /owners/@': "'/owners/' +",
+  'POST /owners/accept': "'/owners/accept'",
+  'POST /owners/decline': "'/owners/decline'",
+  'POST /owners/leave': "'/owners/leave'",
+});
+// ---- COVER: world ----
+Object.assign(COVER, {
+  'GET /state': "'/state'",
+  'GET /body/@/@': "'/body/' +",
+  'GET /body/@/@/prep': "'/prep'",
+  'GET /radar': "'/radar'",
+  'DELETE /body/@/@': "'/body/' +",
+  'GET /query': "'/query?",
+  'GET /resolve': { skip: "for agents and keys, a name to an id" },
+  'POST /observe': "'/observe'",
+  'POST /retract': "'/retract'",
+  'POST /bodies': { skip: "for agents and keys" },
+  'POST /merge': "'/merge'",
+  'POST /correct': "'/correct'",
+  'GET /corrections': "'/corrections/'",
+  'DELETE /corrections/@': "'/corrections/' +",
+  'GET /watches': { stage: 10 },
+  'PUT /watches': { stage: 10 },
+  'GET /verdicts': { skip: "its answer comes inside GET /explore" },
+  'GET /explore': "'/explore'",
+  'GET /rows': "'/rows?",
+  'GET /world': { skip: "for agents and keys" },
+  'POST /watches': { stage: 10 },
+  'DELETE /watches/@': { stage: 10 },
+});
+// ---- COVER: capture and journal ----
+Object.assign(COVER, {
+  'POST /follow': { skip: "asked by name from a device" },
+  'GET /follow': { stage: 11 },
+  'POST /position': { skip: "comes from a device" },
+  'POST /follow/wake': { stage: 11 },
+  'POST /browsing': { stage: 11 },
+  'GET /browsing': { stage: 11 },
+  'GET /browsing/settings': "'/browsing/settings'",
+  'PUT /browsing/settings': "'/browsing/settings'",
+  'GET /browsing/last': { skip: 'its answer comes inside GET /settings' },
+  'POST /browsing/wake': "'/browsing/wake'",
+  'GET /browsing/page': { stage: 11 },
+  'GET /browsing/recent': { stage: 11 },
+  'POST /browsing/file': { stage: 11 },
+  'POST /browsing/unrelate': { stage: 11 },
+  'POST /browsing/place': { stage: 11 },
+  'GET /brief/last': { skip: 'its answer comes inside GET /settings' },
+  'GET /briefs': { stage: 11 },
+  'GET /briefs/@': { stage: 11 },
+  'GET /reviews': { stage: 11 },
+  'GET /reviews/@': { stage: 11 },
+  'GET /brief/map': "'/brief/map?",
+  'POST /health': { stage: 11 },
+  'GET /health': { stage: 11 },
+  'POST /work': { stage: 11 },
+  'GET /work': { stage: 11 },
+  'GET /review/last': { skip: 'its answer comes inside GET /settings' },
+  'POST /review/wake': "'/review/wake'",
+  'GET /evening/last': { stage: 11 },
+  'GET /weather': { stage: 11 },
+  'POST /brief/wake': "'/brief/wake'",
+  'GET /dumps': "'/dumps'",
+  'GET /dumps/@': "'/dumps/' +",
+  'POST /dump': "'/dump'",
+  'POST /dumps/@/assign': "'/assign'",
+  'POST /dumps/@/retry': "'/retry'",
+  'DELETE /dumps/@': "'/dumps/' +",
+  'GET /brief': { skip: "for agents and keys" },
+});
+// ---- COVER: settings ----
+Object.assign(COVER, {
+  'GET /settings': "'/settings'",
+  'GET /preferences': "'/preferences'",
+  'POST /unalias': "'/unalias'",
+  'PUT /preferences': "'/preferences'",
+  'GET /schema': "'/schema'",
+  'PUT /schema': "'/schema'",
+  'GET /policy': "'/policy'",
+  'PUT /policy': "'/policy'",
+  'GET /rules': "'/rules'",
+  'POST /rules': "'/rules'",
+  'DELETE /rules/@': "'/rules/' +",
+  'POST /pause': "'/pause'",
+  'GET /templates': "'/templates'",
+  'PUT /templates/@': "'/templates/' +",
+  'DELETE /templates/@': "'/templates/' +",
+  'POST /templates/@/apply': "'/apply'",
+  'GET /generator': "'/generator'",
+  'PUT /generator': "'/generator'",
+  'GET /armillary': { skip: "its answer comes inside GET /settings" },
+  'POST /armillary/follow': "'/armillary/follow'",
+  'GET /generator/last': { skip: 'its answer comes inside GET /settings' },
+  'POST /reconcile': "'/reconcile'",
+  'GET /reconcile/last': { skip: 'its answer comes inside GET /settings' },
+  'GET /telegram': "'/telegram'",
+  'PUT /telegram': "'/telegram'",
+  'GET /telegram/last': { skip: 'its answer comes inside GET /settings' },
+  'POST /telegram/webhook': "'/telegram/webhook'",
+  'GET /telegram/webhook': "'/telegram/webhook'",
+  'POST /telegram/wake': "'/telegram/wake'",
+  'GET /chat': "'/chat'",
+  'PUT /chat': "'/chat'",
+  'GET /chat/last': { skip: 'its answer comes inside GET /settings' },
+  'POST /chat/wake': "'/chat/wake'",
+  'GET /chat/peek': { stage: 11 },
+  'GET /version': { skip: "checked by deploy scripts" },
+  'GET /chat/lists': { skip: 'its answer comes inside GET /settings' },
+  'GET /chat/dms': { skip: 'its answer comes inside GET /settings' },
+  'GET /chat/channels': { skip: 'its answer comes inside GET /settings' },
+  'POST /read': { skip: "a reader pushes here" },
+  'DELETE /read/@': { stage: 12 },
+  'GET /travel': "'/travel'",
+  'PUT /travel': "'/travel'",
+  'GET /travel/last': { skip: 'its answer comes inside GET /settings' },
+  'POST /travel/wake': "'/travel/wake'",
+  'GET /read/settings': "'/read/settings'",
+  'PUT /read/settings': "'/read/settings'",
+  'GET /read/last': { skip: 'its answer comes inside GET /settings' },
+  'POST /read/wake': "'/read/wake'",
+  'GET /mail': "'/mail'",
+  'PUT /mail': "'/mail'",
+  'GET /mail/last': { skip: 'its answer comes inside GET /settings' },
+  'POST /mail/wake': "'/mail/wake'",
+  'GET /nudge/last': { skip: 'its answer comes inside GET /settings' },
+  'GET /rhythm': "'/rhythm'",
+  'GET /outdoors': "'/outdoors'",
+  'PUT /outdoors': "'/outdoors'",
+  'POST /geocode/wake': { skip: "a job, woken by the ship" },
+  'GET /search': "'/search'",
+  'PUT /search': "'/search'",
+  'PUT /rhythm': "'/rhythm'",
+  'POST /nudge/wake': { stage: 12 },
+  'GET /exec/last': { skip: 'its answer comes inside GET /settings' },
+  'GET /calendar/last': { skip: 'its answer comes inside GET /settings' },
+  'POST /exec/wake': "'/exec/wake'",
+  'GET /export': "'/export'",
+  'POST /import': "'/import?",
+  'GET /reins': "'/reins'",
+  'PUT /reins': "'/reins'",
+  'POST /reins/test': "'/reins/test'",
+  'POST /reins/wake': { stage: 12 },
+  'GET /reins/work': { stage: 12 },
+  'PUT /reins/work': { stage: 12 },
+  'GET /reins/work/last': { skip: 'its answer comes inside GET /settings' },
+  'GET /calendar/calendars': "'/calendar/calendars'",
+});
+ok('the route list was read', shipRoutes.length === 173, shipRoutes.length);
+ok('every ship route has a row', shipRoutes.filter((r) => !COVER[r]).length === 0, shipRoutes.filter((r) => !COVER[r]));
+ok('no row for a route that is gone', Object.keys(COVER).filter((r) => !shipRoutes.includes(r)).length === 0, Object.keys(COVER).filter((r) => !shipRoutes.includes(r)));
+ok('each covered route is used', Object.entries(COVER).filter(([, v]) => typeof v === 'string' && !src.includes(v)).length === 0, Object.entries(COVER).filter(([, v]) => typeof v === 'string' && !src.includes(v)).map(([k]) => k));
+ok('each row is a text, a skip with a reason, or a stage', Object.values(COVER).every((v) => typeof v === 'string' || (v && (v.skip || Number.isInteger(v.stage)))));
+
+// ---- checks: today and inbox ----
+// ---- checks: sharing ----
+// ---- checks: world ----
+// ---- checks: capture and journal ----
+// ---- checks: settings ----
+
 console.log('ALL OK (' + n + ' checks)');

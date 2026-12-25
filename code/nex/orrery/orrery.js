@@ -1358,11 +1358,153 @@
   }
 
   function seg(id) { return String(id).split('/').map(encodeURIComponent).join('/'); }
-  function route(hash) {
-    var h = String(hash || '').replace(/^#/, '') || 'explore';
-    if (h.indexOf('body/') === 0) return { name: 'body', id: h.slice(5) };
-    return { name: h };
+
+  // ==== the frame ====
+  // The shared pieces every area uses. Each is finished here and one line
+  // says what it is for. The areas below add to their own block and leave
+  // these alone.
+
+  // the seven areas in the order the sidebar and the phone bar show them
+  var AREAS = [
+    { id: 'today', label: 'Today', icon: 'today' },
+    { id: 'inbox', label: 'Inbox', icon: 'inbox' },
+    { id: 'world', label: 'World', icon: 'world' },
+    { id: 'capture', label: 'Capture', icon: 'capture' },
+    { id: 'journal', label: 'Journal', icon: 'journal' },
+    { id: 'sharing', label: 'Sharing', icon: 'share' },
+    { id: 'settings', label: 'Settings', icon: 'gear' },
+  ];
+  // flat one-colour icons, as the path of a 24 box
+  var ICONS = {
+    today: 'M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8',
+    inbox: 'M4 13l3-8h10l3 8v6H4zM4 13h5l1 2h4l1-2h5',
+    world: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
+    capture: 'M12 4v11M8 11l4 4 4-4M4 19h16',
+    journal: 'M6 3h12v18H6zM9 8h6M9 12h6',
+    share: 'M8 12a3 3 0 1 0-6 0 3 3 0 0 0 6 0M22 6a3 3 0 1 0-6 0 3 3 0 0 0 6 0M22 18a3 3 0 1 0-6 0 3 3 0 0 0 6 0M8 11l8-4M8 13l8 4',
+    gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4',
+    back: 'M14 6l-6 6 6 6',
+    search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M16 16l4 4',
+    person: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4 21c1-5 4-6 8-6s7 1 8 6',
+    place: 'M12 21c5-6 7-8 7-11a7 7 0 0 0-14 0c0 3 2 5 7 11M12 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4',
+    thing: 'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8',
+    org: 'M5 21V4h9v17M14 10h5v11M8 8h3M8 12h3M8 16h3',
+    situation: 'M5 21V4h13l-3 4 3 4H5',
+    activity: 'M5 12a7 7 0 0 1 12-5l2 2M19 5v4h-4M19 12a7 7 0 0 1-12 5l-2-2M5 19v-4h4',
+    note: 'M6 3h9l4 4v14H6zM9 12h6M9 16h6',
+    sphere: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M4 12c3 3 13 3 16 0',
+    plus: 'M12 5v14M5 12h14',
+    car: 'M4 16v-4l2-5h12l2 5v4zM7 16v2M17 16v2M4 12h16',
+    cloud: 'M7 18a4 4 0 0 1 0-8 5 5 0 0 1 10 0 4 4 0 0 1 0 8z',
+    clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 8v4l3 2',
+    moon: 'M20 14A8 8 0 1 1 10 4a7 7 0 0 0 10 10',
+    eye: 'M2 12c4-8 16-8 20 0-4 8-16 8-20 0M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
+    key: 'M8 11a4 4 0 1 0 0 8 4 4 0 0 0 0-8M11 12l8-8M16 7l3 3',
+    spark: 'M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z',
+    rule: 'M5 6h14M5 12h14M5 18h8',
+    box: 'M4 7h16v13H4zM4 7l2-3h12l2 3M10 11h4',
+    code: 'M8 7l-5 5 5 5M16 7l5 5-5 5',
+    job: 'M4 12h4l2-6 4 12 2-6h4',
+    check: 'M5 12l5 5 9-10',
+    more: 'M5 12h.01M12 12h.01M19 12h.01',
+    x: 'M6 6l12 12M18 6L6 18',
+  };
+  // icon(name): inline svg in the text colour, hidden from readers
+  function icon(name) {
+    return '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"><path d="' + esc(ICONS[name] || ICONS.more) + '"/></svg>';
   }
+  // the registries each area fills in its own block below. SCREEN: the old
+  // view name a tab opens. TABS: the tab list, as [slug, label, count] rows
+  // or a function of the state that returns them. NEEDS: the GET paths a
+  // screen loads, by view name. DRAW (app half): draws a screen.
+  // (maps without a prototype, so an address such as #constructor is unknown)
+  var SCREEN = Object.create(null), TABS = Object.create(null), NEEDS = Object.create(null);
+  // the first tab of an area, when the address names none
+  function dict(o) { return Object.assign(Object.create(null), o); }
+  var FIRST_TAB = dict({ today: '', inbox: '', world: 'everything', capture: 'dump', journal: 'day', sharing: 'spheres', settings: 'assistant' });
+  // the addresses the page used before the overhaul, and where each now opens
+  var OLD_ADDRESS = dict({
+    explore: ['world', 'everything'], bodies: ['world', 'everything'], dump: ['capture', 'dump'],
+    spheres: ['sharing', 'spheres'], sharing: ['sharing', 'spheres'], keys: ['sharing', 'keys'],
+  });
+  // route(hash) -> { area, tab, name, id }. name is the old view name, for
+  // the screens not yet redone. An address nobody knows opens Today.
+  function route(hash) {
+    var h = String(hash || '').replace(/^#/, '');
+    if (h.indexOf('body/') === 0) { var bid = h.slice(5); return { area: 'world', tab: bid.split('/')[0], name: 'body', id: bid }; }
+    if (OLD_ADDRESS[h]) return { area: OLD_ADDRESS[h][0], tab: OLD_ADDRESS[h][1], name: h, id: '' };
+    var p = h.split('/'), area = p[0];
+    if (!AREAS.some(function (a) { return a.id === area; })) area = 'today';
+    var tab = area === 'today' || area !== p[0] ? '' : (p[1] || FIRST_TAB[area]), id = '';
+    // a sphere's own page: sharing/sphere/<sphere id>/<tab>
+    if (area === 'sharing' && p[1] === 'sphere' && p.length >= 4) { tab = p[p.length - 1]; id = p.slice(2, -1).join('/'); }
+    return { area: area, tab: tab, name: SCREEN[area](tab, id), id: id };
+  }
+  // needs(area, tab, id, name) -> the GET paths that screen loads. fetchView
+  // loads these and nothing else, so this is also the cost of a screen.
+  function needs(area, tab, id, name) {
+    var f = NEEDS[name || SCREEN[area](tab, id)];
+    return f ? f(id, tab) : ['/state'];
+  }
+  // the tabs of an area, as rows; counts may come from the state
+  function tabList(area, state) {
+    var t = TABS[area] || [];
+    return typeof t === 'function' ? t(state) : t;
+  }
+  // tabs(area, list, current): the tab bar, one link a row of [slug, label, count]
+  function tabs(area, list, current) {
+    return (list || []).map(function (t) {
+      return '<a href="#' + esc(area) + '/' + esc(t[0]) + '"' + (t[0] === current ? ' aria-current="page"' : '') + '>' + esc(t[1]) +
+        (t[2] ? ' <span class="count">' + esc(String(t[2])) + '</span>' : '') + '</a>';
+    }).join('');
+  }
+  // card(title, body, opts): a titled box. opts: icon, right (html at the
+  // head's end), cls, id. title is escaped, body and right are html.
+  function card(title, body, opts) {
+    opts = opts || {};
+    return '<section class="card' + (opts.cls ? ' ' + esc(opts.cls) : '') + '"' + (opts.id ? ' id="' + esc(opts.id) + '"' : '') + '><header>' +
+      (opts.icon ? icon(opts.icon) : '') + '<h2>' + esc(title) + '</h2>' + (opts.right ? '<span class="r">' + opts.right + '</span>' : '') + '</header>' + body + '</section>';
+  }
+  // dialog(title, body, buttons): what goes inside the one native dialog.
+  // buttons are { label, attr, danger }: attr is a data attribute the click
+  // handler reads, such as 'data-confirm'. A button with data-close closes.
+  function dialog(title, body, buttons) {
+    return '<h2 id="dlg-title">' + esc(title) + '</h2><div class="dlg-body">' + body + '</div><div class="dlg-btns">' +
+      (buttons || []).map(function (b) {
+        return '<button type="button" class="' + (b.danger ? 'danger' : '') + '" ' + esc(b.attr || 'data-close') + '="1">' + esc(b.label) + '</button>';
+      }).join('') + '</div>';
+  }
+  // waitLine(stage, seconds): what a press shows at once. A stage is named
+  // only when the page knows it, else it says Working.
+  function waitLine(stage, seconds) {
+    return '<p class="wait" role="status"><span class="wait-dot" aria-hidden="true"></span>' + esc(stage || 'Working') + '. ' + esc(String(Math.max(0, Math.floor(seconds || 0)))) + ' s</p>';
+  }
+  // keepForm(dirty, editing, sameAddress): the one question a refresh asks
+  // before it draws. Unsaved text on the screen being drawn is kept.
+  function keepForm(dirty, editing, sameAddress) { return !!((dirty || editing) && sameAddress); }
+  // isCurrent(token, now): an answer whose token is no longer the address
+  // on screen is late and is dropped
+  function isCurrent(token, now) { return token === now; }
+  // tabCache: the last answer of a tab, good while the state's rev stays
+  var tabCache = (function () {
+    var held = Object.create(null);
+    return {
+      get: function (key, rev) { var h = held[key]; return h && h.rev === rev ? h.value : undefined; },
+      put: function (key, rev, value) { held[key] = { rev: rev, value: value }; },
+      drop: function (key) { delete held[key]; },
+      clear: function () { held = Object.create(null); },
+    };
+  })();
+  // mayWrite(owners): false on a co-owner ship whose main ship is silent
+  function mayWrite(ow) { return !(ow && ow.mode === 'delegate' && (ow.error || ow.permission_wait)); }
+  // mainOnly(owners, html): on a co-owner ship, turns every control in html
+  // off and says that the main ship does it; the main ship's html is left
+  function mainOnly(ow, h) {
+    if (!ow || ow.mode !== 'delegate') return h;
+    return String(h).replace(/<(button|input|select|textarea)(?=[\s>])/g, '<$1 disabled') +
+      '<p class="muted">Only the main ship <code>' + esc(ow.primary || '') + '</code> can do this.</p>';
+  }
+
   // one block of the raw beacon stream: only its "event:" and "data:"
   // lines carry anything
   function sseEvent(block) {
@@ -1708,12 +1850,62 @@
 
   var render = {
     phase: phase,
+    // the frame
+    AREAS: AREAS, icon: icon, tabs: tabs, tabList: tabList, card: card, dialog: dialog, waitLine: waitLine, keepForm: keepForm, isCurrent: isCurrent, tokenOf: tokenOf, tabCache: tabCache, mayWrite: mayWrite, mainOnly: mainOnly, needs: needs,
     explore: explore, searchCard: searchCard, searchResults: searchResults, prepCard: prepCard, radarCard: radarCard, needsLook: needsLook, exploreTable: exploreTable, exploreRows: exploreRows, partsCard: partsCard, exploreFilter: exploreFilter,
     factsCard: factsCard, factsRows: factsRows, factsQuery: factsQuery,
     bodies: bodies, body: body, inbox: inbox, settings: settings, keys: keys, spheres: spheres, locationCard: locationCard, pairingCard: pairingCard, browsingCard: browsingCard, transferCard: transferCard, ownersCard: ownersCard, ownerBanner: ownerBanner, importPreview: importPreview, byWho: byWho, sharing: sharing, bodySharingCard: bodySharingCard, forWhom: forWhom, assignBox: assignBox,
     personPicker: personPicker, matchScore: matchScore, pickMatches: pickMatches, pickList: pickList, payloadLine: payloadLine, namedText: namedText, esc: esc, fmtValue: fmtValue,
     seg: seg, route: route, sseEvent: sseEvent, graphOf: graphOf, nodePane: nodePane, edgePane: edgePane, dupesOf: dupesOf, tidyCard: tidyCard, prefsCard: prefsCard, rulesCard: rulesCard, templatesCard: templatesCard, reinsCard: reinsCard, dumpView: dumpView, dumpLists: dumpLists, qualityCard: qualityCard, correctionsCard: correctionsCard, instructBox: instructBox, notTrue: notTrue,
   };
+  // ==== areas, drawing half ====
+  // One block for each area. The lane that fills an area edits only its own
+  // block: the drawing functions it adds (pure, they take data and return
+  // html), its SCREEN, TABS and NEEDS entries, and its exports. Functions
+  // that were already here stay where they are and are exported above.
+
+  // ---- area: today and inbox ----
+  SCREEN.today = function () { return 'explore'; };
+  SCREEN.inbox = function () { return 'inbox'; };
+  TABS.today = [];
+  TABS.inbox = [];
+  // the explorer is Today until Today is built: the state, every action, the records
+  NEEDS.explore = function () { return ['/state', '/actions?status=all', '/explore']; };
+  NEEDS.inbox = function () { return ['/state']; };
+  Object.assign(render, {});
+
+  // ---- area: sharing ----
+  // the spheres list and the keys page have their own screens; the other
+  // tabs open the combined sharing page, which holds the rest
+  SCREEN.sharing = function (tab) { return tab === 'spheres' ? 'spheres' : tab === 'keys' ? 'keys' : 'sharing'; };
+  TABS.sharing = [['spheres', 'Spheres'], ['single', 'Everything else'], ['keys', 'Keys']];
+  NEEDS.spheres = function () { return ['/state']; };
+  NEEDS.keys = function () { return ['/clients', '/schema']; };
+  NEEDS.sharing = function () { return ['/state', '/shares', '/location', '/pairing', '/policy', '/private', '/owners']; };
+  Object.assign(render, {});
+
+  // ---- area: world ----
+  SCREEN.world = function (tab) { return tab === 'graph' || tab === 'tidy' ? 'bodies' : 'explore'; };
+  TABS.world = [['everything', 'Everything'], ['graph', 'Graph']];
+  NEEDS.bodies = function () { return ['/state']; };
+  NEEDS.body = function (id) { return ['/body/' + seg(id), '/state']; };
+  Object.assign(render, {});
+
+  // ---- area: capture and journal ----
+  SCREEN.capture = function () { return 'dump'; };
+  SCREEN.journal = function () { return 'journal'; };
+  TABS.capture = [];
+  TABS.journal = [];
+  NEEDS.dump = function () { return ['/dumps', '/state']; };
+  NEEDS.journal = function () { return []; };
+  Object.assign(render, {});
+
+  // ---- area: settings ----
+  SCREEN.settings = function () { return 'settings'; };
+  TABS.settings = [];
+  NEEDS.settings = function () { return ['/settings']; };
+  Object.assign(render, {});
+
   if (typeof module !== 'undefined' && module.exports) { module.exports = render; }
   if (typeof document === 'undefined') { return; }
 
@@ -2023,6 +2215,7 @@
   var pendingImport = null;
 
   function renderOwnerChrome(ow) {
+    var could = mayWrite(ownerInfo);
     ownerInfo = ow || null;
     if (ownerBadgeEl) {
       if (ow && ow.mode === 'delegate' && ow.primary) {
@@ -2039,12 +2232,14 @@
       ownerBannerEl.className = 'owner-banner' + (bn.warn ? ' warn' : '');
       ownerBannerEl.hidden = !bn.html;
     }
+    applyWriteState();
+    if (!could && mayWrite(ownerInfo)) refresh();
   }
   function loadOwners() {
     return api('/owners').then(function (ow) { renderOwnerChrome(ow); return ow; }).catch(function () { return ownerInfo; });
   }
   function resetAfterModeChange() {
-    lastState = null; lastRev = null; seen = {}; extrasHeld = null; extrasAt = 0; dirty = false;
+    lastState = null; lastRev = null; seen = {}; extrasHeld = null; extrasAt = 0; extrasP = null; dirty = false; tabCache.clear();
   }
 
   function say(msg, bad) { statusEl.textContent = msg; statusEl.className = 'status' + (bad ? ' bad' : ''); }
@@ -2070,11 +2265,12 @@
   // request costs the owner's ship seconds). Settings and keys are never
   // drawn from it: their forms save whole documents, and a stale one
   // saved would undo a newer change.
-  var refreshing = false, again = false, drawn = '', seen = Object.create(null), lastState = null;
+  var refreshing = false, again = false, drawn = '', seen = Object.create(null), seenAt = Object.create(null), lastState = null;
+  // tokenOf(route): the address down to the tab and the old view name, which a late answer is checked against
+  function tokenOf(r) { return r.area + '/' + r.tab + '/' + (r.id || '') + '/' + r.name; }
   function viewNow() {
-    var r = route(location.hash);
-    var name = r.name === 'body' || r.name === 'inbox' || r.name === 'dump' || r.name === 'settings' || r.name === 'keys' || r.name === 'spheres' || r.name === 'sharing' || r.name === 'explore' ? r.name : 'bodies';
-    return { r: r, name: name, here: name + ' ' + (r.id || ''), cached: name !== 'settings' && name !== 'keys' && name !== 'sharing' && name !== 'dump' };
+    var r = route(location.hash), name = r.name;
+    return { r: r, name: name, here: name + ' ' + (r.id || ''), token: tokenOf(r), cached: name !== 'settings' && name !== 'keys' && name !== 'sharing' && name !== 'dump' && name !== 'journal' };
   }
   function updateDumpBadge(dumps) {
     if (!dumpCountEl || !Array.isArray(dumps)) return;
@@ -2104,41 +2300,24 @@
       }).catch(function () {});
     }, 3000);
   }
-  // one view drawn from its answer, through show, which may hold it
+  // one view drawn from its answer, through show, which may hold it. Each
+  // area draws its own screens: DRAW[area](v, d, show), set in the area's
+  // block at the end of the app. d is the list of answers needs() asked for,
+  // or the one answer when it asked for one.
+  var DRAW = {};
   function drawView(v, d, show) {
     if (v.name !== 'bodies') unmountGraph();
     if (v.name !== 'settings') pendingImport = null;
     if (v.name !== 'dump' && dumpPollTimer) { clearTimeout(dumpPollTimer); dumpPollTimer = null; }
-    if (v.name === 'body') { var drewBody = show(body(d[0], d[1])); if (drewBody) { fillBodySharing(); fillBodyPrep(); } return drewBody; }
-    if (v.name === 'sharing') return show(sharing(d[0], d[1], d[2], d[3], d[4], d[5], d[6]));
-    if (v.name === 'inbox') return show(inbox(openActions(d), d));
-    if (v.name === 'dump') { var drewD = show(dumpView(d[0], d[1])); if (drewD) { updateDumpBadge(d[0]); scheduleDumpPoll(d[0]); } return drewD; }
-    if (v.name === 'settings') {
-      var l = d.chat_lists || {};
-      var drew = show(settings(d.schema, d.policy, d.generator, d.generator_last, d.reconcile_last, d.telegram, d.telegram_last, d.exec_last, d.chat, d.chat_last, l.dms, l.channels, d.calendar_last, d.mail, d.mail_last, d.brief_last, d.read, d.read_last, d.reasons, d.tally, d.corrections, d.travel, d.travel_last,
-        { owners: ownerInfo, review: d.review_last, healthDays: d.health_days, health: d.health_last, work: d.work_last, nudge: d.nudge_last, rhythm: d.rhythm, outdoors: d.outdoors, weather: d.weather_last, parks: d.parks_last, search: d.search, searchLast: d.search_last, armillary: d.armillary, browsing: d.browsing, browsingLast: d.browsing_last, browsingInterests: d.browsing_interests }));
-      if (drew) { fillCalendars(); fillTemplates(); fillReins(); }
-      return drew;
-    }
-    if (v.name === 'keys') return show(keys(d[0], d[1], minted, ownerInfo));
-    if (v.name === 'spheres') { var shown = show(spheres(d)); if (shown) fillPairing(); return shown; }
-    if (v.name === 'explore') { var ex = d[1][1] || {}; var drewEx = show(explore(d[0], d[1][0], exploreRec(ex), ex.verdicts || {}, undefined, factsHeld)); if (drewEx) fillRadar(); return drewEx; }
-    // the graph drawn already takes the new state in place: a redraw
-    // would drop the hand on it and the find box's words
-    if (drawn === v.here && document.getElementById('graph')) {
-      var count = view.querySelector('h1 .muted'), tidy = document.getElementById('tidy');
-      if (count) count.textContent = String((d.bodies || []).length);
-      if (tidy) tidy.outerHTML = tidyCard(d, tidy.open, tidyGone);
-      mountGraph(d);
-      return true;
-    }
-    if (show(bodies(d, tidyGone))) mountGraph(d);
-    return true;
+    var f = DRAW[v.r.area];
+    return f ? f(v, d, show) : show('<p class="muted">Nothing here yet.</p>');
   }
   // a move to a view seen before draws it from what was seen, at once
   function drawSeen(v) {
     if (v.here === drawn || !v.cached || !seen[v.here]) return;
-    drawView(v, seen[v.here], function (html) { view.innerHTML = html; drawn = v.here; return true; });
+    // the tab cache answers while its rev holds; else the last answer seen
+    var held = tabCache.get(v.token, lastRev);
+    drawView(v, held === undefined ? seen[v.here] : held, function (html) { view.innerHTML = html; drawn = v.here; return true; });
   }
   // the state: with the rev drawn already the ship answers "same" when
   // nothing moved since, and the state already held stands
@@ -2151,10 +2330,13 @@
   // a week of verdicts, the trail), read at most every five minutes: the
   // beacon moves on every fact, and each request costs the ship seconds
   var EXTRAS_MS = 300000;
-  var extrasHeld = null, extrasAt = 0;
+  var extrasHeld = null, extrasAt = 0, extrasP = null;
   function exploreExtras() {
     if (extrasHeld && Date.now() - extrasAt < EXTRAS_MS) return Promise.resolve(extrasHeld);
-    return Promise.all([api('/actions?status=all'), api('/explore')]).then(function (d) { extrasHeld = d; extrasAt = Date.now(); return d; });
+    // both paths ask here, and a pair already out is shared
+    if (extrasP) return extrasP;
+    extrasP = Promise.all([api('/actions?status=all'), api('/explore')]).then(function (d) { extrasP = null; extrasHeld = d; extrasAt = Date.now(); return d; }, function (e) { extrasP = null; throw e; });
+    return extrasP;
   }
   function exploreRec(ex) { return Object.assign({}, ex.records || {}, { trail: ex.trail || {} }); }
   // the facts card's last answer, and a new one asked for on a press
@@ -2174,10 +2356,11 @@
   }
   function refresh(force) {
     var v = viewNow();
+    drawChrome(v.r);
     if (v.name !== 'keys') minted = null;
     // an answer still out for another view does not hold a move
     if (refreshing) { again = true; drawSeen(v); return; }
-    if (editing() && !force) { say('not refreshed: a form holds unsaved changes'); return; }
+    if (keepForm(dirty, fieldFocused(), v.here === drawn) && !force) { say('not refreshed: a form holds unsaved changes'); return; }
     refreshing = true;
     // the fetches take seconds on a busy ship, and the owner may start
     // typing meanwhile: what was typed on this same view outlives the
@@ -2187,17 +2370,25 @@
       if ((edits !== mark || graphView.touching) && v.here === drawn) { held = true; say('not refreshed: a form holds unsaved changes'); return false; }
       view.innerHTML = html; drawn = v.here; return true;
     }
-    // one request a view: the state carries the open actions, /settings
-    // every document the settings page shows, and a body's page takes
-    // its names from the last state read when there is one
+    // the paths come from needs(): the state carries the open actions,
+    // /settings every document the settings page shows, and a body's page
+    // takes its names from the last state read when there is one. The
+    // sharing page lets any one of its reads fail and draws the rest.
+    var SOFT = { '/shares': {}, '/location': {}, '/pairing': [], '/policy': {}, '/private': [] };
+    function load(path) {
+      if (path === '/state') {
+        if (v.name === 'body' || v.name === 'dump') return lastState ? Promise.resolve(lastState) : api('/state');
+        if (v.name === 'sharing') return lastState ? Promise.resolve(lastState) : api('/state').catch(function () { return null; });
+        return freshState();
+      }
+      if (path === '/actions?status=all') return exploreExtras().then(function (x) { return x[0]; });
+      if (path === '/explore') return exploreExtras().then(function (x) { return x[1]; });
+      if (path === '/owners') return loadOwners();
+      var p = api(path);
+      return v.name === 'sharing' && SOFT[path] !== undefined ? p.catch(function () { return SOFT[path]; }) : p;
+    }
     function fetchView() {
-      if (v.name === 'body') return Promise.all([api('/body/' + seg(v.r.id)), lastState ? Promise.resolve(lastState) : api('/state')]);
-      if (v.name === 'dump') return Promise.all([api('/dumps'), lastState ? Promise.resolve(lastState) : api('/state')]);
-      if (v.name === 'settings') return api('/settings');
-      if (v.name === 'keys') return Promise.all([api('/clients'), api('/schema')]);
-      if (v.name === 'sharing') return Promise.all([lastState ? Promise.resolve(lastState) : api('/state').catch(function () { return null; }), api('/shares').catch(function () { return {}; }), api('/location').catch(function () { return {}; }), api('/pairing').catch(function () { return []; }), api('/policy').catch(function () { return {}; }), api('/private').catch(function () { return []; }), loadOwners()]);
-      if (v.name === 'explore') return Promise.all([freshState(), exploreExtras()]);
-      return freshState();
+      return Promise.all(needs(v.r.area, v.r.tab, v.r.id, v.name).map(load)).then(function (r) { return r.length === 1 ? r[0] : r; });
     }
     drawSeen(v);
     var before = lastState && lastState.rev;
@@ -2219,13 +2410,21 @@
         // the state answers the bodies, inbox and spheres views alike
         seen['bodies '] = s; seen['inbox '] = s; seen['spheres '] = s;
       }
-      seen[v.here] = d;
+      seen[v.here] = d; seenAt[v.here] = Date.now();
+      tabCache.put(v.token, lastRev, d);
       // the owner moved on while it was out: kept, not drawn over the
-      // view they are on
-      if (viewNow().here !== v.here || again) { if (!held) { say(pending); pending = ''; } return; }
+      // screen or tab they are on
+      if (!isCurrent(v.token, viewNow().token) || again) { if (!held) { say(pending); pending = ''; } return; }
       drawView(v, d, show);
+      applyWriteState();
       if (!held) { say(pending); pending = ''; }
-    }).catch(function (e) { say(String(e.message || e), true); loadOwners(); });
+    }).catch(function (e) {
+      // a co-owner ship whose main ship is silent keeps the last answer
+      // on screen, says how old it is, and turns writes off
+      var old = seen[v.here] && drawn === v.here && ownerInfo && ownerInfo.mode === 'delegate';
+      say(String(e.message || e) + (old ? '. Showing the answer from ' + ageWords(Date.now() - (seenAt[v.here] || Date.now())) + ' ago, and nothing can be saved until the main ship answers' : ''), true);
+      loadOwners().then(applyWriteState);
+    });
     p.then(function () { refreshing = false; if (again) { again = false; refresh(); } });
   }
   // a tidy move shows at once: its button says what is under way, and once
@@ -3456,11 +3655,13 @@
       redrawExplore(false);
     }
   });
-  function editing() {
-    if (dirty || graphView.touching) return true;
+  // a field has focus, or the hand is on the graph
+  function fieldFocused() {
+    if (graphView.touching) return true;
     var el = document.activeElement;
     return !!(el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') && view.contains(el));
   }
+  function editing() { return keepForm(dirty, fieldFocused(), true); }
   function bumped() {
     if (editing()) return;
     clearTimeout(timer);
@@ -3556,6 +3757,127 @@
       }
     });
   }
+  // ==== the frame, app half ====
+  // theme: follows the browser until the person picks one, then kept
+  function themeNow() {
+    return document.documentElement.getAttribute('data-theme') || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  }
+  (function () {
+    try { var t = localStorage.getItem('orrery-theme'); if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+  })();
+  Array.prototype.forEach.call(document.querySelectorAll('[data-icon]'), function (el) { el.innerHTML = icon(el.dataset.icon); });
+  // the sidebar and the phone bar mark the area on screen; the tab bar shows its tabs
+  var tabsEl = document.getElementById('tabs'), moreEl = document.getElementById('more'), dlgEl = document.getElementById('dlg');
+  function drawChrome(r) {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-area], [data-bar]'), function (a) {
+      if ((a.dataset.area || a.dataset.bar) === r.area) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
+    var list = tabList(r.area, lastState);
+    if (tabsEl) { tabsEl.innerHTML = tabs(r.area, list, r.tab); tabsEl.hidden = !list.length; }
+    var a = AREAS.filter(function (x) { return x.id === r.area; })[0];
+    document.title = (a ? a.label + ' \u00b7 ' : '') + 'orrery';
+    if (moreEl) { moreEl.hidden = true; }
+  }
+  // how old an answer is, in words
+  function ageWords(ms) {
+    var m = Math.round(ms / 60000);
+    return m < 1 ? 'under a minute' : m === 1 ? 'a minute' : m < 90 ? m + ' minutes' : Math.round(m / 60) + ' hours';
+  }
+  // on a co-owner ship whose main ship is silent, every control that writes is off
+  function applyWriteState() {
+    if (mayWrite(ownerInfo)) return;
+    Array.prototype.forEach.call(view.querySelectorAll('button'), function (b) { if (!isFilterControl(b)) b.disabled = true; });
+  }
+  // openDialog(title, body, buttons): the one native dialog; it holds focus and closes on Escape
+  function openDialog(title, body, buttons) {
+    dlgEl.innerHTML = dialog(title, body, buttons);
+    if (!dlgEl.open) dlgEl.showModal();
+  }
+  function closeDialog() { if (dlgEl.open) dlgEl.close(); }
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest && e.target.closest('button');
+    if (t && t.dataset.themeToggle) {
+      var next = themeNow() === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      try { localStorage.setItem('orrery-theme', next); } catch (err) {}
+    } else if (t && t.dataset.more) {
+      moreEl.hidden = !moreEl.hidden;
+      t.setAttribute('aria-expanded', String(!moreEl.hidden));
+    } else if (t && t.dataset.close && dlgEl.contains(t)) {
+      closeDialog();
+    } else if (moreEl && !moreEl.hidden && !(e.target.closest && e.target.closest('#more'))) {
+      moreEl.hidden = true;
+    }
+  });
+
+  // ==== areas, app half ====
+  // One block for each area, with its DRAW entry (draws a screen from its
+  // answers) and its click handlers. The lane that fills an area edits only
+  // its own block. A click handler listens on view and checks its own
+  // data attributes, as the handlers above do.
+
+  // ---- area: today and inbox ----
+  // Today is the explorer until the Today screen is built
+  DRAW.today = function (v, d, show) { return drawExplore(v, d, show); };
+  DRAW.inbox = function (v, d, show) { return show(inbox(openActions(d), d)); };
+  // clicks: today and inbox
+
+  // ---- area: sharing ----
+  DRAW.sharing = function (v, d, show) {
+    if (v.name === 'sharing') return show(sharing(d[0], d[1], d[2], d[3], d[4], d[5], d[6]));
+    if (v.name === 'keys') return show(keys(d[0], d[1], minted, ownerInfo));
+    var shown = show(spheres(d));
+    if (shown) fillPairing();
+    return shown;
+  };
+  // clicks: sharing
+
+  // ---- area: world ----
+  function drawExplore(v, d, show) {
+    var ex = d[2] || {};
+    var drewEx = show(explore(d[0], d[1], exploreRec(ex), ex.verdicts || {}, undefined, factsHeld));
+    if (drewEx) fillRadar();
+    return drewEx;
+  }
+  DRAW.world = function (v, d, show) {
+    if (v.name === 'body') { var drewBody = show(body(d[0], d[1])); if (drewBody) { fillBodySharing(); fillBodyPrep(); } return drewBody; }
+    if (v.name === 'explore') return drawExplore(v, d, show);
+    // the graph drawn already takes the new state in place: a redraw
+    // would drop the hand on it and the find box's words
+    if (drawn === v.here && document.getElementById('graph')) {
+      var count = view.querySelector('h1 .muted'), tidy = document.getElementById('tidy');
+      if (count) count.textContent = String((d.bodies || []).length);
+      if (tidy) tidy.outerHTML = tidyCard(d, tidy.open, tidyGone);
+      mountGraph(d);
+      return true;
+    }
+    if (show(bodies(d, tidyGone))) mountGraph(d);
+    return true;
+  };
+  // clicks: world
+
+  // ---- area: capture and journal ----
+  DRAW.capture = function (v, d, show) {
+    var drewD = show(dumpView(d[0], d[1]));
+    if (drewD) { updateDumpBadge(d[0]); scheduleDumpPoll(d[0]); }
+    return drewD;
+  };
+  // the briefs and reviews are cards on Settings until Journal is built
+  DRAW.journal = function (v, d, show) {
+    return show('<h1>Journal</h1><p class="muted">The briefs and reviews are on <a href="#settings">Settings</a> for now.</p>');
+  };
+  // clicks: capture and journal
+
+  // ---- area: settings ----
+  DRAW.settings = function (v, d, show) {
+    var l = d.chat_lists || {};
+    var drew = show(settings(d.schema, d.policy, d.generator, d.generator_last, d.reconcile_last, d.telegram, d.telegram_last, d.exec_last, d.chat, d.chat_last, l.dms, l.channels, d.calendar_last, d.mail, d.mail_last, d.brief_last, d.read, d.read_last, d.reasons, d.tally, d.corrections, d.travel, d.travel_last,
+      { owners: ownerInfo, review: d.review_last, healthDays: d.health_days, health: d.health_last, work: d.work_last, nudge: d.nudge_last, rhythm: d.rhythm, outdoors: d.outdoors, weather: d.weather_last, parks: d.parks_last, search: d.search, searchLast: d.search_last, armillary: d.armillary, browsing: d.browsing, browsingLast: d.browsing_last, browsingInterests: d.browsing_interests }));
+    if (drew) { fillCalendars(); fillTemplates(); fillReins(); }
+    return drew;
+  };
+  // clicks: settings
+
   loadOwners().then(function () { refresh(true); });
   api('/dumps').then(updateDumpBadge).catch(function () {});
   stream();

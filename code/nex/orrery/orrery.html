@@ -8,23 +8,43 @@
 <link rel="stylesheet" href="/apps/orrery/orrery.css">
 </head>
 <body>
-<header>
-  <a class="brand" href="#explore">orrery</a>
-  <nav>
-    <a href="#explore">Explore</a>
-    <a href="#bodies">Bodies</a>
-    <a href="#inbox">Inbox <span id="inbox-count" class="count"></span></a>
-    <a href="#dump">Dump <span id="dump-count" class="count"></span></a>
-    <a href="#spheres">Spheres</a>
-    <a href="#sharing">Sharing</a>
-    <a href="#keys">Keys</a>
-    <a href="#settings">Settings</a>
-  </nav>
-  <a id="owner-badge" class="owner-badge" href="#sharing" hidden></a>
-  <span id="status" class="status" role="status" aria-live="polite"></span>
-</header>
-<div id="owner-banner" class="owner-banner" hidden></div>
-<main id="view"><p class="muted">Loading.</p></main>
+<div class="shell">
+  <aside class="side">
+    <a class="brand" href="#today">orrery</a>
+    <nav id="areas" aria-label="Areas">
+      <a href="#today" data-area="today"><span data-icon="today"></span>Today</a>
+      <a href="#inbox" data-area="inbox"><span data-icon="inbox"></span>Inbox <span id="inbox-count" class="count"></span></a>
+      <a href="#world" data-area="world"><span data-icon="world"></span>World</a>
+      <a href="#capture" data-area="capture"><span data-icon="capture"></span>Capture <span id="dump-count" class="count"></span></a>
+      <a href="#journal" data-area="journal"><span data-icon="journal"></span>Journal</a>
+      <a href="#sharing" data-area="sharing"><span data-icon="share"></span>Sharing</a>
+      <a href="#settings" data-area="settings"><span data-icon="gear"></span>Settings</a>
+    </nav>
+    <div class="side-foot">
+      <a id="owner-badge" class="owner-badge" href="#sharing" hidden></a>
+      <button type="button" data-theme-toggle="1" aria-label="Switch between light and dark">Theme</button>
+    </div>
+  </aside>
+  <div class="col">
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+    <div id="owner-banner" class="owner-banner" hidden></div>
+    <nav id="tabs" class="tabs" aria-label="Tabs" hidden></nav>
+    <main id="view"><p class="muted">Loading.</p></main>
+  </div>
+</div>
+<nav id="phonebar" class="phonebar" aria-label="Main">
+  <a href="#today" data-bar="today"><span data-icon="today"></span>Today</a>
+  <a href="#inbox" data-bar="inbox"><span data-icon="inbox"></span>Inbox</a>
+  <a href="#world" data-bar="world"><span data-icon="world"></span>World</a>
+  <a href="#sharing" data-bar="sharing"><span data-icon="share"></span>Sharing</a>
+  <button type="button" class="more" data-more="1" aria-expanded="false" aria-controls="more"><span data-icon="more"></span>More</button>
+</nav>
+<div id="more" class="more-list" hidden>
+  <a href="#capture" data-bar="capture"><span data-icon="capture"></span>Capture</a>
+  <a href="#journal" data-bar="journal"><span data-icon="journal"></span>Journal</a>
+  <a href="#settings" data-bar="settings"><span data-icon="gear"></span>Settings</a>
+</div>
+<dialog id="dlg" aria-labelledby="dlg-title"></dialog>
 <script src="/apps/orrery/orrery.js"></script>
 </body>
 </html>
