@@ -1370,14 +1370,20 @@
   ::  the executor find the person
   into(aliases als, ship ?~(ship.into ship.from ship.into))
 ::  +move-rows: from's rows re-subjected onto into, those into does not
-::  already hold. A copy with an id already there is left as it is.
+::  already hold. A copy with an id already there is left as it is. A
+::  sphere's twin stays behind: the merge ends the follow it stands for,
+::  and a twin with no follow says the host stopped sharing.
 ::
 ++  move-rows
   |=  [src=(list row) dst=(list row) into=bid]
   ^-  (list row)
   =/  held=(set @ta)  (sy (turn dst |=(r=row id.r)))
   %+  skim  (turn src |=(r=row (resubject r into)))
-  |=(r=row &(!(~(has in held) id.r) !=(`into (ref-of value.obs.r))))
+  |=  r=row
+  ?&  !&(=('twin' attr.obs.r) =(%sphere (kind-of into)))
+      !(~(has in held) id.r)
+      !=(`into (ref-of value.obs.r))
+  ==
 ::  +ref-rows: every live row on any body but from whose value points at
 ::  from, each with the body that holds it
 ::

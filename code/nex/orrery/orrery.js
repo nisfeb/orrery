@@ -1565,6 +1565,11 @@
   // ---- Today ----
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
   function clock(t) { var d = new Date(t); return isBare(t) || isNaN(d.getTime()) ? '' : pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
+  // when a body starts, for a list of one day: a bare date, or midnight to midnight here, lasts all day
+  function dayClock(b) {
+    var at = timeOf(b, 'starts') || timeOf(b, 'started'), end = timeOf(b, 'ends') || timeOf(b, 'ended');
+    return !clock(at) || (clock(at) === '00:00' && end > at && clock(end) === '00:00') ? 'All day' : clock(at);
+  }
   var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   function textOfAttr(b, name, byId) {
@@ -1667,7 +1672,7 @@
     if (stops.length) {
       right += card('Today', '<div class="rows">' + stops.slice(0, 8).map(function (b) {
         var at = timeOf(b, 'starts') || timeOf(b, 'started');
-        return '<a class="row" href="#body/' + esc(b.id) + '"><span class="dot ' + (past(at, nowIso) ? 'g' : 'a') + '"></span><span class="m"><b>' + esc((clock(at) || 'All day') + ' ' + (b.name || b.id)) + '</b></span></a>';
+        return '<a class="row" href="#body/' + esc(b.id) + '"><span class="dot ' + (past(at, nowIso) ? 'g' : 'a') + '"></span><span class="m"><b>' + esc(dayClock(b) + ' ' + (b.name || b.id)) + '</b></span></a>';
       }).join('') + '</div>', { icon: 'clock' });
     }
     var wdoc = settings.weather_doc || {};
@@ -1796,14 +1801,25 @@
       return named.indexOf(id) >= 0 || (!named.length && id === 'sphere/home');
     });
   }
-  // filed by a ship, not by the owner or a reader. The twin row and a looked-up point are this ship's own bookkeeping
-  function shTheirs(attr, by) { return attr === 'twin' || String(by || '').charAt(0) === '~' || (attr === 'geo' && by === 'ship'); }
-  // what came from the host alone: filed in this sphere and no other, with every fact filed by a ship
+  // filed by that ship, not by the owner, a reader or a third ship. Its twin row and a looked-up point are this ship's own bookkeeping
+  function shTheirs(attr, r, host) { return attr === 'twin' ? obj(r.value).ship === host : r.by === host || (attr === 'geo' && r.by === 'ship'); }
+  function shHost(state, id) { return obj(obj(rowsAt(index(state)[id], 'twin')[0]).value).ship || ''; }
+  // what came from the host alone: filed in this sphere and no other, with every fact filed by the host,
+  // no open action about it, and nothing that stays naming it
   function shCame(state, id) {
-    return shMembers(state, id).filter(function (b) {
-      return b.id !== 'person/me' && sphereRefs(b).every(function (x) { return x === id; }) &&
-        Object.keys(b.attrs || {}).every(function (a) { return rowsAt(b, a).every(function (r) { return shTheirs(a, r.by); }); });
+    var host = shHost(state, id), open = pendingOf(state), came = !host ? [] : shMembers(state, id).filter(function (b) {
+      return b.id !== 'person/me' && b.id !== (state.me || '') && !open[b.id] && sphereRefs(b).every(function (x) { return x === id; }) &&
+        Object.keys(b.attrs || {}).every(function (a) { return rowsAt(b, a).every(function (r) { return shTheirs(a, r, host); }); });
     });
+    for (;;) {
+      var named = Object.create(null);
+      state.bodies.forEach(function (b) {
+        if (b.id !== id && came.indexOf(b) < 0) Object.keys(b.attrs || {}).forEach(function (a) { rowsAt(b, a).forEach(function (r) { named[refIn(r)] = 1; }); });
+      });
+      var next = came.filter(function (b) { return !named[b.id]; });
+      if (next.length === came.length) return came;
+      came = next;
+    }
   }
   function shOpenSituations(state, id) {
     var byId = index(state);
@@ -1851,8 +1867,9 @@
     kids.forEach(function (b) { kinds[b.kind] = (kinds[b.kind] || 0) + 1; });
     var list = Object.keys(kinds).sort().map(function (k) { return kinds[k] + ' ' + k + (kinds[k] === 1 ? '' : 's'); });
     return '<p>This deletes the sphere ' + esc(name) + (kids.length ? ' and the ' + shPlural(kids.length, 'thing') + ' that came from the other ship alone (' + esc(list.join(', ')) + '), with their facts' : '') + ' from your ship. There is no undo.</p>' +
-      (stay ? '<p>' + shPlural(stay, 'thing') + ' in it ' + (stay === 1 ? 'stays, because it holds' : 'stay, because they hold') + ' something of yours or ' + (stay === 1 ? 'is' : 'are') + ' filed in another sphere too.</p>' : '') +
-      '<p class="hint">Nothing else is touched. Keep it instead, and it stays as a sphere of your own.</p>';
+      (kids.length ? '<p>' + esc(kids.slice(0, 20).map(function (b) { return b.name || b.id; }).join(', ') + (kids.length > 20 ? ' and ' + (kids.length - 20) + ' more' : '')) + '</p>' : '') +
+      (stay ? '<p>' + shPlural(stay, 'thing') + ' in it ' + (stay === 1 ? 'stays and only leaves' : 'stay and only leave') + ' this sphere.</p>' : '') +
+      '<p class="hint">Anything you or someone else ever wrote on stays, and so does anything your own things name. Keep it instead, and it all stays, as a sphere of your own.</p>';
   }
   // a sphere that came from another ship and has no follow now: its host stopped sharing it.
   // The ship deletes the follow and keeps what was read, so the twin row it laid on accepting is what is left
@@ -2392,7 +2409,7 @@
     return sphereList(data.state, data.shares, data.now);
   }
 
-  Object.assign(render, { shCame: shCame, shGoneWords: shGoneWords, sameDay: sameDay, clock: clock, accessWords: accessWords, offerWords: offerWords, whyThere: whyThere, sphereList: sphereList, peopleTable: peopleTable, spherePage: spherePage, acceptStep: acceptStep, shTheirsLine: shTheirsLine, shOthersLine: shOthersLine, privateList: privateList, shTargets: shTargets, shMovePlan: shMovePlan, shAddRows: shAddRows, shSortStep: shSortStep, shFindRows: shFindRows });
+  Object.assign(render, { dayClock: dayClock, shCame: shCame, shGoneWords: shGoneWords, sameDay: sameDay, clock: clock, accessWords: accessWords, offerWords: offerWords, whyThere: whyThere, sphereList: sphereList, peopleTable: peopleTable, spherePage: spherePage, acceptStep: acceptStep, shTheirsLine: shTheirsLine, shOthersLine: shOthersLine, privateList: privateList, shTargets: shTargets, shMovePlan: shMovePlan, shAddRows: shAddRows, shSortStep: shSortStep, shFindRows: shFindRows });
 
   // ---- area: world ----
   // small pieces World, Capture and Journal share. Named wc* so no other
@@ -4052,7 +4069,9 @@
       if (!r.ok) {
         return r.json().catch(function () { return {}; }).then(function (d) {
           // a refusal relayed from Telegram carries its description, not an error
-          throw new Error(d.error || d.description || ('http ' + r.status));
+          var e = new Error(d.error || d.description || ('http ' + r.status));
+          e.status = r.status;
+          throw e;
         });
       }
       return r.json();
@@ -6126,7 +6145,7 @@
       var kn = shNameOfHere(a.shGoneKeep);
       shRun('Keeping ' + kn, post('/retract', { id: a.obs, note: 'the host stopped sharing it; kept as my own', by: 'owner' })).then(function () { shDone('Kept ' + kn + ' as your own sphere.'); }).catch(oops);
     } else if (a.shGoneDel) {
-      var gone = shNameOfHere(a.shGoneDel), kids = shCame(lastState, a.shGoneDel), took = 0;
+      var gone = shNameOfHere(a.shGoneDel), kids = shCame(lastState, a.shGoneDel), from = shHost(lastState, a.shGoneDel), took = 0;
       var stay = shMembers(lastState, a.shGoneDel).filter(function (x) { return kids.indexOf(x) < 0; });
       shAsk('Delete ' + gone + ' and what came from it?', shGoneWords(gone, kids, stay.length), 'Delete', true, function () {
         var chain = Promise.resolve();
@@ -6139,8 +6158,10 @@
         stay.forEach(function (x) { chain = chain.then(function () { return letGo(x); }); });
         // the state holds only the winning facts, so each thing's whole history is read before it goes
         kids.forEach(function (x) {
-          chain = chain.then(function () { return api('/body/' + seg(x.id)); }).then(function (full) {
-            if (!(full.observations || []).every(function (o) { return o.status === 'retracted' || shTheirs(o.attr, o.by); })) return letGo(x);
+          // one that is gone already went in an earlier try that stopped half way
+          chain = chain.then(function () { return api('/body/' + seg(x.id)).catch(function (e) { if (e.status !== 404) throw e; }); }).then(function (full) {
+            if (!full) return;
+            if (!(full.observations || []).every(function (o) { return o.status === 'retracted' || shTheirs(o.attr, o, from); })) return letGo(x);
             took += 1;
             return api('/body/' + seg(x.id), { method: 'DELETE' });
           });

@@ -4518,7 +4518,7 @@
   ;<  fl=(map @t json)  bind:m  (read-map (rf 0 / %'sphere-follows.json'))
   =/  kept=(map @t json)
     %-  ~(gas by *(map @t json))
-    (skip ~(tap by fl) |=([k=@t r=json] &(=((scot %p src) (gs:orr r 'host')) =(sphere (gs:orr r 'local')))))
+    (skip ~(tap by fl) |=([k=@t r=json] &(=((scot %p src) (gs:orr r 'host')) =(sphere (gs:orr r 'local')) =('host' (gs:orr r 'role')))))
   ;<  ~  bind:m  (over:io (rf 0 / %'sphere-follows.json') [[/ %json] [%o kept]])
   (note-inbox 'sphere-leave' & sphere (scot %p src))
 ::  +take-leave: a ship we shared a body with stops following it (version 95)
@@ -4636,6 +4636,7 @@
   ::  sharing, and this is the owner's own doing
   ;<  all=(list loaded:orr)  bind:m  (load-bodies 1)
   ;<  ~  bind:m  (end-twins all u.host sphere 'the owner left the sphere')
+  ;<  ~  bind:m  (writer-sync 1)
   ;<  ~  bind:m  (over:io (rf 1 / %'sphere-follows.json') [[/ %json] [%o (~(del by fl) key)]])
   ;<  ~  bind:m
     ?~  (parse-bid:orr local)  (pure:(fiber:fiber:nexus ,~) ~)
@@ -4821,7 +4822,9 @@
   =/  kept=(map @t json)
     %-  ~(gas by *(map @t json))
     %+  skip  ~(tap by fl)
-    |=([k=@t r=json] &(=(ship (gs:orr r 'host')) =(sphere (gs:orr r 'local'))))
+    ::  only what they send back into it: our own follow of a sphere of
+    ::  theirs, when this is one, is ended by leaving it
+    |=([k=@t r=json] &(=(ship (gs:orr r 'host')) =(sphere (gs:orr r 'local')) =('host' (gs:orr r 'role'))))
   ;<  ~  bind:m  (over:io (rf 1 / %'sphere-follows.json') [[/ %json] [%o kept]])
   ;<  ~  bind:m  (forget-answer 1 sphere u.shp)
   ;<  told=?  bind:m

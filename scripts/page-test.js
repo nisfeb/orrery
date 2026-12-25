@@ -2059,13 +2059,21 @@ ok('the bars are the mockup\'s: a baseline, 22 px at most, no fade', /\.wc \.bar
 
 // ---- the page review ----
 ok('Delete takes only what the other ship alone filed: never me, nor a body with a fact of yours or in another sphere', render.shCame(cameSt, 'sphere/garden-1').map((b) => b.id).join() === 'person/priya,thing/pot');
+const cameWith = (more, acts) => render.shCame({ ...cameSt, bodies: cameSt.bodies.concat(more), actions: acts || [] }, 'sphere/garden-1').map((b) => b.id).join();
+const inGarden = { value: { ref: 'sphere/garden-1' }, by: '~pri', obs: 'g' };
+ok('a thing a third ship wrote on is not the host\'s alone', cameWith([{ id: 'thing/dave', kind: 'thing', name: 'D', attrs: { sphere: [inGarden], colour: { value: 'red', by: '~dave', obs: 'd' } } }]) === 'person/priya,thing/pot'
+  && cameWith([{ id: 'thing/two', kind: 'thing', name: 'T', attrs: { sphere: [inGarden], twin: [{ value: { ship: '~pri', id: 'thing/t' }, by: 'share', obs: 'e' }, { value: { ship: '~dave', id: 'thing/t' }, by: 'share', obs: 'f' }] } }]) === 'person/priya,thing/pot');
+ok('a thing with an open action, or that something staying names, stays', cameWith([], [{ id: 'a', kind: 'task', status: 'approved', about: ['thing/pot'] }]) === 'person/priya'
+  && cameWith([{ id: 'situation/mine', kind: 'situation', name: 'M', attrs: { participants: [{ value: { ref: 'person/priya' }, by: 'owner', obs: 'h' }] } }]) === 'thing/pot');
 const gw = render.shGoneWords('Garden', render.shCame(cameSt, 'sphere/garden-1'), 5);
-ok('the Delete question counts what goes and what stays', gw.includes('the 2 things that came from the other ship alone (1 person, 1 thing)') && gw.includes('5 things in it stay, because they hold something of yours'));
+ok('the Delete question counts what goes and what stays', gw.includes('the 2 things that came from the other ship alone (1 person, 1 thing)') && gw.includes('5 things in it stay and only leave this sphere') && gw.includes(render.shCame(cameSt, 'sphere/garden-1').map((b) => b.name).join(', ')));
 const locDay = (off) => { const d = new Date(); d.setDate(d.getDate() + off); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const sitOn = (attrs) => ({ id: 'situation/s', kind: 'situation', name: 'Fair', attrs: Object.fromEntries(Object.entries(attrs).map(([k, v]) => [k, { value: v }])) });
 ok('a bare date is a whole local day: under way today, over the day after it ends', render.phase(sitOn({ starts: locDay(0) })) === 'under way' && render.phase(sitOn({ starts: locDay(1) })) === 'upcoming'
   && render.phase(sitOn({ starts: locDay(-1), ends: locDay(0) })) === 'under way' && render.phase(sitOn({ ends: locDay(-1) })) === 'over' && render.phase(sitOn({ ended: locDay(0) })) === 'over');
 ok('a bare date matches its own local day and has no clock time', render.sameDay(locDay(0), new Date()) && !render.sameDay(locDay(1), new Date()) && !render.sameDay(locDay(-1), new Date()) && render.clock(locDay(0)) === '' && render.clock(new Date().toISOString()) !== '');
+const midn = (off) => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + off).toISOString(); };
+ok('an event from midnight to midnight here lasts all day, and one with a time or no end does not', render.dayClock(sitOn({ starts: midn(0), ends: midn(1) })) === 'All day' && render.dayClock(sitOn({ starts: midn(0) })) === '00:00' && render.dayClock(sitOn({ starts: locDay(0) })) === 'All day' && render.dayClock(sitOn({ starts: midn(0), ends: new Date(Date.parse(midn(0)) + 5400000).toISOString() })) === '00:00');
 ok('the people map keeps what was drawn beside its value, so a draft of it is noticed', /name="people" value="[^>]*data-was="/.test(src) && src.includes('el.dataset.was !== undefined'));
 ok('the text box has a name, and removing a rule asks first', src.includes('aria-label="Text to read"') && src.includes("if (!confirm('Remove this rule?"));
 ok('a long id wraps in the explorer table', /\.wc table\.explore td \.pill \{[^}]*overflow-wrap: anywhere/.test(css));

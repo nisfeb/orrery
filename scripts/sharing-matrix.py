@@ -86,11 +86,26 @@ check('the peer follows it no more', KB not in dictish(pshares().get('accepted')
 check("the host's record drops the peer", bool(wait('the host drops the body share', lambda: PEERNAME not in dictish(dictish(hshares().get('shares')).get(BOAT)) or None, 60)),
       dictish(hshares().get('shares')).get(BOAT))
 
+# ending what goes back to the host leaves our own following of it alone,
+# and a followed sphere merged into one of ours leaves no twin behind
+MINE = 'sphere/gate-sh-mine-' + RUN
+host('POST', '/sphere-share', {'sphere': S2, 'ship': PEERNAME, 'mode': 'edit'})
+wait('the sphere is offered again', lambda: dictish(pshares().get('sphere_offers')).get(K2), 60)
+L3 = dictish(peer('POST', '/sphere-accept', {'host': HOSTNAME, 'sphere': S2})[1]).get('local', S2)
+code, d = peer('DELETE', '/sphere-share/' + L3 + '/' + HOSTNAME)
+check('the peer stops sending back, and still follows the sphere', code == 200 and K2 in dictish(pshares().get('sphere_follows')), (code, d))
+observe(peer, MINE, 'summary', 'mine', bodies=[{'id': MINE, 'name': 'Gate mine ' + RUN}])
+code, d = peer('POST', '/merge', {'from': L3, 'into': MINE})
+gone = wait('the merge lands', lambda: peer('GET', '/body/' + L3)[0] == 404 or None, 60)
+left = dictish(dictish(peer('GET', '/body/' + MINE)[1]).get('attrs'))
+check('merging it into a sphere of ours ends the follow and carries no twin', bool(gone) and 'summary' in left and not left.get('twin')
+      and K2 not in dictish(pshares().get('sphere_follows')), (code, d, left))
+
 # put back what this run made
 host('DELETE', '/sphere-share/' + S1 + '/' + PEERNAME)
 for bid in (S1, S2, BOAT):
     host('DELETE', '/body/' + bid)
-for bid in (L2, BOAT):
+for bid in (L2, MINE, BOAT):
     peer('DELETE', '/body/' + bid)
 print()
 print('FAILED: ' + ', '.join(fails) if fails else 'ALL OK')

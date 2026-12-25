@@ -545,6 +545,22 @@
     ::  into with no ship keeps from's
     (expect-eq !>(`(unit @p)`[~ ~zod]) !>(ship:(absorb:orr into(ship ~) gone(ship `~zod))))
   ==
+::  +move-rows carries a sphere's facts but not its twin, and a person's
+::  twin goes along
+::
+++  test-move-rows-twin
+  =/  row-of
+    |=  [who=@t attr=@t]
+    ^-  row:orr
+    =/  o=obs:orr  [who attr s+'x' t0 ~ 100 ['ship' '~zod'] '~zod' t0 | '']
+    [(obs-id:orr o) o]
+  =/  count
+    |=  [from=@t into=@t]
+    (lent (move-rows:orr ~[(row-of from 'twin') (row-of from 'summary')] ~ into))
+  ;:  weld
+    (expect-eq !>(1) !>((count 'sphere/a' 'sphere/b')))
+    (expect-eq !>(2) !>((count 'person/a' 'person/b')))
+  ==
 ::  ==  actions, policy, encoders
 ::
 ++  test-action-rules
