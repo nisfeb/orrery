@@ -304,7 +304,8 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
   .cmd .seg button { flex: 1; }
   .cmd kbd { display: none; }
   .cmd input { flex-basis: 60%; }
-  .hello { font-size: 1.45rem; }
+  .hello { font-size: 1.45rem; margin-bottom: 0; }
+  .bar:has(.hello) { margin-bottom: .8rem; }
 }
 /* ==== area: sharing ==== */
 .sh h1 { margin: 0; }
@@ -343,7 +344,7 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
 .sh .g2 { margin-bottom: 1rem; }
 .sh .rows + .form, .sh .rows + .bar, .sh p + .form, .sh .hint + .bar, .sh p + .bar { margin-top: 1rem; }
 @media (max-width: 600px) {
-  .sh .sh-head { flex-wrap: nowrap; }
+  .sh .sh-head > div { flex: 1 1 8rem; }
   .sh .sh-head .grow { display: none; }
   .sh .sh-head > .btn:last-child { margin-left: auto; }
 }

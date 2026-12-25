@@ -2403,7 +2403,7 @@
       return wcRow(p.kind === 'situation' ? 'i:situation' : 'i:place', esc(p.name || p.orrery || ''), [esc(p.kind || ''), p.time ? fmtTime(p.time) : '', esc(p.note || '')].filter(Boolean).join(' \u00b7 '), '', p.orrery ? '#body/' + p.orrery : '');
     });
     var missing = ((st && st.bodies) || []).filter(function (b) { return (b.kind === 'place' || (b.kind === 'situation' && !PAST[phase(b)] && rowsAt(b, 'location').length)) && !on[b.id]; }).slice(0, 12);
-    return '<div id="map-all" class="stack">' + card('Map', '<div class="map-body">' + mapSvg(keep) + '</div><p class="hint">Circles are places, diamonds are open situations, shapes are zones. Drawn here with no outside map tiles, so no map company learns where you look.</p>',
+    return '<div id="map-all" class="stack">' + card('Map', '<div class="map-body">' + mapSvg(keep) + '</div><p class="hint">Circles are places, diamonds are open situations, shapes are zones. Drawn here with no outside map tiles, so no map company learns where you look. A new place shows within five minutes.</p>',
       { id: 'map-card', icon: 'place', right: '<span class="chips">' + chips + '</span>' }) +
       (list.length ? card('On the map', wcRows(list, ''), { icon: 'world' }) : '') +
       (missing.length ? card('Not on the map', wcRows(missing.map(function (b) { return wcRow('i:' + (b.kind === 'place' ? 'place' : 'situation'), esc(b.name || b.id), 'No point known yet.', '', '#body/' + b.id); }), ''), { icon: 'place' }) : '') + '</div>';
