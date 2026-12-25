@@ -1916,7 +1916,7 @@
     }).join('') + '</datalist>';
   }
 
-  var WVIEW = dict({ situations: 'wsituations', everything: 'weverything', watches: 'wwatches', map: 'wmap', graph: 'bodies', facts: 'wfacts', look: 'wlook', tidy: 'wtidy' });
+  var WVIEW = dict({ situations: 'wsituations', everything: 'weverything', watches: 'wwatches', map: 'wmap', graph: 'wgraph', facts: 'wfacts', look: 'wlook', tidy: 'wtidy' });
   var WLABEL = [['situations', 'Situations'], ['everything', 'People and things'], ['watches', 'Watches'], ['map', 'Map'], ['graph', 'Graph'], ['facts', 'Facts'], ['look', 'Needs a look'], ['tidy', 'Tidy']];
   // the tabs that read the state, and so can be looked at as of an earlier time
   var WASOF = dict({ situations: 1, everything: 1, graph: 1 });
@@ -1931,6 +1931,7 @@
   NEEDS.wsituations = function () { return ['/state']; };
   NEEDS.weverything = function () { return ['/state']; };
   NEEDS.wwatches = function () { return ['/watches', '/state']; };
+  NEEDS.wgraph = function () { return ['/state']; };
   NEEDS.wmap = function () { return ['/map', '/state']; };
   NEEDS.wfacts = function () { return ['/state']; };
   NEEDS.wlook = function () { return ['/state', '/actions?status=all', '/explore']; };
@@ -1950,7 +1951,13 @@
       (asOf ? '<p class="hint">Showing the world as of ' + esc(asOf.replace('T', ' ')) + '. Nothing can be changed while you look back.</p>' : '') + '</section>';
   }
 
-  function worldSituations(st, iso) {
+  // open one that was closed again, or say how one ended
+  function endBtns(b, out) {
+    var p = phase(b);
+    return (p === 'closed' || p === 'cancelled' ? wcBtn('Reopen', 'data-reopen="' + esc(b.id) + '"', 's') : '') +
+      (out ? '' : wcBtn('Say how it ended', 'data-outcome="' + esc(b.id) + '" data-name="' + esc(b.name || b.id) + '"', 's'));
+  }
+  function worldSituations(st, iso, looking) {
     var byId = index(st), mine = [], theirs = [], coming = [], over = [], month = new Date(Date.parse(iso) - 30 * 86400000).toISOString();
     (st.bodies || []).forEach(function (b) {
       if (b.kind !== 'situation') return;
@@ -1972,7 +1979,7 @@
     return '<div class="g3">' + col('Your move', 'w', mine) + col('Waiting on someone', 'a', theirs) + col('Coming up', 'g', coming) + '</div>' +
       (over.length ? card('Over', wcRows(over.slice(0, 10).map(function (x) {
         var out = texts(x[0], 'outcome');
-        return wcRow(timeOf(x[0], 'status') === 'closed' ? 'g' : '', esc(x[0].name || x[0].id), out ? 'Outcome: ' + esc(clip(out, 100)) : 'No outcome known.', x[1] ? '<span class="pill">' + fmtTime(x[1]) + '</span>' : '', '#body/' + x[0].id);
+        return wcRow(timeOf(x[0], 'status') === 'closed' ? 'g' : '', '<a href="#body/' + esc(x[0].id) + '">' + esc(x[0].name || x[0].id) + '</a>', (x[1] ? fmtTime(x[1]) + '. ' : '') + (out ? 'Outcome: ' + esc(clip(out, 100)) : 'No outcome known.'), looking ? '' : endBtns(x[0], out));
       }), 'None.'), { right: wcPill(over.length + ' in 30 days') }) : '');
   }
 
@@ -2054,10 +2061,10 @@
       return wcRow(p.kind === 'situation' ? 'i:situation' : 'i:place', esc(p.name || p.orrery || ''), [esc(p.kind || ''), p.time ? fmtTime(p.time) : '', esc(p.note || '')].filter(Boolean).join(' \u00b7 '), '', p.orrery ? '#body/' + p.orrery : '');
     });
     var missing = ((st && st.bodies) || []).filter(function (b) { return (b.kind === 'place' || (b.kind === 'situation' && !PAST[phase(b)] && rowsAt(b, 'location').length)) && !on[b.id]; }).slice(0, 12);
-    return card('Map', '<div class="map-body">' + mapSvg(keep) + '</div><p class="hint">Circles are places, diamonds are open situations, shapes are zones. Drawn here with no outside map tiles, so no map company learns where you look.</p>',
+    return '<div id="map-all" class="stack">' + card('Map', '<div class="map-body">' + mapSvg(keep) + '</div><p class="hint">Circles are places, diamonds are open situations, shapes are zones. Drawn here with no outside map tiles, so no map company learns where you look.</p>',
       { id: 'map-card', icon: 'place', right: '<span class="chips">' + chips + '</span>' }) +
       (list.length ? card('On the map', wcRows(list, ''), { icon: 'world' }) : '') +
-      (missing.length ? card('Not on the map', wcRows(missing.map(function (b) { return wcRow('i:' + (b.kind === 'place' ? 'place' : 'situation'), esc(b.name || b.id), 'No point known yet.', '', '#body/' + b.id); }), ''), { icon: 'place' }) : '');
+      (missing.length ? card('Not on the map', wcRows(missing.map(function (b) { return wcRow('i:' + (b.kind === 'place' ? 'place' : 'situation'), esc(b.name || b.id), 'No point known yet.', '', '#body/' + b.id); }), ''), { icon: 'place' }) : '') + '</div>';
   }
 
   function worldGraph(st) {
@@ -2084,7 +2091,7 @@
     var st = data.state || { bodies: [], actions: [] }, iso = wcIso(now);
     tab = tab && WVIEW[tab] ? tab : 'everything';
     var out = '<div class="wc">' + worldHead(data.asOf) + (WASOF[tab] ? asOfBar(data.asOf) : '');
-    if (tab === 'situations') out += worldSituations(st, iso);
+    if (tab === 'situations') out += worldSituations(st, iso, !!data.asOf);
     else if (tab === 'everything') out += card('Search', searchCard(null, ''), { icon: 'search' }) + card('What the ship knows', exploreTable(st, exploreFilter, iso), { icon: 'world' });
     else if (tab === 'watches') out += worldWatches(data.watches, st);
     else if (tab === 'map') out += worldMap(data.map, st, data.mapKind);
@@ -2181,9 +2188,16 @@
     if (!all) return '<div class="wc">' + ({ facts: thingFacts(v, st), timeline: thingTimeline(v), prep: prep, pages: thingPages(v), notes: thingNotes(v), sharing: sharing }[tab]) + '</div>';
     var ph = v.kind === 'situation' ? phase(v) : '';
     var head = '<div class="bar"><a class="btn q" href="#world" aria-label="Back to World">' + icon('back') + '</a><div><div class="kick">' + esc(v.kind) + (v.ship ? ', ' + esc(v.ship) : '') + '</div><h1>' + esc(v.name || v.id) + '</h1></div>' +
-      (ph ? wcPill(ph, ph === 'under way' ? 'a' : '') : '') + '<span class="grow"></span><span class="muted mono xs">' + id + '</span></div>';
+      (ph ? wcPill(ph, ph === 'under way' ? 'a' : '') : '') + '<span class="grow"></span>' + (ph ? endBtns(v, attrRows(v, 'outcome').length) : '') + '<span class="muted mono xs">' + id + '</span></div>';
     return '<div class="wc">' + head + '<div class="cols"><div class="col">' + (v.kind === 'situation' ? thingStanding(v, st) : '') + prep + thingActions(v, st) + thingFacts(v, st) + thingTimeline(v) + '</div>' +
       '<div class="col">' + thingWho(v, st) + thingPages(v) + sharing + thingNotes(v) + thingMore(v, st) + '</div></div></div>';
+  }
+
+  // what a page can be filed under: the plans, and the thing it was opened from
+  function pagePlans(list, body) {
+    var own = list.filter(function (b) { return b.id === body; }), plan = function (b) { return b.kind === 'situation' || b.kind === 'activity'; };
+    var rest = list.filter(function (b) { return plan(b) && b.id !== body; });
+    return { opts: own.concat(rest).map(function (b) { return [b.id, (b.name || b.id) + ' (' + b.id + ')']; }), cur: body || '' };
   }
 
   // filing many things at once goes to /observe fifty at a time
@@ -2196,7 +2210,7 @@
     if (done >= total) return '<p role="status">Filed all ' + total + '.</p>';
     return '<p class="wait" role="status"><span class="wait-dot" aria-hidden="true"></span>Filing, ' + done + ' of ' + total + ' done.</p>';
   }
-  Object.assign(render, { worldTab: worldTab, worldTabFor: worldTabFor, thingPage: thingPage, mapSvg: mapSvg, batches: batches, filingWords: filingWords });
+  Object.assign(render, { worldTab: worldTab, worldTabFor: worldTabFor, thingPage: thingPage, pagePlans: pagePlans, mapSvg: mapSvg, batches: batches, filingWords: filingWords });
 
   // ---- area: capture and journal ----
   // Capture shows what came in and what was read, Journal what was written.
@@ -2222,7 +2236,7 @@
   // an old name for the screen still opens Journal's first tab
   NEEDS.journal = function () { return ['/settings', '/briefs']; };
 
-  var SETTINGS_LINK = '<a href="#settings">Settings</a>';
+  var READERS_LINK = '<a href="#settings/readers">Settings</a>', DAY_LINK = '<a href="#settings/day">Settings</a>';
   function cjHead(title, right) { return '<div class="bar"><h1>' + esc(title) + '</h1><span class="grow"></span>' + (right || '') + '</div>'; }
   function cjDay(s) { return String(s || '').slice(0, 10); }
 
@@ -2237,7 +2251,7 @@
   }
 
   // what a reader's day came to: the outcomes the ship wrote, in words
-  var OUTCOME = { facts: ['Facts', 'g'], held: ['Held', 'w'], stranger: ['Held', 'w'], ignored: ['Ignored', ''], failed: ['Failed', 'r'] };
+  var OUTCOME = { facts: ['Facts', 'g'], held: ['Held', 'w'], stranger: ['Held', 'w'], ignored: ['Ignored', ''], down: ['Model down', 'r'], 'not read': ['Not read', 'w'], nothing: ['Nothing', ''] };
   function outcomePill(o) { var w = OUTCOME[o]; return w ? wcPill(w[0], w[1]) : wcPill(String(o || 'nothing').replace(/^./, function (c) { return c.toUpperCase(); })); }
   var READER_NAME = { telegram: 'Telegram', chat: 'Chat', mail: 'Mail', web: 'Web', browsing: 'Browsing' };
   var READER_REC = { telegram: 'telegram_last', chat: 'chat_last', mail: 'mail_last', web: 'read_last', browsing: 'browsing_last' };
@@ -2247,11 +2261,11 @@
     var want = d.reader && READER_NAME[d.reader] ? [d.reader] : readers;
     var days = Object.keys(readers.reduce(function (m, r) { Object.keys(ver[r]).forEach(function (k) { m[k] = 1; }); return m; }, {})).sort().reverse();
     var day = d.day && days.indexOf(d.day) >= 0 ? d.day : days[0] || '';
-    var n = 0, facts = 0, notRead = 0, items = [];
+    var n = 0, facts = 0, empty = 0, notRead = 0, items = [];
     want.forEach(function (r) {
       var e = (ver[r] || {})[day]; if (!e) return;
       var o = e.outcomes || {};
-      n += e.n || 0; facts += o.facts || 0; notRead += (o.held || 0) + (o.stranger || 0) + (o.ignored || 0);
+      n += e.n || 0; facts += o.facts || 0; empty += o.nothing || 0; notRead += (o.held || 0) + (o.stranger || 0) + (o.ignored || 0) + (o.down || 0) + (o['not read'] || 0);
       (e.items || []).forEach(function (it) { items.push({ r: r, it: it }); });
     });
     items.sort(function (a, b) { return String(b.it.at || '') < String(a.it.at || '') ? -1 : 1; });
@@ -2262,7 +2276,7 @@
     var dayPick = '<select class="i" data-read-day="1" aria-label="Day">' + days.map(function (k) { return '<option value="' + esc(k) + '"' + (k === day ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select>';
     var body = !days.length ? '<div class="empty">' + icon('capture') + '<p>Nothing was read in the days the ship keeps. When a reader runs, what it made of each message is listed here.</p></div>'
       : '<div class="bar">' + chips + '<span class="grow"></span><div style="width:160px">' + dayPick + '</div></div>' +
-        '<div class="g4" style="margin:12px 0">' + tile(n, 'Read') + tile(facts, 'Gave facts') + tile(Math.max(0, n - facts - notRead), 'Nothing in them') + tile(notRead, 'Not read') + '</div>' +
+        '<div class="g4" style="margin:12px 0">' + tile(n, 'Seen') + tile(facts, 'Gave facts') + tile(empty, 'Nothing in them') + tile(notRead, 'Not read') + '</div>' +
         card('What each message came to', items.length ? '<div class="scroll">' + thead(['When', 'Reader', 'Conversation', 'Came to', 'Why']) + items.map(function (x) {
           var it = x.it;
           return '<tr>' + cell('When', fmtTime(it.at)) + cell('Reader', esc(READER_NAME[x.r])) + cell('Conversation', esc(clip(it.chat || '', 60))) + cell('Came to', outcomePill(it.outcome)) +
@@ -2273,7 +2287,7 @@
       var sub = (at ? 'Last pass ' + fmtTime(at) : 'No pass recorded') + (down ? '. The model could not be read at ' + fmtTime(down.at) + (down.notes && down.notes.length ? ': ' + esc(clip(down.notes.join('; '), 200)) : '') : '');
       return wcRow(down ? 'r' : at ? 'g' : '', esc(READER_NAME[r]), sub, wcBtn('Read now', 'data-wake-reader="' + r + '"', 's'));
     });
-    return body + card('The readers', wcRows(parts, '') + '<p class="hint">Each reader\'s switch, model and limits are on ' + SETTINGS_LINK + '.</p>', { icon: 'inbox' }) +
+    return body + card('The readers', wcRows(parts, '') + '<p class="hint">Each reader\'s switch, model and limits are on ' + READERS_LINK + '.</p>', { icon: 'inbox' }) +
       card('Would a chat pass find anything?', '<p class="sm sec">Counts what changed in the last day without reading any of it.</p><div style="margin-top:8px">' + wcBtn('Peek without reading', 'data-chat-peek="1"', 's') + '</div><div id="peek-out"></div>', { icon: 'search' });
   }
   function plural2(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
@@ -2288,7 +2302,7 @@
 
   function captureBrowsing(d) {
     var s = d.status || {}, r = d.recent || {}, last = r.last && r.last.pass_at ? r.last : s.last || {};
-    var warn = s.enabled === false ? '<p class="bad">Browsing is off. Turn it on in ' + SETTINGS_LINK + '.</p>' : s.enabled && !s.model ? '<p class="bad">No ZDR model yet: pages wait on the ship, read by no model. Set one in ' + SETTINGS_LINK + '.</p>' : '';
+    var warn = s.enabled === false ? '<p class="bad">Browsing is off. Turn it on in ' + READERS_LINK + '.</p>' : s.enabled && !s.model ? '<p class="bad">No ZDR model yet: pages wait on the ship, read by no model. Set one in ' + READERS_LINK + '.</p>' : '';
     var research = (r.research || []).map(function (x) {
       var safe = /^https?:\/\//i.test(x.url || '');
       return wcRow('i:note', safe ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer">' + esc(clip(x.url, 70)) + '</a>' : esc(clip(x.url || '', 70)),
@@ -2307,7 +2321,7 @@
       card('Forms you left half done', wcRows(forms, 'None.'), { icon: 'inbox' }) + '</div><div class="col">' +
       card('What you have been into', topics.length ? '<div class="chips">' + topics.map(function (t) { return wcPill(t); }).join('') + '</div><p class="hint" style="margin-top:8px">Named once a week from titles and sites, never page text.</p>' : '<p class="muted">Nothing named yet.</p>', { icon: 'eye' }) +
       card('Last pass', '<p class="sm">' + (typeof s.inbox === 'number' ? s.inbox + ' pages waiting' + (s.days ? ', ' + s.days + ' days kept' : '') + '.' : '') + '</p>' + passLine +
-        '<div class="bar" style="margin-top:8px">' + wcBtn('Run now', 'data-browsing-wake="1"', 's') + '<a class="btn s q" href="#settings">What it never reads</a></div>', { icon: 'job' }) + '</div></div>';
+        '<div class="bar" style="margin-top:8px">' + wcBtn('Run now', 'data-browsing-wake="1"', 's') + '<a class="btn s q" href="#settings/readers">What it never reads</a></div>', { icon: 'job' }) + '</div></div>';
   }
 
   var FOLLOW_STATE = { following: ['Following', 'g'], queued: ['Queued', 'w'], failed: ['Could not be read', 'r'], resolved: ['Resolved', ''] };
@@ -2337,7 +2351,8 @@
   function briefLines(b) { return lines(b.notes).concat(b.said ? [b.said] : []); }
   function eveningCard(e) {
     e = e || {};
-    return card('Evening review', e.day ? '<p class="sm">' + (e.line ? esc(e.line) : (e.overdue || 0) + ' overdue, ' + (e.today || 0) + ' due today, ' + (e.undated || 0) + ' with no date') + '.</p><p class="hint">Sent for ' + esc(e.day) + '. The review itself is done on your phone.</p>' : '<p class="muted">No evening review has gone out yet.</p>', { icon: 'moon' });
+    if (e.day && !e.line) return card('Evening review', '<p class="sm">Nothing was due for ' + esc(e.day) + ', so nothing was sent.</p>', { icon: 'moon' });
+    return card('Evening review', e.day ? '<p class="sm">' + esc(String(e.line).replace(/\.$/, '')) + '.</p><p class="hint">Sent for ' + esc(e.day) + '. The review itself is done on your phone.</p>' : '<p class="muted">No evening review has gone out yet.</p>', { icon: 'moon' });
   }
   function weatherCard(w) {
     w = w || {};
@@ -2350,7 +2365,7 @@
   function journalDay(d) {
     var b = d.picked || d.brief_last, latest = !d.picked, days = ((d.briefs && d.briefs.days) || []).filter(function (x) { return !b || x !== b.day; }).slice(0, 14);
     var main = !b || !b.day
-      ? card('Brief', '<div class="empty">' + icon('journal') + '<p>No brief yet. Turn it on under Your day in ' + SETTINGS_LINK + ', or make one now.</p>' + wcBtn('Make one now', 'data-brief-wake="1"', 'p') + '</div>', { icon: 'journal' })
+      ? card('Brief', '<div class="empty">' + icon('journal') + '<p>No brief yet. Turn it on under Your day in ' + DAY_LINK + ', or make one now.</p>' + wcBtn('Make one now', 'data-brief-wake="1"', 'p') + '</div>', { icon: 'journal' })
       : card('Brief for ' + b.day, '<div class="brief-text">' + esc(b.text || '') + '</div>' + (latest && b.map ? '<p><img class="brief-map" alt="Today\'s stops on a map" src="' + API + '/brief/map?at=' + encodeURIComponent(b.at || '') + '"></p>' : '') +
         briefLines(b).map(function (n) { return '<p class="muted">' + esc(n) + '</p>'; }).join('') + '<p class="hint">Made ' + fmtTime(b.at) + (b.tags ? '. ' + Object.keys(b.tags).length + ' actions tagged' : '') + '.</p>',
         { icon: 'journal', right: latest ? wcBtn('Make again', 'data-brief-wake="1"', 's') : wcBtn('Back to the latest', 'data-journal-day=""', 's') });
@@ -2358,13 +2373,13 @@
     return '<div class="cols"><div class="col">' + main + '</div><div class="col">' +
       card('Earlier days', wcRows(days.map(function (x) { return '<button type="button" class="row" data-journal-day="' + esc(x) + '"><span class="dot"></span><span class="m"><b>' + esc(x) + '</b></span></button>'; }), 'No earlier briefs are kept.'), { icon: 'clock' }) +
       '<div id="evening-slot">' + card('Evening review', '<p class="muted">Looking\u2026</p>', { icon: 'moon' }) + '</div>' +
-      card('Pushed to your phone', wcRows(sent.map(function (n) { return wcRow('g', esc(n.title || ''), n.at ? fmtTime(n.at) : '', ''); }), 'Nothing pushed today.'), { icon: 'spark' }) +
+      card('Pushed to your phone' + (sent.length && d.nudge.day ? ' on ' + d.nudge.day : ''), wcRows(sent.map(function (n) { return wcRow('g', esc(n.title || ''), n.at ? fmtTime(n.at) : '', ''); }), 'Nothing pushed yet.'), { icon: 'spark' }) +
       '<div id="weather-slot"></div></div></div>';
   }
   function journalWeek(d) {
     var r = d.picked || d.review_last, latest = !d.picked, weeks = ((d.reviews && d.reviews.days) || []).filter(function (x) { return !r || x !== r.day; }).slice(0, 12);
     var main = !r || !r.day
-      ? card('Week', '<div class="empty">' + icon('journal') + '<p>No review yet. It is written on Sunday when you turn it on under Your day in ' + SETTINGS_LINK + '.</p>' + wcBtn('Make the review now', 'data-review-wake="1"', 'p') + '</div>', { icon: 'journal' })
+      ? card('Week', '<div class="empty">' + icon('journal') + '<p>No review yet. It is written on Sunday when you turn it on under Your day in ' + DAY_LINK + '.</p>' + wcBtn('Make the review now', 'data-review-wake="1"', 'p') + '</div>', { icon: 'journal' })
       : card('Week to ' + r.day, '<div class="brief-text">' + esc(r.text || '') + '</div>' + (r.line ? '<p class="sec" style="margin-top:8px">' + esc(r.line) + '</p>' : '') + '<p class="hint">Made ' + fmtTime(r.at) + '.</p>',
         { icon: 'journal', right: latest ? wcBtn('Make now', 'data-review-wake="1"', 's') : wcBtn('Back to the latest', 'data-journal-week=""', 's') });
     return '<div class="cols">' + main + card('Earlier weeks', wcRows(weeks.map(function (x) { return '<button type="button" class="row" data-journal-week="' + esc(x) + '"><span class="dot"></span><span class="m"><b>To ' + esc(x) + '</b></span></button>'; }), 'No earlier reviews are kept.'), { icon: 'clock' }) + '</div>';
@@ -2823,7 +2838,7 @@
   // or the one answer when it asked for one.
   var DRAW = {};
   function drawView(v, d, show) {
-    if (v.name !== 'bodies') unmountGraph();
+    if (v.name !== 'wgraph') unmountGraph();
     if (v.name !== 'settings') pendingImport = null;
     if (v.name !== 'dump' && dumpPollTimer) { clearTimeout(dumpPollTimer); dumpPollTimer = null; }
     var f = DRAW[v.r.area];
@@ -2868,8 +2883,8 @@
   // the explorer's filters redraw its rows from the answer held; a new
   // kind redraws its controls too. Nothing is fetched
   function redrawExplore(whole) {
-    var d = seen['explore '], el = document.getElementById(whole ? 'explore-table' : 'explore-rows');
-    if (d && el) el.outerHTML = whole ? exploreTable(d[0], exploreFilter) : exploreRows(d[0], exploreFilter);
+    var st = drawnState(), el = document.getElementById(whole ? 'explore-table' : 'explore-rows');
+    if (st && el) el.outerHTML = whole ? exploreTable(st, exploreFilter) : exploreRows(st, exploreFilter);
   }
   function refresh(force) {
     var v = viewNow();
@@ -4365,19 +4380,22 @@
     for (var i = 0; i < l.length; i++) if (l[i] && Array.isArray(l[i].bodies)) return l[i];
     return null;
   }
+  // the state the screen shows: the look back, or what this view was drawn from
+  function drawnState() { return worldAsOf ? worldAsOf.state : findState(seen[viewNow().here]) || lastState; }
   // the screens of mine that carry the state, so the page's one copy of it follows them
-  var STATE_VIEWS = { wsituations: 1, weverything: 1, wwatches: 1, wmap: 1, wfacts: 1, wlook: 1, wtidy: 1, cpages: 1 };
+  var STATE_VIEWS = { wsituations: 1, wgraph: 1, weverything: 1, wwatches: 1, wmap: 1, wfacts: 1, wlook: 1, wtidy: 1, cpages: 1 };
   function stateOfView(v, d) { return STATE_VIEWS[v.name] ? findState(d) : null; }
   // the whole of World: each tab drawn from its answers by worldTab, so the
   // tab on the bar and the screen are always the same
   function drawWorld(v, d, show) {
     if (v.name === 'body') {
+      worldAsOf = null;
       var drewBody = show(thingPage('', d[0], d[1]));
       if (drewBody) { unmountGraph(); fillBodySharing(); fillBodyPrep(); }
       return drewBody;
     }
     var tab = worldTabFor(v.r), st = findState(d) || { bodies: [], actions: [] };
-    if (tab !== 'graph') unmountGraph();
+    if (!WASOF[tab]) worldAsOf = null;
     var data = { state: worldAsOf ? worldAsOf.state : st, asOf: worldAsOf ? worldAsOf.at : '', gone: tidyGone };
     if (tab === 'watches') data.watches = d[0];
     if (tab === 'map') { mapHeld = d[0]; data.map = d[0]; data.mapKind = mapKind; }
@@ -4421,6 +4439,29 @@
       wcDatalist('dlg-bodies', lastState) + '<datalist id="dlg-attrs">' + knownAttrs(lastState).map(function (a) { return '<option value="' + esc(a) + '"></option>'; }).join('') + '</datalist>' + DLG_ERR + '</div>',
       [{ label: 'Record it', attr: 'data-fact-save' }, { label: 'Cancel', attr: 'data-close' }]);
   }
+  function ownerSays(id, attr, value) { return { subject: id, attr: attr, value: value, at: isoNow(), by: 'owner', source: { kind: 'user', id: 'page' }, conf: 100 }; }
+  // an end that was only recorded at the close goes with it, or the clock would still call it over
+  function reopen(id, b) {
+    var body = index(drawnState() || {})[id] || {};
+    working(b, 'opening');
+    var p = post('/observe', { bodies: [], observations: [ownerSays(id, 'status', 'open')] }).then(function (res) {
+      var bad = ((res && res.observations) || []).filter(function (r) { return r && r.error; })[0];
+      if (bad) throw new Error('the ship refused it: ' + bad.error);
+    });
+    rowsAt(body, 'ended').forEach(function (r) { if (r && r.obs) p = p.then(function () { return post('/retract', { id: r.obs, note: 'reopened', by: 'page' }); }); });
+    var ends = timeOf(body, 'ends');
+    p.then(function () { say(ends && ends <= isoNow() ? 'opened again, but its end time has passed, so it still shows as over' : 'opened again'); later(); }).catch(function (e) { unsettled(b); oops(e); });
+  }
+  function saveOutcome(btn) {
+    var id = dlgVal('subject'), text = dlgVal('outcome');
+    if (!text) { dlgSay('Say how it ended.'); return; }
+    btn.disabled = true; dlgSay('');
+    post('/observe', { bodies: [], observations: [ownerSays(id, 'outcome', text), ownerSays(id, 'status', 'closed')] }).then(function (res) {
+      var bad = ((res && res.observations) || []).filter(function (r) { return r && r.error; })[0];
+      if (bad) { btn.disabled = false; dlgSay('The ship refused it: ' + bad.error); return; }
+      closeDialog(); say('closed'); later();
+    }).catch(function (e) { btn.disabled = false; dlgSay('It was not saved: ' + e.message); });
+  }
   function saveFact(btn) {
     var st = lastState || {}, about = dlgVal('about'), attr = dlgVal('attr'), value = dlgVal('value');
     var byName = (st.bodies || []).filter(function (b) { return String(b.name || '').toLowerCase() === about.toLowerCase(); });
@@ -4463,17 +4504,22 @@
     var el = dlgEl.querySelector('#file-progress'); if (!el || !filing) return;
     el.innerHTML = filingWords(filing.done, filing.list.length, filing.error);
   }
+  // the job is held here, so one still running never counts into the next
   function fileNext() {
-    if (!filing) return;
-    var batch = batches(filing.list.slice(filing.done), 50)[0];
-    if (!batch) { filing.error = ''; fileProgress(); closeSoon(); return; }
-    filing.error = ''; fileProgress();
-    post('/observe', { bodies: batch, observations: [] }).then(function (res) {
-      var rs = (res && res.bodies) || [], bad = rs.filter(function (r) { return r && r.ok === false; })[0];
-      filing.done += batch.length;
-      if (bad) { filing.error = bad.error || 'the ship refused one'; fileProgress(); return; }
-      fileProgress(); fileNext();
-    }).catch(function (e) { filing.error = e.message; fileProgress(); });
+    var job = filing;
+    if (!job) return;
+    var show = function () { if (job === filing) fileProgress(); };
+    (function next() {
+      var batch = batches(job.list.slice(job.done), 50)[0];
+      job.error = ''; show();
+      if (!batch) { if (job === filing) closeSoon(); return; }
+      post('/observe', { bodies: batch, observations: [] }).then(function (res) {
+        var bad = ((res && res.bodies) || []).filter(function (r) { return r && r.ok === false; })[0];
+        job.done += batch.length;
+        if (bad) { job.error = bad.error || 'the ship refused one'; show(); return; }
+        next();
+      }).catch(function (e) { job.error = e.message; show(); });
+    })();
   }
   function closeSoon() { say('filed'); later(); }
   function saveBodies(btn) {
@@ -4500,7 +4546,8 @@
   dlgEl.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('button');
     if (!b) return;
-    if (b.dataset.factSave) saveFact(b);
+    if (b.dataset.outcomeSave) saveOutcome(b);
+    else if (b.dataset.factSave) saveFact(b);
     else if (b.dataset.bodySave) saveBodies(b);
     else if (b.dataset.fileRest) fileRest();
     else if (b.dataset.pageSave) savePage(b);
@@ -4508,12 +4555,21 @@
   });
   // a page filed under a plan by hand, or made the place for it
   function pageDialog(body) {
-    var plans = ((lastState && lastState.bodies) || []).filter(function (b) { return b.kind === 'situation' || b.kind === 'activity'; });
+    var plans = pagePlans((lastState && lastState.bodies) || [], body);
     openDialog('File a page', '<div class="form">' + wcField('Web address', wcInput('url', 'url', '', 'https://')) +
-      wcField('Under', wcSelect('plan', plans.map(function (b) { return [b.id, (b.name || b.id) + ' (' + b.id + ')']; }), body || '')) +
-      '<label class="tog"><input type="checkbox" name="place" role="switch"><span>This page is where it happens<small>Sets the location from the page.</small></span></label>' +
+      wcField('Under', wcSelect('plan', plans.opts, plans.cur)) +
+      '<label class="tog" id="page-place"><input type="checkbox" name="place" role="switch"><span>This page is where it happens<small>Sets the location from the page.</small></span></label>' +
       '<div class="bar"><button type="button" class="btn s" data-page-look="1">What does it say now?</button></div><div id="page-look"></div>' + DLG_ERR + '</div>', [{ label: 'File it', attr: 'data-page-save' }, { label: 'Cancel', attr: 'data-close' }]);
+    pagePlace();
   }
+  // only a plan has a place a page can set
+  function pagePlace() {
+    var t = dlgEl.querySelector('#page-place'), can = /^(situation|activity)\//.test(dlgVal('plan'));
+    if (!t) return;
+    t.hidden = !can; t.style.display = can ? '' : 'none';
+    if (!can) t.querySelector('input').checked = false;
+  }
+  dlgEl.addEventListener('change', function (e) { if (e.target.name === 'plan') pagePlace(); });
   function lookPage() {
     var url = dlgVal('url'), out = dlgEl.querySelector('#page-look');
     if (!/^https?:\/\//i.test(url)) { dlgSay('Type a web address first.'); return; }
@@ -4540,6 +4596,11 @@
     if (ds.newFact) factDialog(ds.about);
     else if (ds.newBody) bodyDialog();
     else if (ds.filePage) pageDialog(ds.body);
+    else if (ds.reopen) reopen(ds.reopen, b);
+    else if (ds.outcome) {
+      openDialog('How it ended', '<div class="form"><input type="hidden" name="subject" value="' + esc(ds.outcome) + '"><p>' + esc(ds.name) + '</p>' + wcField('Outcome', wcInput('outcome', 'text', '', 'Repaired, 240 dollars', 'autocomplete="off"')) + '<p class="hint">It is closed when you save.</p>' + DLG_ERR + '</div>',
+        [{ label: 'Close it', attr: 'data-outcome-save' }, { label: 'Cancel', attr: 'data-close' }]);
+    }
     else if (ds.browsingUnrelate) {
       post('/browsing/unrelate', { url: ds.url, body: ds.body }).then(function () { say('taken back: it is not about that'); later(); setTimeout(function () { refresh(true); }, 800); }).catch(oops);
     } else if (ds.deleteBody && viewNow().name === 'body') {
@@ -4554,8 +4615,8 @@
     } else if (ds.asofNow) { worldAsOf = null; dirty = false; redrawKept(); }
     else if (ds.mapKind !== undefined) {
       mapKind = ds.mapKind;
-      var card = document.getElementById('map-card');
-      if (card && mapHeld) { var st = lastState; var tmp = document.createElement('div'); tmp.innerHTML = worldMap(mapHeld, st, mapKind); if (tmp.firstChild) card.outerHTML = tmp.firstChild.outerHTML; }
+      var all = document.getElementById('map-all');
+      if (all && mapHeld) all.outerHTML = worldMap(mapHeld, lastState, mapKind);
     } else if (ds.mergeThis) {
       var into = (view.querySelector('[data-merge-into]') || {}).value;
       if (!into) { say('pick the one to fold this into', true); return; }
@@ -4611,9 +4672,16 @@
     return drew;
   };
   // the evening review and the weather are asked for after the brief is drawn, so the brief is never held up
+  var slotHeld = {};
   function fillDaySlots() {
-    api('/evening/last').then(function (e) { var el = document.getElementById('evening-slot'); if (el) el.innerHTML = eveningCard(e); }).catch(function () {});
-    api('/weather').then(function (w) { var el = document.getElementById('weather-slot'); if (el) el.innerHTML = weatherCard(w); }).catch(function () {});
+    [['/evening/last', 'evening-slot', eveningCard], ['/weather', 'weather-slot', weatherCard]].forEach(function (x) {
+      var put = function (a) { var el = document.getElementById(x[1]); if (el) el.innerHTML = x[2](a); }, h = slotHeld[x[0]];
+      if (h) put(h.a);
+      if (h && Date.now() - h.at < EXTRAS_MS) return;
+      api(x[0]).then(function (a) { slotHeld[x[0]] = { a: a, at: Date.now() }; put(a); }).catch(function (e) {
+        var el = document.getElementById(x[1]); if (el && !h) el.innerHTML = '<p class="muted">' + esc(e.message) + '</p>';
+      });
+    });
   }
   var READER_WAKE = { telegram: '/telegram/wake', chat: '/chat/wake', mail: '/mail/wake', web: '/read/wake', browsing: '/browsing/wake' };
   // clicks: capture and journal

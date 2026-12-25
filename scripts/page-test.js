@@ -1159,6 +1159,19 @@ ok('each row is a text, a skip with a reason, or a stage', Object.values(COVER).
   ok('each world tab asks for what it shows and no more', render.needs('world', 'map', '').join() === '/map,/state' && render.needs('world', 'watches', '').join() === '/watches,/state' && render.needs('world', 'situations', '').join() === '/state' && render.needs('world', 'look', '').length <= 3 && render.needs('world', 'graph', '').join() === '/state' && render.needs('world', 'thing', 'thing/x', 'body')[0] === '/body/thing/x');
   ok('a thing page leaves a deleted body, and Not about this works from it', /ds\.deleteBody && viewNow\(\)\.name === 'body'/.test(src) && /else if \(ds\.browsingUnrelate\)/.test(src));
   ok('the held map and the look-back state are declared', /var worldAsOf = null, mapKind = 'all', mapHeld = null;/.test(src) && /hashchange', function \(\) \{ if \(worldAsOf/.test(src));
+  ok('a look back stays on the tabs that say so', /if \(!WASOF\[tab\]\) worldAsOf = null;/.test(src));
+  ok('the explorer redraws from the screen that is drawn', !/seen\['explore '\]/.test(src) && /function drawnState\(/.test(src));
+  ok('the graph has a view name of its own', render.route('#world/graph').name === 'wgraph' && render.route('#bodies').name !== 'wgraph' && render.needs('world', 'graph', '').join() === '/state');
+  ok('the map chips, the map and its list redraw together', wm.startsWith('<div class="wc">') && /<div id="map-all" class="stack">[\s\S]*data-map-kind[\s\S]*On the map[\s\S]*<\/div>/.test(wm));
+  ok('a closed situation can be opened again and one with no outcome can be given one', sit.includes('data-reopen="situation/2026-10-01-washer"') && !sit.includes('data-outcome="situation/2026-10-01-washer"')
+    && wt('situations', { state: { bodies: [sitBody('situation/book', 'Book return', { ends: rowV('2026-10-15T00:00:00Z') })], actions: [] } }).includes('data-outcome="situation/book"')
+    && !wt('situations', { state: { bodies: [sitBody('situation/book', 'Book return', { ends: rowV('2026-10-15T00:00:00Z') })], actions: [] } }).includes('data-reopen'));
+  ok('looking back offers no reopen', !wt('situations', { asOf: '2026-10-16T00:00' }).includes('data-reopen'));
+  const one = (st) => ({ id: 'situation/x', kind: 'situation', name: 'X', aliases: [], attrs: st ? { status: { value: st } } : {}, involved: [], actions: [], observations: [] });
+  ok('a dialog button carries a bare name, its subject travels in the form', !/attr: '[^']*="/.test(src) && /name="subject" value="' \+ esc\(ds\.outcome\)/.test(src));
+  ok('a situation page closes an open one and reopens a closed one', tp('', one('')).includes('data-outcome="situation/x"') && !tp('', one('')).includes('data-reopen') && tp('', one('closed')).includes('data-reopen="situation/x"') && !tp('', view).includes('data-outcome'));
+  const under = render.pagePlans([{ id: 'situation/x', kind: 'situation', name: 'X' }, { id: 'thing/van', kind: 'thing', name: 'The van' }], 'thing/van');
+  ok('a page can be filed under the thing it was opened from', under.opts[0][0] === 'thing/van' && under.cur === 'thing/van' && under.opts.length === 2 && render.pagePlans([{ id: 'situation/x', kind: 'situation', name: 'X' }], '').opts.length === 1);
   ok('World opens with no more requests than the explorer did', render.needs('world', 'everything', '').length <= 3);
 }
 // ---- checks: capture and journal ----
@@ -1184,6 +1197,13 @@ ok('each row is a text, a skip with a reason, or a stage', Object.values(COVER).
   ok('What was read can be narrowed to a reader and a day', cd('read', { ex: { verdicts }, reader: 'mail' }).includes('Airline') && !cd('read', { ex: { verdicts }, reader: 'mail' }).includes('Lena') && /data-read-reader="chat"/.test(rd) && /data-read-day/.test(rd));
   ok('What was read says when the model was down, and offers a peek and a read now', rd.includes('model: 502') && rd.includes('data-chat-peek') && rd.includes('data-wake-reader'));
   ok('nothing read says so', /Nothing was read/.test(cd('read', { ex: { verdicts: {} } })) && /Nothing was read/.test(cd('read', {})));
+  const tiles = (o, n) => cd('read', { ex: { verdicts: { chat: { '2026-10-17': { n: n, outcomes: o, items: [{ at: '2026-10-17T07:00:00Z', chat: 'x', outcome: 'down', notes: [] }, { at: '2026-10-17T07:00:00Z', chat: 'x', outcome: 'not read', notes: [] }] } } } } });
+  const tl = (h, l) => (h.match(new RegExp('<span class="n">(\\d+)</span><span class="sm sec">' + l)) || [])[1];
+  const t1 = tiles({ down: 3, facts: 1, nothing: 2, 'not read': 1, ignored: 1 }, 8);
+  ok('what the model never read is not counted as empty', tl(t1, 'Seen') === '8' && tl(t1, 'Gave facts') === '1' && tl(t1, 'Nothing in them') === '2' && tl(t1, 'Not read') === '5');
+  ok('a message left when the model was down says so', t1.includes('Model down') && t1.includes('<span class="pill w">Not read'));
+  ok('the evening review says when nothing was sent', render.eveningCard({ day: '2026-10-17', line: '' }).includes('nothing was sent') && !render.eveningCard({ day: '2026-10-17', line: '' }).includes('Sent for') && render.eveningCard({ day: '2026-10-17', line: '2 due today' }).includes('Sent for 2026-10-17'));
+  ok('reader links open the readers group', cd('read', {}).includes('href="#settings/readers"') && !cd('browsing', {}).includes('href="#settings"'));
   const peek = render.peekWords({ since: '2026-10-17T00:00:00Z', chat: { answered: true, conversations: 3, picked: 2, messages: 7, changed: ['a'] }, channels: { answered: false, note: 'groups desk not installed <x>' } });
   ok('a chat peek says what a pass would find and why one side could not answer', peek.includes('3 conversations') && peek.includes('7 messages') && peek.includes('groups desk not installed') && !peek.includes('<x>'));
   const recent = { interests: { at: '2026-10-17T00:00:00Z', topics: [{ topic: 'Heat <b>pumps</b>' }, { topic: 'Trail maps' }] }, research: [{ id: 'situation/2026-10-10-denver', name: 'Denver trip', url: 'https://hotel.example/parking', at: '2026-10-16T00:00:00Z' }], forms: [{ id: 'f1', title: 'Finish the ski rental booking' }], last: { pass_at: '2026-10-17T08:00:00Z', unread: 64, tied: 5, sent: 5, filed: 3, notes: ['one note'] } };

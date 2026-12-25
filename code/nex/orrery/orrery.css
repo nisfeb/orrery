@@ -281,6 +281,7 @@ textarea.i.i { min-height: 84px; resize: vertical; }
 .wc select.i[data-merge-into] { width: auto; max-width: 100%; }
 @media (max-width: 600px) { .wc .canvas svg { min-width: 560px; } .wc .canvas { overflow-x: auto; } }
 /* ==== area: capture and journal ==== */
+.wc td[data-label=by], .wc td[data-label=since] { overflow-wrap: normal; }
 .wc .brief-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 .wc .row[data-journal-day], .wc .row[data-journal-week] { cursor: pointer; }
 .wc pre { margin: 0; background: var(--surface-muted); border: 1px solid var(--border); border-radius: 12px; padding: 12px; font: 12.5px/1.55 var(--mono); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
