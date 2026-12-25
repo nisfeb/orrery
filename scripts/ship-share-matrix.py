@@ -102,8 +102,12 @@ def clean():
     for side, bid in ((host, 'person/sarah'), (peer, 'person/me'),
                       (host, 'person/me'), (peer, 'person/' + HOSTNAME[1:])):
         for n in ('location', 'mood', 'plan', 'health'):
-            row = attr(side, bid, n)
-            if row:
+            #  taking back the newest row shows the one under it, which
+            #  another gate may have left there
+            for _ in range(9):
+                row = attr(side, bid, n)
+                if not row:
+                    break
                 retract(side, row)
     host('DELETE', '/body/person/john')
     peer('DELETE', '/body/person/john')
