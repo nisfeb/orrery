@@ -2674,6 +2674,49 @@
       %-  pairs:enjs:format
       :~  ['private' (numb:enjs:format priv)]  ['sensitive' (numb:enjs:format sens)]  ['ship' (numb:enjs:format froms)]  ==
   ==
+::  +count-entries: the entries of one read by what they are, for the
+::  followed sphere's row to say what the read brought
+::
+++  count-entries
+  |=  es=(list json)
+  ^-  [facts=@ud corrections=@ud tasks=@ud]
+  =/  of  |=(op=@t (lent (skim es |=(e=json =(op (gs e 'op'))))))
+  [(of 'row') (of 'correct') (of 'act')]
+++  en-brought
+  |=  [got=[facts=@ud corrections=@ud tasks=@ud] now=@da]
+  ^-  json
+  %-  pairs:enjs:format
+  :~  ['at' (en-time now)]  ['facts' (numb:enjs:format facts.got)]
+      ['corrections' (numb:enjs:format corrections.got)]  ['tasks' (numb:enjs:format tasks.got)]
+  ==
+::  +en-offer-answer: what a ship says to an offer: taken or refused and
+::  why, and when it is so, that the share is accepted here
+::
+++  en-offer-answer
+  |=  [kind=@t ref=@t ok=? why=@t accepted=?]
+  ^-  json
+  =/  base=json
+    %-  pairs:enjs:format
+    :~  ['action' s+'offer-answer']  ['kind' s+kind]  ['ref' s+ref]
+        ['taken' b+ok]  ['why' s+?:(ok '' why)]
+    ==
+  ?:(&(ok accepted) (set-key base 'accepted' b+&) base)
+::  +answer-row: the row kept for an offer's answer. An answer that says
+::  accepted stores it with the time; a plain taken after an accepted one
+::  keeps it, since pokes can arrive out of order; a refusal drops it. An
+::  older ship says no accepted, and none is stored
+::
+++  answer-row
+  |=  [old=json jon=json now=@da]
+  ^-  json
+  =/  taken=?  ?=([%b %.y] (gj jon 'taken'))
+  =/  base=json
+    (pairs:enjs:format ~[['taken' b+taken] ['why' s+(cut-utf8 (gs jon 'why') 200)] ['at' (en-time now)]])
+  ?.  taken  base
+  ?:  ?=([%b %.y] (gj jon 'accepted'))
+    (set-key (set-key base 'accepted' b+&) 'accepted_at' (en-time now))
+  ?.  ?=([%b %.y] (gj old 'accepted'))  base
+  (set-key (set-key base 'accepted' b+&) 'accepted_at' (gj old 'accepted_at'))
 ++  en-feed-act
   |=  [seq=@ud id=@ta a=action]
   ^-  json

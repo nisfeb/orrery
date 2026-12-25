@@ -4262,10 +4262,8 @@
   ?.  &(?=([~ %o *] mine) (~(has by p.u.mine) (scot %p src)))
     (note-inbox 'offer-answer' | 'not offered to that ship' (scot %p src))
   ;<  now=@da  bind:m  get-time:io
-  =/  taken=?  ?=([%b %.y] (gj:orr jon 'taken'))
-  =/  row=json
-    (pairs:enjs:format ~[['taken' b+taken] ['why' s+(cut-utf8:orr (gs:orr jon 'why') 200)] ['at' (en-time:orr now)]])
   ;<  ans=(map @t json)  bind:m  (read-map (rf 0 / %'offer-answers.json'))
+  =/  row=json  (answer-row:orr (fall (~(get by ans) (answer-key ref src)) ~) jon now)
   ;<  ~  bind:m  (over:io (rf 0 / %'offer-answers.json') [[/ %json] [%o (~(put by ans) (answer-key ref src) row)]])
   (note-inbox 'offer-answer' & ref (scot %p src))
 ::  +answer-key, +forget-answer: an offer's answer, and its dropping when
@@ -4396,7 +4394,10 @@
         ['mode' s+?:(=('edit' (gs:orr jon 'mode')) 'edit' 'read')]  ['base' s+(gs:orr jon 'base')]  ['at' (en-time:orr now)]
     ==
   ;<  ~  bind:m  (over:io (rf 0 / %'sphere-offers.json') [[/ %json] [%o (~(put by cur) key offer)]])
-  (offer-said src 'sphere' sphere & key)
+  ::  a sphere already followed here is accepted, whatever this offer asks
+  ;<  fl=(map @t json)  bind:m  (read-map (rf 0 / %'sphere-follows.json'))
+  =/  fol=(unit json)  (~(get by fl) key)
+  (offer-said-as src 'sphere' sphere & key &(?=(^ fol) =('peer' (gs:orr u.fol 'role'))))
 ::  +take-sphere-accept: a ship we shared a sphere with in edit mode
 ::  accepted it and says where its own feed of the sphere is: we read
 ::  it, while we still share the sphere with it in edit mode
@@ -4816,6 +4817,13 @@
     ==
   ;<  ~  bind:m  (over:io (rf 1 / %'sphere-follows.json') [[/ %json] [%o (~(put by fl) key row)]])
   ;<  ~  bind:m  (over:io (rf 1 / %'sphere-offers.json') [[/ %json] [%o (~(del by offers) key)]])
+  ::  a read-only offer is told it was accepted (an edit one is told by
+  ::  the accept below); the host keeps it and says Accepted
+  ;<  ~  bind:m
+    ?:  =('edit' mode)  (pure:(fiber:fiber:nexus ,~) ~)
+    %^  tell-later  1  u.host
+    :-  orrery-instance
+    (en-offer-answer:orr 'sphere' sphere & '' &)
   ;<  told=?  bind:m
     ?.  =('edit' mode)  (pure:(fiber:fiber:nexus ,?) |)
     ;<  base=(unit path)  bind:(fiber:fiber:nexus ,?)  self-base
@@ -5032,6 +5040,8 @@
   =/  m  (fiber:fiber:nexus ,~)
   ^-  form:m
   =/  budget=@ud  20
+  ::  what this run has brought so far, for each mark to say
+  =|  sum=[facts=@ud corrections=@ud tasks=@ud]
   |-
   ;<  fl=(map @t json)  bind:m  (read-map (rf 0 / %'sphere-follows.json'))
   =/  row=(unit json)  (~(get by fl) key)
@@ -5042,37 +5052,41 @@
   ?:  |(?=(~ host) ?=(~ pk) ?=(~ (parse-bid:orr local)))  (pure:m ~)
   =/  base=path  (fall (mole |.((stab (gs:orr u.row 'base')))) orrery-instance)
   =/  seq=@ud  (fall (gn:orr u.row 'seq') 0)
+  =/  got=(unit [facts=@ud corrections=@ud tasks=@ud])
+    ?:(=(0 :(add facts.sum corrections.sum tasks.sum)) ~ `sum)
   ;<  sh=json  bind:m  (read-json (rf 0 / %'sphere-shares.json'))
   ?:  &(=('host' (gs:orr u.row 'role')) !=('edit' (gs:orr (gj:orr sh local) (scot %p u.host))))
-    (follow-mark key seq 'not shared in edit mode any more')
+    (follow-mark key seq 'not shared in edit mode any more' got)
   =/  dir=path  (weld base /feeds/[slug.u.pk])
   ::  the other ship's members matched to ours before any row is read,
   ::  so a body both hold is not made twice (version 91)
   ?.  ?=([%b %.y] (gj:orr u.row 'matched'))
     ;<  ros=(unit json)  bind:m  (remote-json u.host dir %'roster.json')
-    ?~  ros  (follow-mark key seq 'the roster could not be read; matching waits')
+    ?~  ros  (follow-mark key seq 'the roster could not be read; matching waits' got)
     ;<  ok=?  bind:m  (pair-start key u.host [(gs:orr u.row 'sphere') local] u.ros)
-    ?.  ok  (follow-mark key seq 'the matched twins were not written in time; matching runs again')
+    ?.  ok  (follow-mark key seq 'the matched twins were not written in time; matching runs again' got)
     $
   =/  waiting=@ud  (lent (ga:orr u.row 'pending'))
   ?:  (gth waiting 0)
-    (follow-mark key seq (rap 3 (crip (a-co:co waiting)) ' matches wait for the owner' ~))
+    (follow-mark key seq (rap 3 (crip (a-co:co waiting)) ' matches wait for the owner' ~) got)
   ;<  head=(unit json)  bind:m  (remote-json u.host dir %'head.json')
-  ?~  head  (follow-mark key seq 'the feed could not be read (the ship is down, or no longer shares it)')
+  ?~  head  (follow-mark key seq 'the feed could not be read (the ship is down, or no longer shares it)' got)
   =/  top=@ud  (fall (gn:orr u.head 'seq') 0)
-  ?:  (lte top seq)  (follow-mark key seq '')
+  ?:  (lte top seq)  (follow-mark key seq '' got)
   ?:  =(0 budget)
     ;<  *  bind:m  (poke-soft:io (rf 0 / %'sync.sig') [[/ %sig] ~])
     (pure:m ~)
   ;<  page=(unit json)  bind:m  (remote-json u.host dir (feed-page:orr +(seq)))
-  ?~  page  (follow-mark key seq 'a page of the feed could not be read')
+  ?~  page  (follow-mark key seq 'a page of the feed could not be read' got)
   =/  es=(list json)
     (skim ?:(?=([%a *] u.page) p.u.page ~) |=(e=json (gth (fall (gn:orr e 'seq') 0) seq)))
-  ?~  es  (follow-mark key seq 'the feed is missing entries')
+  ?~  es  (follow-mark key seq 'the feed is missing entries' got)
   ;<  done=?  bind:m  (apply-entries u.host local es)
-  ?.  done  (follow-mark key seq 'the bodies a page names were not made in time; it is read again')
-  ;<  ~  bind:m  (follow-mark key (roll (turn `(list json)`es |=(e=json (fall (gn:orr e 'seq') 0))) max) '')
-  $(budget (dec budget))
+  ?.  done  (follow-mark key seq 'the bodies a page names were not made in time; it is read again' got)
+  =/  c=[facts=@ud corrections=@ud tasks=@ud]  (count-entries:orr es)
+  =.  sum  [(add facts.sum facts.c) (add corrections.sum corrections.c) (add tasks.sum tasks.c)]
+  ;<  ~  bind:m  (follow-mark key (roll (turn `(list json)`es |=(e=json (fall (gn:orr e 'seq') 0))) max) '' ?:(=(0 :(add facts.sum corrections.sum tasks.sum)) ~ `sum))
+  $(budget (dec budget), sum sum)
 ::  +pair-start: another ship's roster matched to this ship's bodies:
 ::  the sure matches made twins, waited for until written; the matches by
 ::  name kept on the follow row for the owner (version 91)
@@ -5208,10 +5222,12 @@
   =/  v  (mole |.(!<(json (need-vase:tarball sang.u.vw))))
   ?^  v  (pure:m v)
   (pure:m (mole |.(;;(json (sang-noun:tarball sang.u.vw)))))
-::  +follow-mark: a followed sphere's place, last read and error
+::  +follow-mark: a followed sphere's place, last read and error, and
+::  when it is set, what the run brought so far
+::
 ::
 ++  follow-mark
-  |=  [key=@t seq=@ud err=@t]
+  |=  [key=@t seq=@ud err=@t got=(unit [facts=@ud corrections=@ud tasks=@ud])]
   =/  m  (fiber:fiber:nexus ,~)
   ^-  form:m
   ;<  now=@da  bind:m  get-time:io
@@ -5219,6 +5235,8 @@
   =/  row=(unit json)  (~(get by fl) key)
   ?.  ?=([~ %o *] row)  (pure:m ~)
   =/  next=json  [%o (~(gas by p.u.row) ~[['seq' (numb:enjs:format seq)] ['last' (en-time:orr now)] ['error' s+err]])]
+  ::  a read that brought nothing leaves the last one that did
+  =?  next  ?=(^ got)  (set-key:orr next 'brought' (en-brought:orr u.got now))
   (over:io (rf 0 / %'sphere-follows.json') [[/ %json] [%o (~(put by fl) key next)]])
 ::  +apply-entries: a page of another ship's feed, here: each entry's
 ::  body found (or made, with its twin), refused when it is a body here
@@ -5912,6 +5930,13 @@
 ::
 ++  offer-said
   |=  [src=@p kind=@t ref=@t ok=? note=@t]
+  (offer-said-as src kind ref ok note |)
+::  +offer-said-as: the same, and when the offer only changes a share
+::  this ship accepted already, the answer says so too, since offering
+::  again cleared the old answer on the host
+::
+++  offer-said-as
+  |=  [src=@p kind=@t ref=@t ok=? note=@t accepted=?]
   =/  m  (fiber:fiber:nexus ,~)
   ^-  form:m
   ;<  ~  bind:m  (note-inbox ?:(=('sphere' kind) 'sphere-offer' 'offer') ok note (scot %p src))
@@ -5924,10 +5949,7 @@
   ?:  (gte queued 10)  (pure:m ~)
   %^  tell-later  0  src
   :-  orrery-instance
-  %-  pairs:enjs:format
-  :~  ['action' s+'offer-answer']  ['kind' s+kind]  ['ref' s+ref]
-      ['taken' b+ok]  ['why' s+?:(ok '' note)]
-  ==
+  (en-offer-answer:orr kind ref ok note accepted)
 ++  take-offer
   |=  [src=@p key=@t id=bid:orr jon=json]
   =/  m  (fiber:fiber:nexus ,~)
@@ -5945,7 +5967,7 @@
     ::  a share we accepted: a narrower mode applies at once, a wider
     ::  one is a new offer, since it would change what we send the host
     ?:  &(=('edit' mode) !=('edit' (gs:orr row 'mode')))
-      (file-offer src key id mode now jon)
+      (file-offer src key id mode now jon &)
     =/  next=json  [%o (~(put by p.row) 'mode' s+mode)]
     ;<  ~  bind:m  (over:io (rf 0 / %'ship-remotes.json') [[/ %json] [%o (~(put by rm) key next)]])
     ::  a wider offer filed earlier goes with the narrowing, so it can
@@ -5954,12 +5976,12 @@
     ;<  ~  bind:m
       ?.  (~(has by cur) key)  (pure:(fiber:fiber:nexus ,~) ~)
       (over:io (rf 0 / %'share-offers.json') [[/ %json] [%o (~(del by cur) key)]])
-    (offer-said src 'body' id & 'mode updated')
-  (file-offer src key id mode now jon)
+    (offer-said-as src 'body' id & 'mode updated' &)
+  (file-offer src key id mode now jon |)
 ::  +file-offer: the offer waits in share-offers.json for an accept
 ::
 ++  file-offer
-  |=  [src=@p key=@t id=bid:orr mode=@t now=@da jon=json]
+  |=  [src=@p key=@t id=bid:orr mode=@t now=@da jon=json accepted=?]
   =/  m  (fiber:fiber:nexus ,~)
   ^-  form:m
   ;<  offers=json  bind:m  (read-json (rf 0 / %'share-offers.json'))
@@ -5988,7 +6010,7 @@
         ['at' (en-time:orr now)]
     ==
   ;<  ~  bind:m  (over:io (rf 0 / %'share-offers.json') [[/ %json] [%o (~(put by cur) key offer)]])
-  (offer-said src 'body' id & key)
+  (offer-said-as src 'body' id & key accepted)
 ::  +take-revoke: the offer and the accepted row go; the mirrored
 ::  observations stay, with the host still named as their source
 ::

@@ -2527,6 +2527,38 @@
     (expect !>(=(`[%post-dump %own] (route-of:orr 'POST' /api/dump))))
     (expect !>(=(`[%post-dump-retry %own] (route-of:orr 'POST' /api/dumps/d-1/retry))))
   ==
+::  what a read of a followed sphere brought, and the answer an offer gets
+++  test-count-entries
+  =/  e  |=(op=@t `json`(pairs:enjs:format ~[['op' s+op]]))
+  ;:  weld
+    (expect-eq !>(`[facts=@ud corrections=@ud tasks=@ud]`[2 1 1]) !>((count-entries:orr ~[(e 'row') (e 'row') (e 'correct') (e 'act') (e 'other')])))
+    (expect-eq !>(`[facts=@ud corrections=@ud tasks=@ud]`[0 0 0]) !>((count-entries:orr ~)))
+    ;:  weld
+      (expect-eq !>([3 0 2]) !>([(fall (gn:orr (en-brought:orr [3 0 2] t0) 'facts') 99) (fall (gn:orr (en-brought:orr [3 0 2] t0) 'corrections') 99) (fall (gn:orr (en-brought:orr [3 0 2] t0) 'tasks') 99)]))
+      (expect-eq !>('2026-09-16T22:05:00Z') !>((gs:orr (en-brought:orr [3 0 2] t0) 'at')))
+    ==
+  ==
+++  test-answer-row
+  =/  say  |=([taken=? accepted=?] `json`(pairs:enjs:format ~[['taken' b+taken] ['why' s+?:(taken '' 'no')] ['accepted' b+accepted]]))
+  =/  plain=json  (pairs:enjs:format ~[['taken' b+&] ['why' s+'']])
+  =/  t1=@da  (add t0 ~h1)
+  =/  was=json  (answer-row:orr ~ (say & &) t0)
+  =/  later=json  (answer-row:orr was plain t1)
+  ;:  weld
+    ::  an older ship says no accepted: none is stored
+    (expect-eq !>(%.n) !>(?=([%b *] (gj:orr (answer-row:orr ~ plain t0) 'accepted'))))
+    (expect-eq !>(%.y) !>(?=([%b %.y] (gj:orr was 'accepted'))))
+    (expect-eq !>('2026-09-16T22:05:00Z') !>((gs:orr was 'accepted_at')))
+    ::  a plain taken after an accepted keeps it, and its date
+    (expect-eq !>(['2026-09-16T22:05:00Z' %.y]) !>([(gs:orr later 'accepted_at') ?=([%b %.y] (gj:orr later 'accepted'))]))
+    (expect-eq !>(['2026-09-16T23:05:00Z']) !>([(gs:orr later 'at')]))
+    ::  a refusal drops it
+    (expect-eq !>(%.n) !>(?=([%b *] (gj:orr (answer-row:orr was (say | |) t1) 'accepted'))))
+    (expect-eq !>(%.n) !>(?=([%b *] (gj:orr (answer-row:orr was (say | &) t1) 'accepted'))))
+    ::  the answer a ship sends names accepted only when it is
+    (expect-eq !>(%.y) !>(?=([%b %.y] (gj:orr (en-offer-answer:orr 'sphere' 'sphere/x' & '' &) 'accepted'))))
+    (expect-eq !>(%.n) !>(?=([%b *] (gj:orr (en-offer-answer:orr 'sphere' 'sphere/x' & '' |) 'accepted'))))
+  ==
 ++  test-co-owners
   =/  t0=@da  ~2026.12.15..16.00.00
   =/  base=@t  '/apps/shell/desks/orrery.desk/desk/data/orrery.orrery_app'
