@@ -15,6 +15,9 @@ from datetime import datetime, timedelta, timezone
 
 HOST, JAR = sys.argv[1:3]
 API = HOST + '/apps/orrery/api'
+#  a deleted body cannot be made again under its old id, so the bodies
+#  this gate deletes carry the run's own suffix
+RUN = '-' + str(int(time.time()))
 STARTER = {'auto': ['task', 'note'], 'push': 'proposed', 'retention_days': 365}
 STARTER_SCHEMA = [None]
 def curl(method, path, body=None, jar=None, token=None, timeout=60):
@@ -75,8 +78,8 @@ def clean():
     for a in listish(owner('GET', '/actions?status=open')[1]):
         if isinstance(a, dict) and str(a.get('title', '')).startswith('key gate'):
             owner('POST', '/actions/' + str(a.get('id')), {'status': 'dismissed', 'note': 'key gate'})
-    owner('DELETE', '/body/place/lake-house')
-    owner('DELETE', '/body/situation/key-gate')
+    owner('DELETE', '/body/place/lake-house' + RUN)
+    owner('DELETE', '/body/situation/key-gate' + RUN)
 
 
 T0 = datetime.now(timezone.utc) - timedelta(hours=1)
@@ -180,7 +183,7 @@ check('a key may not set a body ship', code == 403 and dictish(d).get('error') =
 code, d = triage('POST', '/observe', {'bodies': [{'id': 'person/sam', 'name': 'Sam', 'ship': '~zod'}], 'observations': []})
 check('a key may not set a ship in an observe batch',
       code == 403 and dictish(d).get('error') == 'not in scope: ship', (code, d))
-code, d = triage('POST', '/bodies', {'id': 'place/lake-house', 'name': 'the lake house'})
+code, d = triage('POST', '/bodies', {'id': 'place/lake-house' + RUN, 'name': 'the lake house'})
 check('the triage key creates a body in scope', code == 200, d)
 code, d = triage('POST', '/bodies', {'id': 'org/acme', 'name': 'Acme'})
 check('a body outside the kinds is 403 on bodies too', code == 403, d)
@@ -270,9 +273,9 @@ code, d = owner('POST', '/clients', {'name': 'key-gate narrow', 'by': 'narrow',
 check('mint the narrow key', code == 200 and '.' in str(dictish(d).get('token', '')), d)
 narrow = as_key(str(dictish(d).get('token', '')))
 code, d = narrow('POST', '/observe', {'bodies': [], 'observations': [
-    obs('person/me', 'home', {'ref': 'place/lake-house'}, T0, 'kg-12')]})
+    obs('person/me', 'home', {'ref': 'place/lake-house' + RUN}, T0, 'kg-12')]})
 check('a ref at a body outside the kinds is 403',
-      code == 403 and 'place/lake-house' in str(dictish(d).get('error', '')), (code, d))
+      code == 403 and 'place/lake-house' + RUN in str(dictish(d).get('error', '')), (code, d))
 code, d = narrow('POST', '/observe', {'bodies': [], 'observations': [
     obs('person/me', 'home', {'ref': 'place/home'}, T0, 'kg-9')]})
 check('resubmitting the owner ref row is 403, never existing',
@@ -297,17 +300,17 @@ check('the state schema keeps only the kinds of the key', code == 200 and sorted
 person_attrs = listish(dictish(kinds.get('person')).get('attrs'))
 check('the state schema drops the sensitive attribute name',
       'health' not in person_attrs and 'location' in person_attrs, person_attrs)
-code, d = owner('POST', '/bodies', {'id': 'situation/key-gate', 'name': 'the key gate situation'})
+code, d = owner('POST', '/bodies', {'id': 'situation/key-gate' + RUN, 'name': 'the key gate situation'})
 check('the owner creates a situation the key may not see', code == 200, d)
 time.sleep(1)
 code, d = owner('POST', '/observe', {'bodies': [], 'observations': [
-    obs('situation/key-gate', 'participants', {'ref': 'person/me'}, T0, 'kg-13'),
-    obs('situation/key-gate', 'status', 'open', T0, 'kg-14')]})
+    obs('situation/key-gate' + RUN, 'participants', {'ref': 'person/me'}, T0, 'kg-13'),
+    obs('situation/key-gate' + RUN, 'status', 'open', T0, 'kg-14')]})
 check('the owner opens the situation with person/me in it', code == 200 and all_ok(d, 'observations', 2), d)
 time.sleep(1)
 code, d = owner('GET', '/body/person/me')
 check('the owner sees the situation in involved',
-      code == 200 and 'situation/key-gate' in listish(dictish(d).get('involved')), d)
+      code == 200 and 'situation/key-gate' + RUN in listish(dictish(d).get('involved')), d)
 code, d = narrow('GET', '/body/person/me')
 check('involved is empty for a key that cannot see the situation',
       code == 200 and listish(dictish(d).get('involved')) == [], dictish(d).get('involved'))
@@ -406,20 +409,20 @@ check('apply on /instruct is the owner\'s', code == 403 and dictish(d).get('erro
 for i in (fact_ok, out_id, addr_id):
     if i:
         owner('POST', '/actions/' + i, {'status': 'dismissed', 'note': 'key gate'})
-code, d = triage('POST', '/bodies', {'id': 'person/key-gate-alias', 'name': 'Key Gate Alias', 'aliases': ['~nec']})
+code, d = triage('POST', '/bodies', {'id': 'person/key-gate-alias' + RUN, 'name': 'Key Gate Alias', 'aliases': ['~nec']})
 check('a key may not give a body a ~ship alias', code == 403 and dictish(d).get('error') == 'not in scope: aliases', (code, d))
-code, d = triage('POST', '/bodies', {'id': 'person/key-gate-alias', 'name': 'Key Gate Alias', 'aliases': ['KG']})
+code, d = triage('POST', '/bodies', {'id': 'person/key-gate-alias' + RUN, 'name': 'Key Gate Alias', 'aliases': ['KG']})
 check('an alias that names no ship is still the key\'s to give', code == 200, (code, d))
-code, d = triage('POST', '/observe', {'bodies': [], 'observations': [obs('person/key-gate-alias', 'twin', {'ship': '~nec', 'id': 'person/x'}, T0, 'kg-twin')]})
+code, d = triage('POST', '/observe', {'bodies': [], 'observations': [obs('person/key-gate-alias' + RUN, 'twin', {'ship': '~nec', 'id': 'person/x'}, T0, 'kg-twin')]})
 check('a key may not file a twin row', code == 403 and dictish(d).get('error') == 'not in scope: twin', (code, d))
-code, d = triage('POST', '/observe', {'bodies': [], 'observations': [obs('person/key-gate-alias', 'sphere', 'family', T0, 'kg-sphere')]})
+code, d = triage('POST', '/observe', {'bodies': [], 'observations': [obs('person/key-gate-alias' + RUN, 'sphere', 'family', T0, 'kg-sphere')]})
 check('nor file a body into a sphere by its name', code == 403 and dictish(d).get('error') == 'not in scope: sphere', (code, d))
-code, d = owner('POST', '/observe', {'bodies': [], 'observations': [obs('person/key-gate-alias', 'twin', {'ship': '~nec', 'id': 'person/x'}, T0, 'kg-twin')]})
+code, d = owner('POST', '/observe', {'bodies': [], 'observations': [obs('person/key-gate-alias' + RUN, 'twin', {'ship': '~nec', 'id': 'person/x'}, T0, 'kg-twin')]})
 check('the owner files a twin row', code == 200 and all_ok(d, 'observations', 1), (code, d))
 twin_ids = [dictish(r).get('id') for r in listish(dictish(d).get('observations'))]
 code, d = triage('POST', '/retract', {'id': twin_ids[0] if twin_ids else '', 'note': 'key gate'})
 check('a key may not retract a twin row', code == 403 and dictish(d).get('error') == 'not in scope: twin', (code, d))
-owner('DELETE', '/body/person/key-gate-alias')
+owner('DELETE', '/body/person/key-gate-alias' + RUN)
 owner('DELETE', '/clients/' + str(facts_id))
 
 print('== a key reads only its own view on every route (security audit, batch 2)')
@@ -470,7 +473,7 @@ code, d = things('POST', '/browsing/file', {'url': URL, 'body': 'person/me'})
 check('a key may not file a page under a body outside its kinds', code == 404 and dictish(d).get('error') == 'no such body', (code, d))
 code, d = things('POST', '/browsing/unrelate', {'url': URL, 'body': 'person/me'})
 check('nor unrelate one', code == 404, (code, d))
-code, d = things('POST', '/browsing/place', {'url': URL, 'title': 'Key Gate', 'plan': 'situation/key-gate'})
+code, d = things('POST', '/browsing/place', {'url': URL, 'title': 'Key Gate', 'plan': 'situation/key-gate' + RUN})
 check('nor set the place of a plan outside its kinds', code == 404 and dictish(d).get('error') == 'no such plan', (code, d))
 code, d = things('GET', '/browsing/recent')
 check('the last browsing pass reaches a key without its notes', code == 200 and 'notes' not in dictish(dictish(d).get('last')), (code, dictish(d).get('last')))
@@ -481,12 +484,12 @@ owner('DELETE', '/clients/' + str(things_id))
 print('== where messages go and whom a situation is shared with are the owner\'s (security audit, batch 3)')
 KG = str(int(time.time()))
 KSIT = 'situation/key-gate-sit-' + KG
-owner('POST', '/bodies', {'id': 'person/key-gate-peer', 'name': 'Key Gate Peer', 'ship': '~nec'})
+owner('POST', '/bodies', {'id': 'person/key-gate-peer' + RUN, 'name': 'Key Gate Peer', 'ship': '~nec'})
 owner('POST', '/bodies', {'id': KSIT, 'name': 'Key Gate Sit ' + KG})
-SW = {'ref': 'person/key-gate-peer'}
+SW = {'ref': 'person/key-gate-peer' + RUN}
 code, d = triage('POST', '/observe', {'bodies': [], 'observations': [obs(KSIT, 'shared-with', SW, T0, 'kg-sw')]})
 check('a key may not say whom a situation is shared with', code == 403 and dictish(d).get('error') == 'not in scope: shared-with', (code, d))
-code, d = triage('POST', '/observe', {'bodies': [], 'observations': [obs('person/key-gate-peer', 'email', 'kg@key-gate.example', T0, 'kg-em')]})
+code, d = triage('POST', '/observe', {'bodies': [], 'observations': [obs('person/key-gate-peer' + RUN, 'email', 'kg@key-gate.example', T0, 'kg-em')]})
 check('nor where a person\'s mail goes', code == 403 and dictish(d).get('error') == 'not in scope: email', (code, d))
 code, d = owner('POST', '/clients', {'name': 'key-gate wide', 'by': 'key-gate-wide',
                                      'scope': {'kinds': ['person', 'situation'], 'actions': [], 'write': True, 'sensitive': 'write'}})
@@ -506,11 +509,11 @@ check('a share on a row only a key wrote waits for the owner, as a fact to appro
 code, d = owner('GET', '/shares')
 sit_with = dictish(dictish(dictish(d).get('situation_shares')).get(KSIT))
 check('and nothing is shared until then', code == 200 and KSIT not in json.dumps(dictish(d).get('shares'))
-      and not dictish(sit_with.get('person/key-gate-peer')).get('ship'), (code, d))
+      and not dictish(sit_with.get('person/key-gate-peer' + RUN)).get('ship'), (code, d))
 for a in asked:
     owner('POST', '/actions/' + a['id'], {'status': 'dismissed', 'note': 'key gate'})
 owner('DELETE', '/body/' + KSIT)
-owner('DELETE', '/body/person/key-gate-peer')
+owner('DELETE', '/body/person/key-gate-peer' + RUN)
 owner('DELETE', '/clients/' + str(wide_id))
 
 print('== owner only')
@@ -518,8 +521,8 @@ for label, fn in (('clients', lambda: triage('GET', '/clients')),
                   ('policy', lambda: triage('GET', '/policy')),
                   ('schema', lambda: triage('GET', '/schema')),
                   ('shares', lambda: triage('GET', '/shares')),
-                  ('delete body', lambda: triage('DELETE', '/body/place/lake-house')),
-                  ('merge', lambda: triage('POST', '/merge', {'from': 'place/lake-house', 'into': 'person/me'})),
+                  ('delete body', lambda: triage('DELETE', '/body/place/lake-house' + RUN)),
+                  ('merge', lambda: triage('POST', '/merge', {'from': 'place/lake-house' + RUN, 'into': 'person/me'})),
                   ('share', lambda: triage('POST', '/share', {'id': 'person/me', 'ship': '~feb'}))):
     code, d = fn()
     check('a key may not reach ' + label, code == 403 and dictish(d).get('error') == 'owner only', (code, d))
@@ -584,33 +587,33 @@ check('a key still may not read the whole schema', code == 403, (code, d))
 owner('PUT', '/preferences', {'preferences': before.get('preferences') or [], 'style': before.get('style') or ''})
 
 print('== corrections')
-owner('POST', '/observe', {'bodies': [{'id': 'org/key-gate-struck', 'name': 'Key Gate Org'}, {'id': 'person/key-gate-struck', 'name': 'Key Gate Person'}], 'observations': []})
+owner('POST', '/observe', {'bodies': [{'id': 'org/key-gate-struck' + RUN, 'name': 'Key Gate Org'}, {'id': 'person/key-gate-struck' + RUN, 'name': 'Key Gate Person'}], 'observations': []})
 time.sleep(2)
-code, d = triage('POST', '/correct', {'subject': 'org/key-gate-struck', 'attr': 'city', 'value': 'Key Gate Town'})
+code, d = triage('POST', '/correct', {'subject': 'org/key-gate-struck' + RUN, 'attr': 'city', 'value': 'Key Gate Town'})
 check('a key may not strike a value on a kind outside its scope', code == 403 and 'not in scope' in str(dictish(d).get('error')), (code, d))
-code, d = triage('POST', '/correct', {'subject': 'person/key-gate-struck', 'attr': 'employer', 'value': {'ref': 'org/key-gate-struck'}})
+code, d = triage('POST', '/correct', {'subject': 'person/key-gate-struck' + RUN, 'attr': 'employer', 'value': {'ref': 'org/key-gate-struck' + RUN}})
 check('nor a ref to a body it may not know of', code == 403, (code, d))
 code, d = triage('POST', '/correct', {'subject': 'person/me', 'attr': 'health', 'value': 'flu'})
 check('nor a sensitive attribute its scope does not name', code == 403 and 'health' in str(dictish(d).get('error')), (code, d))
-code, d = reader('POST', '/correct', {'subject': 'person/key-gate-struck', 'attr': 'city', 'value': 'Key Gate Town'})
+code, d = reader('POST', '/correct', {'subject': 'person/key-gate-struck' + RUN, 'attr': 'city', 'value': 'Key Gate Town'})
 check('a read-only key may not strike a value', code == 403, (code, d))
-code, d = triage('POST', '/correct', {'subject': 'person/key-gate-struck', 'attr': 'city', 'value': 'Key Gate Town'})
+code, d = triage('POST', '/correct', {'subject': 'person/key-gate-struck' + RUN, 'attr': 'city', 'value': 'Key Gate Town'})
 check('a key with write strikes a value in its scope, signed by its by', code == 200 and dictish(d).get('by') == 'talon', (code, d))
-owner('POST', '/correct', {'subject': 'org/key-gate-struck', 'attr': 'city', 'value': 'Key Gate Town'})
+owner('POST', '/correct', {'subject': 'org/key-gate-struck' + RUN, 'attr': 'city', 'value': 'Key Gate Town'})
 subs = []
 for _ in range(20):
     code, d = owner('GET', '/corrections')
-    if {'person/key-gate-struck', 'org/key-gate-struck'} <= {dictish(c).get('subject') for c in listish(d)}:
+    if {'person/key-gate-struck' + RUN, 'org/key-gate-struck' + RUN} <= {dictish(c).get('subject') for c in listish(d)}:
         break
     time.sleep(1)
 code, d = reader('GET', '/corrections')
 subs = [dictish(c).get('subject') for c in listish(d)]
-check('a key reads only the corrections its view would show', code == 200 and 'person/key-gate-struck' in subs and 'org/key-gate-struck' not in subs, (code, subs))
+check('a key reads only the corrections its view would show', code == 200 and 'person/key-gate-struck' + RUN in subs and 'org/key-gate-struck' + RUN not in subs, (code, subs))
 for c in listish(owner('GET', '/corrections')[1]):
-    if str(dictish(c).get('subject', '')).endswith('/key-gate-struck'):
+    if str(dictish(c).get('subject', '')).endswith('/key-gate-struck' + RUN):
         owner('DELETE', '/corrections/' + str(dictish(c).get('id')))
-owner('DELETE', '/body/org/key-gate-struck')
-owner('DELETE', '/body/person/key-gate-struck')
+owner('DELETE', '/body/org/key-gate-struck' + RUN)
+owner('DELETE', '/body/person/key-gate-struck' + RUN)
 
 print('== cleanup')
 clean()
