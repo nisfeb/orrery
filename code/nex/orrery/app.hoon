@@ -1713,7 +1713,9 @@
   ^-  form:m
   (send-json eyre-id code (err-json:orr msg))
 ::  +write-then: one op to the writer from a request fiber, then the
-::  rest of the answer; 500 when the writer refused the poke
+::  rest of the answer; 500 when the writer refused the poke. The writer
+::  acks an op when it takes it, so the answer waits for the write to
+::  land: a client that reads next sees all of it, never half
 ::
 ++  write-then
   =/  m  (fiber:fiber:nexus ,~)
@@ -1721,6 +1723,7 @@
   ^-  form:m
   ;<  err=(unit tang)  bind:m  (poke-soft:io (rf 1 / %'main.sig') [[/ %json] op])
   ?^  err  (send-err eyre-id 500 'the writer refused the poke')
+  ;<  ~  bind:m  (writer-sync 1)
   then
 ::  +when-arg: ?at=<iso>, or now. ~ when given and unreadable.
 ::
