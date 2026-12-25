@@ -18,7 +18,8 @@ The Sharing page and each body's Sharing card do everything below through these 
 - **Leaving.** A ship can leave what it follows. `POST /api/sphere-leave` drops the follow, closes its own feed back to the host, and tells the host (`{"action": "sphere-leave"}`). The host then drops the ship from its record and group, and stops reading its feed. `POST /api/leave` does the same for a body shared alone (`{"action": "leave"}`).
 - **Declining.** `POST /api/sphere-decline` declines a sphere offer; nothing is told to the host.
 - **Assigning.** `POST /api/actions/<id>/assign` sets or clears a proposed action's assignee, through the writer's revise op.
-- **Private rows.** `GET /api/private` lists the rows kept private.
+- **Private rows.** `GET /api/private` lists the ids of the rows kept private. With `?rows=1` it also answers `rows`, each row's `id`, `subject`, `attr` and `value`, for the rows still there.
+- **Preview.** `GET /api/sphere-preview?sphere=sphere/<slug>` counts what the sphere sends now,, so the owner can see it before sharing: `members`, `names_only` (names the roster carries for members whose rows stay home), `facts` and `tasks` that would cross, and `held`, the facts kept back as `private`, `sensitive` or from another `ship`, each counted once in that order. It is built from the functions the feed uses, so it cannot disagree with the feed, and it is the same for every ship and either mode. A sphere not held here is a 404.
 - **Listing.** `GET /api/shares` also answers `situation_shares`.
 
 ## Sharing one situation (version 94)

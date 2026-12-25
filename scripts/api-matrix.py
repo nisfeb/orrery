@@ -1970,6 +1970,42 @@ observe([{'id': MFROM, 'name': 'Gate merge from ' + MG}, {'id': MINTO, 'name': '
           'conf': 100, 'source': {'kind': 'user', 'id': 'gate-merge-' + MG}, 'by': 'owner'}])
 loc_of = lambda b: [dictish(r).get('id') for r in listish(dictish(curl('GET', API + '/body/' + b)[1]).get('observations')) if dictish(r).get('attr') == 'location' and not dictish(r).get('retracted')]
 old_ids = loc_of(MFROM)
+code, d = curl('GET', API + '/private?rows=1')
+prow = [dictish(r) for r in listish(dictish(d).get('rows')) if dictish(r).get('id') == (old_ids[0] if old_ids else None)]
+check('the private rows come with their subject, attribute and value on ask', code == 200 and old_ids and old_ids[0] in listish(dictish(d).get('ids'))
+      and len(prow) == 1 and prow[0].get('subject') == MFROM and prow[0].get('attr') == 'location' and prow[0].get('value') == 'the gate shed ' + MG, (code, d))
+code, d = curl('GET', API + '/private')
+check('and without the ask the answer is the ids alone', code == 200 and 'rows' not in dictish(d) and isinstance(dictish(d).get('ids'), list), (code, d))
+owner_only('the private rows with their values are the owner\'s, even to a writing key', 'GET', '/private?rows=1')
+# the preview counts what a sphere would send, the way the feed takes it
+owner_only('the sphere preview is the owner\'s, even to a writing key', 'GET', '/sphere-preview?sphere=sphere/home')
+for q, why in (('?sphere=sphere/gate-none-' + secrets.token_hex(3), 'a sphere not held here'), ('?sphere=person/me', 'a body that is not a sphere'), ('', 'no sphere named')):
+    code, d = curl('GET', API + '/sphere-preview' + q)
+    check(why + ' has no preview, a 404', code == 404, (code, d))
+PV = secrets.token_hex(3)
+PVS, PVM = 'sphere/gate-pv-' + PV, 'thing/gate-pv-m-' + PV
+pv_at = datetime.now(timezone.utc).replace(microsecond=0)
+observe([{'id': PVS, 'name': 'Gate preview ' + PV}, {'id': PVM, 'name': 'Gate preview member ' + PV}],
+        [obs(PVM, 'sphere', ref(PVS), pv_at, src('pv-' + PV)), obs(PVM, 'likes', 'rowing', pv_at, src('pv-' + PV)),
+         obs(PVM, 'location', 'the gate dock', pv_at, src('pv-' + PV))])
+pv_loc = gate.wait('the preview member is written', lambda: next((dictish(r).get('id') for r in listish(dictish(curl('GET', API + '/body/' + PVM)[1]).get('observations'))
+                                                                 if dictish(r).get('attr') == 'location' and not dictish(r).get('retracted')), None), 30)
+curl('POST', API + '/private', {'id': pv_loc or '', 'private': True})
+pv = lambda: dictish(curl('GET', API + '/sphere-preview?sphere=' + PVS)[1])
+got = gate.wait('the preview counts the sphere and its member', lambda: (lambda d: d if d.get('facts') == 2 else None)(pv()), 30) or pv()
+check('the preview counts members, facts that cross and the private one held back',
+      got.get('members') == 2 and got.get('names_only') == 0 and got.get('facts') == 2 and got.get('tasks') == 0
+      and dictish(got.get('held')).get('private') == 1 and dictish(got.get('held')).get('ship') == 0, got)
+code, d = curl('POST', API + '/act', {'kind': 'note', 'title': 'Gate preview task ' + PV, 'about': [PVM], 'by': 'api-matrix', 'payload': {'text': 'x'}})
+PVA = dictish(d).get('id', '')
+got = gate.wait('an open task about a member counts', lambda: (lambda d: d if d.get('tasks') == 1 else None)(pv()), 30) or pv()
+check('an open task about a member is counted', got.get('tasks') == 1, got)
+curl('POST', API + '/actions/' + PVA, {'status': 'dismissed', 'note': 'gate'})
+got = gate.wait('a finished task is not', lambda: (lambda d: d if d.get('tasks') == 0 else None)(pv()), 30) or pv()
+check('and a finished one is not', got.get('tasks') == 0, got)
+curl('POST', API + '/private', {'id': pv_loc or '', 'private': False})
+curl('DELETE', API + '/body/' + PVM)
+curl('DELETE', API + '/body/' + PVS)
 curl('POST', API + '/private', {'id': old_ids[0] if old_ids else '', 'private': True})
 code, d = curl('POST', API + '/merge', {'from': MFROM, 'into': MINTO})
 new_ids = gate.wait('the merged row lands on into', lambda: loc_of(MINTO) or None, 30) or []

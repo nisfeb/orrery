@@ -2630,6 +2630,50 @@
       !&(?=(?(%fact %correct) kind.a) (~(has in hide) (trim-cord (gs payload.a 'attr'))))
       !=(`status.a (~(get by fed) id))
   ==
+::  +sphere-preview: what a sphere sends now, counted the way +feed-one
+::  takes it: the members (and the names the roster alone carries), the
+::  facts and open tasks that would cross, and the facts held back, each
+::  once, as private, then sensitive, then from another ship. Twin rows
+::  and the filings in other spheres are bookkeeping and are not counted
+::
+++  sphere-preview
+  |=  $:  all=(list loaded)  sphere=bid  acts=(list [id=@ta a=action])
+          hide=(set @t)  private=(set @t)  now=@da
+      ==
+  ^-  json
+  =/  members=(set bid)  (sphere-members all sphere now)
+  =/  sent=(set bid)  (feed-sent all sphere members)
+  =/  mine=(list loaded)  (skim all |=(l=loaded (~(has in sent) id.l)))
+  =/  facts=@ud
+    %+  roll  mine
+    |=  [l=loaded n=@ud]
+    (add n (lent (feed-due (feed-rows l sphere hide private) ~)))
+  =/  tasks=@ud  (lent (skim (feed-acts acts sent ~ hide) |=([id=@ta a=action] (is-open a))))
+  =/  left=(list row)
+    %-  zing
+    %+  turn  mine
+    |=  l=loaded
+    %+  skim  rows.l
+    |=  r=row
+    ?&  !retracted.obs.r
+        !=('twin' attr.obs.r)
+        |(!=('sphere' attr.obs.r) =(sphere (ref-or-text value.obs.r)))
+        ?|((~(has in private) id.r) (~(has in hide) attr.obs.r) !(is-local obs.r))
+    ==
+  =/  priv=@ud  (lent (skim left |=(r=row (~(has in private) id.r))))
+  =/  sens=@ud  (lent (skim left |=(r=row &(!(~(has in private) id.r) (~(has in hide) attr.obs.r)))))
+  =/  froms=@ud
+    (lent (skim left |=(r=row &(!(~(has in private) id.r) !(~(has in hide) attr.obs.r) !(is-local obs.r)))))
+  %-  pairs:enjs:format
+  :~  ['sphere' s+sphere]
+      ['members' (numb:enjs:format ~(wyt in sent))]
+      ['names_only' (numb:enjs:format (sub ~(wyt in members) ~(wyt in sent)))]
+      ['facts' (numb:enjs:format facts)]
+      ['tasks' (numb:enjs:format tasks)]
+      :-  'held'
+      %-  pairs:enjs:format
+      :~  ['private' (numb:enjs:format priv)]  ['sensitive' (numb:enjs:format sens)]  ['ship' (numb:enjs:format froms)]  ==
+  ==
 ++  en-feed-act
   |=  [seq=@ud id=@ta a=action]
   ^-  json
@@ -13955,6 +13999,7 @@
   ?:  &(=('POST' meth) ?=([%api %private ~] suffix))            `[%post-private %own]
   ?:  &(=('GET' meth) ?=([%api %pairing ~] suffix))             `[%get-pairing %own]
   ?:  &(=('GET' meth) ?=([%api %private ~] suffix))             `[%get-private %own]
+  ?:  &(=('GET' meth) ?=([%api %sphere-preview ~] suffix))      `[%get-sphere-preview %own]
   ?:  &(=('POST' meth) ?=([%api %sphere-decline ~] suffix))     `[%post-sphere-decline %own]
   ?:  &(=('POST' meth) ?=([%api %sphere-leave ~] suffix))       `[%post-sphere-leave %own]
   ?:  &(=('POST' meth) ?=([%api %leave ~] suffix))              `[%post-leave %own]

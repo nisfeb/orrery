@@ -1962,7 +1962,8 @@
     %post-sphere-accept     (serve-sphere-accept eyre-id jon)
     %post-private           (serve-private eyre-id jon)
     %get-pairing            (serve-pairing eyre-id)
-    %get-private            (serve-private-list eyre-id)
+    %get-private            (serve-private-list eyre-id args)
+    %get-sphere-preview     (serve-sphere-preview eyre-id args)
     %post-sphere-decline    (serve-sphere-decline eyre-id jon)
     %post-sphere-leave      (serve-sphere-leave eyre-id jon)
     %post-leave             (serve-leave eyre-id jon)
@@ -4491,14 +4492,48 @@
   =.  mine  (~(del by mine) (scot %p src))
   ;<  ~  bind:m  (over:io (rf 0 / %'shares.json') [[/ %json] [%o ?:(=(~ mine) (~(del by all) id) (~(put by all) id [%o mine]))]])
   (note-inbox 'leave' & id (scot %p src))
-::  +serve-private-list: the rows the owner keeps to themselves
+::  +serve-private-list: the rows the owner keeps to themselves. With
+::  rows=1 each row's subject, attribute and value come too, for the
+::  rows still there
 ::
 ++  serve-private-list
-  |=  eyre-id=@ta
+  |=  [eyre-id=@ta args=quay:eyre]
   =/  m  (fiber:fiber:nexus ,~)
   ^-  form:m
   ;<  cur=json  bind:m  (read-json (rf 1 / %'private.json'))
-  (send-json eyre-id 200 (pairs:enjs:format ~[['ids' ?:(?=([%a *] cur) cur [%a ~])]]))
+  =/  ids=json  ?:(?=([%a *] cur) cur [%a ~])
+  ?.  =(`'1' (get-key:kv:html-utils 'rows' args))
+    (send-json eyre-id 200 (pairs:enjs:format ~[['ids' ids]]))
+  ;<  all=(list loaded:orr)  bind:m  (load-bodies 1)
+  =/  want=(set @t)  (silt (strings:orr ?:(?=([%a *] cur) p.cur ~)))
+  =/  rows=(list json)
+    %-  zing
+    %+  turn  all
+    |=  l=loaded:orr
+    %+  murn  rows.l
+    |=  r=row:orr
+    ^-  (unit json)
+    ?.  &((~(has in want) id.r) !retracted.obs.r)  ~
+    `(pairs:enjs:format ~[['id' s+id.r] ['subject' s+id.l] ['attr' s+attr.obs.r] ['value' value.obs.r]])
+  (send-json eyre-id 200 (pairs:enjs:format ~[['ids' ids] ['rows' a+rows]]))
+::  +serve-sphere-preview: what a sphere would send now, counted by the
+::  functions the feed uses, so it cannot disagree with it
+::
+++  serve-sphere-preview
+  |=  [eyre-id=@ta args=quay:eyre]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  =/  sphere=@t  (fall (get-key:kv:html-utils 'sphere' args) '')
+  ;<  now=@da  bind:m  get-time:io
+  ;<  all=(list loaded:orr)  bind:m  (load-bodies 1)
+  =/  here=(unit loaded:orr)  (loaded-of:orr all sphere)
+  ?.  &(?=(^ here) =(%sphere kind.body.u.here))  (send-err eyre-id 404 'no such sphere')
+  ;<  policy=json  bind:m  (read-json (rf 1 / %'policy.json'))
+  ;<  pv=json  bind:m  (read-json (rf 1 / %'private.json'))
+  ;<  acts=(list [id=@ta a=action:orr])  bind:m  (load-actions 1)
+  =/  hide=(set @t)  (sensitive-of:orr policy)
+  =/  private=(set @t)  (silt (strings:orr ?:(?=([%a *] pv) p.pv ~)))
+  (send-json eyre-id 200 (sphere-preview:orr all sphere acts hide private now))
 ::  +serve-sphere-decline: an offered sphere we do not want leaves the
 ::  inbox; nothing is told to the ship that offered it
 ::
