@@ -1444,8 +1444,11 @@ else:
                  'usage': {'prompt_tokens': 10, 'completion_tokens': 5, 'cost': 0.0001}}
     lattice_save(FPAGE, '# Trip to Lisbon %s\n\nAll three hotel nights are booked now.\n' % FRUN)
     time.sleep(3)
+    # the facts land before the follow's own row does, and that row says following again: closed in between,
+    # the resolve the pass recorded was undone for a moment, so the read is over only when read_at has moved
+    read0 = fv.get('read_at')
     curl('POST', API + '/follow/wake', {})
-    fv = gate.wait('the edit is read again onto the same situation', lambda: (lambda v: v if v.get('needs') == 'nothing more: the hotel is booked' else None)(dictish(curl('GET', API + '/follow?path=' + FPAGE)[1])), 90) or {}
+    fv = gate.wait('the edit is read again onto the same situation', lambda: (lambda v: v if v.get('needs') == 'nothing more: the hotel is booked' and v.get('read_at') != read0 else None)(dictish(curl('GET', API + '/follow?path=' + FPAGE)[1])), 90) or {}
     check('the follow stands on the same situation, read anew', fv.get('situation') == FSIT and fv.get('status') == 'following', fv)
     asked = [b for _, _, b in seen if 'record of Trip to Lisbon %s (%s)' % (FRUN, FSIT) in json.dumps(b.get('messages', []))]
     check('the re-read told the model which situation the page is the record of', bool(asked), len(asked))
@@ -2435,7 +2438,9 @@ before = exec_last(claimed=1, sent=1)
 approve(SHIPID)
 # a DM goes from the ship only with send_dms on (version 52); off, the
 # message is left for the client and the record says so
-passed(before)
+# the pass that follows the mail's finds nothing to do and still moves the
+# record's time, so the record waited for is the one that carries the note
+until(lambda: any('DMs are off' in n for n in exec_last().get('notes', [])))
 a = action(SHIPID)
 after = exec_last()
 check('approved with DMs off, it is left for the client that sends chat, noted, and the claimed count does not move',
