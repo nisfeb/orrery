@@ -1320,6 +1320,9 @@ ok('single shares you hold can be left', tabH('single', { shares: Object.assign(
 ok('matches across spheres, each with same and different', tabH('matches').includes('S. Okafor') && tabH('matches').includes('data-pair-same="1"') && tabH('matches').includes('Garden club') && /No matches/.test(tabH('matches', { shares: shEdit })));
 ok('the spheres tab is the list', tabH('spheres').includes('Needs you') && tabH('spheres').includes('Your spheres'));
 ok('every tab escapes hostile names', ['spheres', 'single', 'matches', 'location', 'ships', 'keys', 'pushes', 'private'].every((t) => !/<i>Okafor|<b>house/.test(tabH(t))));
+const keptN = (n) => tabH('private', { priv: { ids: Array(n).fill('x'), rows: [] } });
+ok('private facts are counted in good words, and none is said once', keptN(1).includes('never enters a sphere') && keptN(2).includes('never enter a sphere')
+  && keptN(0).split('No fact is kept to yourself.').length === 2);
 ok('an unknown tab is the list, and nothing throws with no data', render.sharingTab('nope', shData).includes('Your spheres') && ['spheres', 'single', 'matches', 'location', 'ships', 'keys', 'pushes', 'private'].every((t) => typeof render.sharingTab(t, {}) === 'string'));
 ok('a body in a shared sphere says how far each offer got, with the same words', (() => { const h = render.bodySharingCard({ id: 'sphere/home', kind: 'sphere', attrs: {} }, shS, shAll, {}); return h.includes('Offered. Their ship has it.') && h.includes('Accepted') && h.includes('Reads and adds') && h.includes('data-unshare-sphere="sphere/home" data-ship="~nec"'); })());
 ok('a refused offer on a sphere\'s own card can be offered again', render.bodySharingCard({ id: 'sphere/work', kind: 'sphere', attrs: {} }, shS, shAll, {}).includes('fifty offers wait already') && render.bodySharingCard({ id: 'sphere/work', kind: 'sphere', attrs: {} }, shS, shAll, {}).includes('Offer again'));

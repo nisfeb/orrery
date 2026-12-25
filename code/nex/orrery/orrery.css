@@ -161,6 +161,7 @@ p.bad { color: var(--red); }
 .card > header h2 { margin: 0; }
 .card.late { border-left: 4px solid var(--red); }
 button { font: inherit; }
+button:not([class])::first-letter, button[class="danger"]::first-letter { text-transform: uppercase; }
 .chips .pill { white-space: normal; }
 .pill { display: inline-flex; gap: 4px; align-items: center; font-size: .75rem; font-weight: 600; padding: 2px 9px; border-radius: 99px; border: 1px solid var(--border); background: var(--surface-muted); color: var(--text-secondary); white-space: nowrap; }
 .wait { display: flex; gap: .5rem; align-items: center; color: var(--text-secondary); }

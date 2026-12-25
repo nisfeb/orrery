@@ -2783,8 +2783,8 @@
   }
   function privateTab(state, priv) {
     var rows = obj(priv).rows || [], n = (obj(priv).ids || []).length;
-    return '<div class="sh">' + shTop('Private facts') + card('Kept to yourself', '<p class="sec">' + (n ? shPlural(n, 'fact is', 'facts are') + ' kept to yourself and never enters a sphere\'s feed.' : 'No fact is kept to yourself.') +
-      ' Keep one from its own page, or from What stays here on a sphere.</p>' + privateList(rows, state) +
+    return '<div class="sh">' + shTop('Private facts') + card('Kept to yourself', '<p class="sec">' + (n ? shPlural(n, 'fact is', 'facts are') + ' kept to yourself and never ' + (n === 1 ? 'enters' : 'enter') + ' a sphere\'s feed. ' : '') +
+      'Keep one from its own page, or from What stays here on a sphere.</p>' + privateList(rows, state) +
       (n > rows.length ? '<p class="hint">' + shPlural(n - rows.length, 'more row', 'more rows') + ' no longer exist.</p>' : ''), { icon: 'lock' }) + '</div>';
   }
   // one tab of the Sharing area, from the answers it loaded
@@ -4456,7 +4456,7 @@
     if (mine.length) out += '<ul>' + mine.map(function (g) {
       var when = g.always ? 'until stopped' : ((g.until ? 'until ' + fmtTime(g.until) : '') + (g.home ? (g.until ? ' or ' : '') + 'until you are home' : ''));
       return '<li>Sharing with ' + esc(nameOf(g.ship)) + (when ? ' ' + when : '') +
-        (g.exact ? '' : ', to about a kilometre') + ' <button type="button" class="btn s d" data-loc-stop="' + esc(g.ship) + '">stop</button></li>';
+        (g.exact ? '' : ', to about a kilometre') + ' <button type="button" class="btn s d" data-loc-stop="' + esc(g.ship) + '">Stop</button></li>';
     }).join('') + '</ul>';
     if (theirs.length) out += '<ul>' + theirs.map(function (e) {
       return '<li>' + esc(e.name || e.ship) + ' is sharing: ' + (e.km_from_home != null ? esc(String(e.km_from_home)) + ' km from home' : 'where they are') + ', ' + fmtTime(e.at) +
@@ -4464,15 +4464,15 @@
     }).join('') + '</ul>';
     if (asks.length) out += '<h3>Asking to share with you</h3><ul>' + asks.map(function (a) {
       return '<li><code>' + esc(a.ship) + '</code> wants to share their location' + (a.asked ? ' (since ' + fmtTime(a.asked) + ')' : '') +
-        ' <button type="button" class="btn s p" data-loc-accept="' + esc(a.ship) + '">accept</button>' +
-        '<button type="button" class="btn s" data-loc-decline="' + esc(a.ship) + '">decline</button></li>';
+        ' <button type="button" class="btn s p" data-loc-accept="' + esc(a.ship) + '">Accept</button>' +
+        '<button type="button" class="btn s" data-loc-decline="' + esc(a.ship) + '">Decline</button></li>';
     }).join('') + '</ul>';
     if (!peers.length) return card('Location', out + '<p class="sec">No one here has a ship to share with yet.</p>', { id: 'location-card', icon: 'place' });
     out += '<div id="loc-form" class="form"><div class="f2"><label class="f">With<select class="i" name="ship">' + peers.map(function (p) { return '<option value="' + esc(p.ship) + '">' + esc(p.name) + '</option>'; }).join('') + '</select></label> ' +
       '<label class="f">For hours<input class="i" name="hours" value="2"></label></div>' +
       '<label class="tog"><input type="checkbox" name="home"><span>Or until I am home</span></label>' +
       '<label class="tog"><input type="checkbox" name="exact"><span>Exact<small>Otherwise about a kilometre.</small></span></label>' +
-      '<button type="button" class="btn p" data-loc-share="1">share my location</button></div>';
+      '<button type="button" class="btn p" data-loc-share="1">Share my location</button></div>';
     return card('Location', out, { id: 'location-card', icon: 'place' });
   }
   // ==  sharing (version 95): one page for every share, and a card on each
@@ -4671,10 +4671,10 @@
       var sitWith = obj(obj(shares.situation_shares)[v.id]);
       var bs = Object.keys(bw).filter(function (s) { return !Object.keys(sitWith).some(function (p) { return obj(sitWith[p]).ship === s; }); });
       out += bs.length ? '<p>Shared alone with ' + bs.map(function (s) {
-        return esc(nameOfShip(s, state)) + ' <span class="muted">' + (bw[s] === 'edit' ? 'can edit' : 'read only') + refusedText(shares, v.id, s) + '</span> <button type="button" class="btn s d" data-unshare-body="' + esc(v.id) + '" data-ship="' + esc(s) + '">stop</button>';
+        return esc(nameOfShip(s, state)) + ' <span class="muted">' + (bw[s] === 'edit' ? 'can edit' : 'read only') + refusedText(shares, v.id, s) + '</span> <button type="button" class="btn s d" data-unshare-body="' + esc(v.id) + '" data-ship="' + esc(s) + '">Stop</button>';
       }).join('; ') + '</p>' : '';
       if (people.length) out += '<div id="share-body-form"><p><label class="field">share this alone with ' + personPicker('ship', people, { ships: true }) + '</label> ' +
-        '<label class="field">' + modeSelect('mode') + '</label> <button type="button" class="btn s p" data-share-body="' + esc(v.id) + '">share</button></p></div>';
+        '<label class="field">' + modeSelect('mode') + '</label> <button type="button" class="btn s p" data-share-body="' + esc(v.id) + '">Share</button></p></div>';
     }
     if (v.kind === 'situation') {
       var rows = (function (r) { return !r ? [] : Array.isArray(r) ? r : [r]; })((v.attrs || {})['shared-with']);
@@ -4683,10 +4683,10 @@
       out += rows.length ? '<ul>' + rows.map(function (r) {
         var p = r.value && r.value.ref, e = obj(how[p]);
         return '<li>' + bodyLink(p, state) + ' <span class="muted">' + (e.ship ? 'on their orrery' : e.via ? 'invited by ' + esc(e.via === 'mail' ? 'email' : e.via) : e.note ? esc(e.note) : 'on the next pass') + '</span> ' +
-          '<button type="button" class="btn s d" data-unshare-situation="' + esc(r.obs || '') + '">remove</button></li>';
+          '<button type="button" class="btn s d" data-unshare-situation="' + esc(r.obs || '') + '">Remove</button></li>';
       }).join('') + '</ul>' : '<p class="muted">With no one. Someone with orrery is offered it; anyone else gets an invitation, sent again when the time, place or what is needed changes. It ends a day after the situation does.</p>';
       if (everyone.length) out += '<div id="share-situation-form"><p><label class="field">share with ' + personPicker('who', everyone) + '</label> ' +
-        '<button type="button" class="btn s p" data-share-situation="' + esc(v.id) + '">add</button></p></div>';
+        '<button type="button" class="btn s p" data-share-situation="' + esc(v.id) + '">Add</button></p></div>';
     }
     // a body in a shared sphere: the owner's own rows may be kept back
     var shared = Object.keys(obj(shares.sphere_shares)).filter(function (s) { return Object.keys(obj(shares.sphere_shares[s])).length; });
