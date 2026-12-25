@@ -221,7 +221,7 @@ observe(host, ROA, 'likes', 'rowing')
 observe(host, ROA, 'health', 'a cold')
 def preview():
     return dictish(host('GET', '/sphere-preview?sphere=' + RO)[1])
-pre = wait('the preview sees the sphere and its member', lambda: (lambda d: d if d.get('members') == 2 and d.get('facts') == 3 else None)(preview()), 60) or preview()
+pre = wait('the preview sees the sphere and its member', lambda: (lambda d: d if d.get('members') == 2 and d.get('facts') == 3 and dictish(d.get('held')).get('sensitive') == 1 else None)(preview()), 60) or preview()
 check('before the share, the preview counts the rows that would cross and the sensitive one held back',
       pre.get('members') == 2 and pre.get('facts') == 3 and dictish(pre.get('held')).get('sensitive') == 1, pre)
 code, d = host('POST', '/sphere-share', {'sphere': RO, 'ship': PEERNAME, 'mode': 'read'})
