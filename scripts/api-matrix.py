@@ -2429,7 +2429,9 @@ approve(MAILREFID)
 a = settled(MAILREFID, bound=90)
 check('approved, the executor sends it by mail to the person\'s ship', a.get('status') == 'done' and a.get('note') == 'sent to person/gate-shipped by mail' and steps(a)[-1] == ('done', 'ship'), (a.get('status'), a.get('note'), steps(a)))
 curl('PUT', API + '/generator', {'api_key': None})
-before = exec_last()
+#  the mail's pass moves the action first and writes its record last: a
+#  count read before that record would move without this message's doing
+before = exec_last(claimed=1, sent=1)
 approve(SHIPID)
 # a DM goes from the ship only with send_dms on (version 52); off, the
 # message is left for the client and the record says so
