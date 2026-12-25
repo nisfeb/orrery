@@ -2547,8 +2547,9 @@ def refs(b, attr):
     return sorted(dictish(dictish(r).get('value')).get('ref', '') for r in rows)
 
 
-#  the pass writes the rows one at a time, the people last: read halfway, the rest looks missing
-until(lambda: refs(body_by_uid(ONCE_ID or 'none', 1), 'participants'))
+#  the pass writes the rows one at a time: read halfway, the later ones (a
+#  situation's people, an activity's next) look missing
+until(lambda: refs(body_by_uid(ONCE_ID or 'none', 1), 'participants') and 'next' in dictish(body_by_uid(REPEAT_ID or 'none', 1).get('attrs')), 60)
 sit = body_by_uid(ONCE_ID or 'none')
 check('the one-off is a situation named by its date and title, found by the uid its rows carry',
       sit.get('id', '').startswith('situation/') and sit['id'].endswith('-gate-cancel-once-%s' % XRUN.lower()) and sit.get('name') == ONCE_NAME, sit.get('id'))
