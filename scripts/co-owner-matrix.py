@@ -93,6 +93,10 @@ c, _ = host('POST', '/observe', {
 })
 check('host seeds sensitive attribute', c == 200, c)
 
+# an observe answers before the body is filed, and a share of a body the
+# ship has not filed yet is a 404
+wait('the new body is filed on the host', lambda: host('GET', '/body/' + SENS_BODY)[0] == 200, 60)
+
 # Precondition: overlapping body share blocks co-owner pairing
 c, _ = host('POST', '/share', {'id': SENS_BODY, 'ship': PEERNAME, 'mode': 'read'})
 check('host temporarily shares a body with peer', c == 200, c)
