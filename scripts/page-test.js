@@ -453,7 +453,7 @@ ok('each view is one request: the settings page reads /settings, the chat lists 
   && !src.includes("api('/chat/lists')"));
 ok('a view seen before draws at once, even while another answer is out, except the two whose forms save whole documents',
   src.includes("cached: name !== 'settings' && name !== 'keys'") && src.includes("if (v.here === drawn || !v.cached || !seen[v.here]) return;")
-  && src.includes("if (refreshing) { again = true; drawSeen(v); return; }"));
+  && src.includes("if (refreshing) { again = true; drawSeen(v); markBusy(v.here); return; }"));
 ok('an answer that lands after the owner moved to another view is kept, not drawn over it',
   src.includes("seen[v.here] = d;") && src.indexOf("if (!isCurrent(v.token, viewNow().token) || again) { if (!held) { say(pending); pending = ''; } return; }") > src.indexOf("seen[v.here] = d;"));
 ok('the state is asked for only if it moved: the page names its rev, and "same" keeps what it holds, drawn once',
@@ -1439,6 +1439,14 @@ ok('a long name without a space wraps', /\.sh h1[^}]*overflow-wrap: anywhere/.te
   ok('a situation page closes an open one and reopens a closed one', tp('', one('')).includes('data-outcome="situation/x"') && !tp('', one('')).includes('data-reopen') && tp('', one('closed')).includes('data-reopen="situation/x"') && !tp('', view).includes('data-outcome'));
   const under = render.pagePlans([{ id: 'situation/x', kind: 'situation', name: 'X' }, { id: 'thing/van', kind: 'thing', name: 'The van' }], 'thing/van');
   ok('a page can be filed under the thing it was opened from', under.opts[0][0] === 'thing/van' && under.cur === 'thing/van' && under.opts.length === 2 && render.pagePlans([{ id: 'situation/x', kind: 'situation', name: 'X' }], '').opts.length === 1);
+  const wTone = (note) => { const h = wt('watches', { watches: { watches: [{ id: 'w1', type: 'renewal', label: 'Van plate', note: note }] } }); return h.includes('class="dot r"'); };
+  ok('a watch that is only waiting is not shown as a fault, and one that could not look is', !['not due yet', 'waiting', 'update received', 'already triggered', 'renewal window reached', 'overdue: follow-up proposed', 'unchanged'].some(wTone) && ['no url set', 'url answered 404', 'writer refused renewal task'].every(wTone));
+  const due1 = render.payloadLine({ todo_due_ms: Date.parse('2026-10-15T00:00:00Z') }, {});
+  ok('a time in a payload is told as a time', !due1.includes('1791') && !due1.includes('_ms') && due1.includes('todo due') && /2026-10-1[45] \d\d:/.test(due1));
+  ok('a closed situation has no next move', !tp('', one('closed')).includes('Yours') && tp('', one('')).includes('Yours'));
+  const owned = Object.assign({}, one(''), { attrs: { keeper: rowV({ ref: wState.bodies[0].id }) }, observations: [{ id: 'o1', attr: 'keeper', value: { ref: wState.bodies[0].id }, at: '2026-10-01T00:00:00Z', status: 'live' }] });
+  ok('a fact that names a thing shows its name', ['facts', 'timeline'].every((t) => tp(t, owned).includes('>' + wState.bodies[0].name + '</a>')));
+  ok('a screen still on its way is marked, and the mark goes when it is drawn', /function markBusy\(here\)/.test(src) && (src.match(/markBusy\(v\.here\)/g) || []).length === 3 && /#view\[aria-busy=true\]/.test(css));
   ok('World opens with no more requests than the explorer did', render.needs('world', 'everything', '').length <= 3);
 }
 // ---- checks: capture and journal ----

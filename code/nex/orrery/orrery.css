@@ -520,3 +520,10 @@ details#tidy li.done > a { text-decoration: line-through; color: var(--muted); }
 .owner-banner { margin: 0 0 .8rem; padding: .5rem .9rem; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-size: .9rem; display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
 .owner-banner.warn { border-color: var(--red); }
 .owner-banner[hidden] { display: none; }
+/* a table's columns keep their words whole; only the long ones may break */
+@media (min-width: 601px) {
+  td { overflow-wrap: break-word; }
+  td:is([data-label=value], [data-label=source], [data-label=Note], [data-label=Why], [data-label=What]) { overflow-wrap: anywhere; min-width: 8em; }
+}
+#view { transition: opacity .15s; }
+#view[aria-busy=true] { opacity: .45; }

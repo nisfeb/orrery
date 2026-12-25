@@ -460,7 +460,9 @@
     var keys = Object.keys(p || {}).filter(function (k) { return k !== 'why' && k !== 'twin' && k !== 'priority' && k !== 'snooze_until'; }).sort();
     if (!keys.length) return '';
     return '<div class="payload">' + keys.map(function (k) {
-      return '<span class="muted">' + esc(k) + '</span> ' + namedValue(p[k], byId);
+      // a time counted in milliseconds is told as a time
+      var ms = /_ms$/.test(k) && typeof p[k] === 'number';
+      return '<span class="muted">' + esc((ms ? k.slice(0, -3) : k).replace(/_/g, ' ')) + '</span> ' + (ms ? fmtTime(new Date(p[k]).toISOString()) : namedValue(p[k], byId));
     }).join(' &middot; ') + '</div>';
   }
   // why the proposer proposed it, in its words: the generator's sentence,
@@ -2907,8 +2909,9 @@
     else if (kind === 'url') sub = [w.url, w.json_path, w.interval_hours ? 'every ' + w.interval_hours + ' h' : '', w.last_val ? 'now ' + w.last_val : ''].filter(Boolean).join(' \u00b7 ');
     else if (kind === 'commitment') sub = [w.from ? 'from ' + w.from : '', w.by ? 'by ' + String(w.by).slice(0, 10) : '', w.subject ? wcName(st, w.subject) : '', w.triggered_at ? 'triggered' : ''].filter(Boolean).join(' \u00b7 ');
     else if (kind === 'renewal') sub = [w.renews_on ? 'renews ' + w.renews_on : '', w.lead_days ? 'tells you ' + w.lead_days + ' days before' : '', w.subject ? wcName(st, w.subject) : ''].filter(Boolean).join(' \u00b7 ');
-    var bad = w.note && !/^(changed|unchanged)$/.test(w.note);
-    if (bad) sub += (sub ? '. ' : '') + w.note;
+    // the ship's own words for a watch that is doing its job; any other note is a look that failed
+    var bad = w.note && !/^(changed|unchanged|not due yet|waiting|update received|already triggered|renewal window reached|overdue: follow-up proposed)$/.test(w.note);
+    if (w.note && !/^(changed|unchanged)$/.test(w.note)) sub += (sub ? '. ' : '') + w.note;
     return wcRow(bad ? 'r' : w.done ? '' : 'g', esc(title), esc(clip(sub, 220)), wcPill(kind) + (w.done ? wcPill('done') : '') + wcBtn('Stop', 'data-watch-drop="' + esc(w.id) + '"', 's d'), '');
   }
   function worldWatches(wj, st) {
@@ -3027,7 +3030,7 @@
     var byId = index(st), say = function (a) { return attrRows(v, a).map(function (r) { return plain(r.value, byId); }).filter(Boolean).join(', '); };
     var needs = say('needs'), wait = say('waiting-on'), start = timeOf(v, 'started') || timeOf(v, 'starts'), end = timeOf(v, 'ended') || timeOf(v, 'ends'), note = say('summary');
     var cell3 = function (k, h) { return '<div><div class="mut xs">' + k + '</div><b>' + h + '</b></div>'; };
-    return card('Where it stands', '<div class="g3">' + cell3('Needs', needs ? esc(clip(needs, 120)) : 'Nothing') + cell3('Whose move', wait ? 'Waiting on ' + esc(clip(wait, 80)) : 'Yours') +
+    return card('Where it stands', '<div class="g3">' + cell3('Needs', needs ? esc(clip(needs, 120)) : 'Nothing') + cell3('Whose move', !thingOpen(v) ? 'No one. It is over' : wait ? 'Waiting on ' + esc(clip(wait, 80)) : 'Yours') +
       cell3('When', start || end ? (start ? fmtTime(start) : '') + (end ? ' to ' + fmtTime(end) : '') : 'No time set') + '</div>' + (note ? '<p class="sec" style="margin-top:12px">' + esc(clip(note, 400)) + '</p>' : ''), { icon: 'situation' });
   }
   function thingActions(v, st) {
@@ -3036,26 +3039,26 @@
     return card('Open actions', wcRows(v.actions.map(function (a) { return wcRow(a.status === 'proposed' ? 'w' : 'a', namedText(a.title, named), esc(a.kind || ''), badge(a.status || ''), '#inbox'); }), ''), { icon: 'inbox' });
   }
   function thingFacts(v, st) {
-    var attrs = Object.keys(v.attrs || {}).sort(), out;
+    var attrs = Object.keys(v.attrs || {}).sort(), named = index(st), out;
     if (!attrs.length) out = '<p class="muted">No current facts.</p>';
     else {
       out = '<div class="scroll">' + thead(['attribute', 'value', 'since', 'by', 'source']);
       attrs.forEach(function (a) {
         attrRows(v, a).forEach(function (r) {
-          out += '<tr>' + cell('attribute', esc(a)) + cell('value', fmtValue(r.value) + notTrue(v.id, a, r.value)) + cell('since', fmtTime(r.at)) + cell('by', byWho(r.by, st)) + cell('source', source(r.source)) + '</tr>';
+          out += '<tr>' + cell('attribute', esc(a)) + cell('value', namedValue(r.value, named) + notTrue(v.id, a, r.value)) + cell('since', fmtTime(r.at)) + cell('by', byWho(r.by, st)) + cell('source', source(r.source)) + '</tr>';
         });
       });
       out += '</tbody></table></div>';
     }
     return card('What is known now', out, { id: 'thing-facts', icon: 'note', right: wcBtn('Record a fact', 'data-new-fact="1" data-about="' + esc(v.id) + '"', 's') });
   }
-  function thingTimeline(v) {
-    var out;
+  function thingTimeline(v, st) {
+    var named = index(st), out;
     if (!v.observations || !v.observations.length) out = '<p class="muted">Nothing recorded yet.</p>';
     else {
       out = '<div class="scroll">' + thead(['at', 'attribute', 'value', 'status', 'by', 'source', '']);
       v.observations.forEach(function (o) {
-        out += '<tr class="' + esc(o.status) + '">' + cell('at', fmtTime(o.at)) + cell('attribute', esc(o.attr)) + cell('value', fmtValue(o.value)) +
+        out += '<tr class="' + esc(o.status) + '">' + cell('at', fmtTime(o.at)) + cell('attribute', esc(o.attr)) + cell('value', namedValue(o.value, named)) +
           cell('status', badge(o.status) + (o.note ? ' <span class="muted">' + esc(o.note) + '</span>' : '')) + cell('by', esc(o.by || '')) + cell('source', source(o.source)) +
           cell('', o.status === 'live' ? '<button class="btn s d" data-retract="' + esc(o.id) + '">Take it back</button>' : '') + '</tr>';
       });
@@ -3100,11 +3103,11 @@
     var all = THING_SECTIONS.indexOf(tab) < 0, id = esc(v.id);
     var prep = thingOpen(v) ? '<div id="body-prep" data-id="' + id + '"></div>' : card('Prep', '<p class="muted">Prep is made for an open situation.</p>', { icon: 'spark' });
     var sharing = '<div class="card" id="body-sharing" data-id="' + id + '"><h2>Sharing</h2><p class="muted">Loading who this is shared with.</p></div>';
-    if (!all) return '<div class="wc">' + ({ facts: thingFacts(v, st), timeline: thingTimeline(v), prep: prep, pages: thingPages(v), notes: thingNotes(v), sharing: sharing }[tab]) + '</div>';
+    if (!all) return '<div class="wc">' + ({ facts: thingFacts(v, st), timeline: thingTimeline(v, st), prep: prep, pages: thingPages(v), notes: thingNotes(v), sharing: sharing }[tab]) + '</div>';
     var ph = v.kind === 'situation' ? phase(v) : '';
     var head = '<div class="bar"><a class="btn q" href="#world" aria-label="Back to World">' + icon('back') + '</a><div><div class="kick">' + esc(v.kind) + (v.ship ? ', ' + esc(v.ship) : '') + '</div><h1>' + esc(v.name || v.id) + '</h1></div>' +
       (ph ? wcPill(ph, ph === 'under way' ? 'a' : '') : '') + '<span class="grow"></span>' + (ph ? endBtns(v, attrRows(v, 'outcome').length) : '') + '<span class="muted mono xs">' + id + '</span></div>';
-    return '<div class="wc">' + head + '<div class="cols"><div class="col">' + (v.kind === 'situation' ? thingStanding(v, st) : '') + prep + thingActions(v, st) + thingFacts(v, st) + thingTimeline(v) + '</div>' +
+    return '<div class="wc">' + head + '<div class="cols"><div class="col">' + (v.kind === 'situation' ? thingStanding(v, st) : '') + prep + thingActions(v, st) + thingFacts(v, st) + thingTimeline(v, st) + '</div>' +
       '<div class="col">' + thingWho(v, st) + thingPages(v) + sharing + thingNotes(v) + thingMore(v, st) + '</div></div></div>';
   }
 
@@ -4349,12 +4352,15 @@
     var st = drawnState(), el = document.getElementById(whole ? 'explore-table' : 'explore-rows');
     if (st && el) el.outerHTML = whole ? exploreTable(st, exploreFilter) : exploreRows(st, exploreFilter);
   }
+  // the old screen stands under the new tab until the ship answers: it is
+  // dimmed, and said to be on its way, until what is asked for is drawn
+  function markBusy(here) { if (refreshing && drawn !== here) view.setAttribute('aria-busy', 'true'); else view.removeAttribute('aria-busy'); }
   function refresh(force) {
     var v = viewNow();
     drawChrome(v.r);
     if (v.name !== 'keys') minted = null;
     // an answer still out for another view does not hold a move
-    if (refreshing) { again = true; drawSeen(v); return; }
+    if (refreshing) { again = true; drawSeen(v); markBusy(v.here); return; }
     if (keepForm(dirty, fieldFocused(), v.here === drawn) && !force) { say('not refreshed: a form holds unsaved changes'); return; }
     refreshing = true;
     // the fetches take seconds on a busy ship, and the owner may start
@@ -4387,6 +4393,7 @@
       return Promise.all(needs(v.r.area, v.r.tab, v.r.id, v.name).map(load)).then(function (r) { return r.length === 1 ? r[0] : r; });
     }
     drawSeen(v);
+    markBusy(v.here);
     var before = lastState && lastState.rev;
     var p = fetchView().then(function (d) {
       // the very answer drawn already needs no drawing again; asked before
@@ -4418,7 +4425,7 @@
       if (drawn !== v.here && isCurrent(v.token, viewNow().token)) show('<p class="bad">This page could not be read. Open it again to try once more.</p>');
       loadOwners().then(applyWriteState);
     });
-    p.then(function () { refreshing = false; if (again) { again = false; refresh(); } });
+    p.then(function () { refreshing = false; markBusy(v.here); if (again) { again = false; refresh(); } });
   }
   // a tidy move shows at once: its button says what is under way, and once
   // the ship has taken it the row is struck through, before the refresh
