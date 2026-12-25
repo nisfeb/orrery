@@ -1746,4 +1746,9 @@ src.split('\n').forEach((line) => {
 const twice = Object.keys(named).filter((x) => named[x] > 1);
 ok('no name is declared twice in the page' + (twice.length ? ': ' + twice.join(', ') : ''), twice.length === 0);
 
+const twin = new Function((src.match(/function twinOf\(el, all\) \{[^\n]*\}/) || [''])[0] + ' return twinOf;')();
+const btn = (id) => ({ tagName: 'BUTTON', dataset: { shLook: '1', sphere: id } }), redrawn = [btn('a'), { tagName: 'A', dataset: btn('b').dataset }, btn('b')];
+ok('a dialog gives focus back to the same button in a new drawing, or to none', twin(btn('b'), redrawn) === redrawn[2] && twin(btn('c'), redrawn) === undefined
+  && src.includes("dlgEl.addEventListener('close'"));
+
 console.log('ALL OK (' + n + ' checks)');

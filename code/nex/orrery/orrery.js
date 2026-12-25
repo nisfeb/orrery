@@ -5123,9 +5123,18 @@
   }
   // openDialog(title, body, buttons): the one native dialog; it holds focus and closes on Escape
   function openDialog(title, body, buttons) {
+    if (!dlgEl.open) dlgFrom = document.activeElement;
     dlgEl.innerHTML = dialog(title, body, buttons);
     if (!dlgEl.open) dlgEl.showModal();
   }
+  // the browser gives focus back to what opened the dialog, unless a redraw
+  // behind it replaced that button: then its twin in the new drawing takes it
+  var dlgFrom = null;
+  function twinOf(el, all) { var key = JSON.stringify(el.dataset); return Array.prototype.filter.call(all, function (x) { return x.tagName === el.tagName && JSON.stringify(x.dataset) === key; })[0]; }
+  dlgEl.addEventListener('close', function () {
+    if (!dlgFrom || dlgFrom.isConnected || dlgEl.open) return;
+    var twin = twinOf(dlgFrom, view.querySelectorAll('button, a')); if (twin) twin.focus();
+  });
   function closeDialog() { if (dlgEl.open) dlgEl.close(); }
   document.addEventListener('click', function (e) {
     var t = e.target.closest && e.target.closest('button');
