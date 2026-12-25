@@ -1982,7 +1982,7 @@ observe([{'id': MFROM, 'name': 'Gate merge from ' + MG}, {'id': MINTO, 'name': '
         [{'subject': MFROM, 'attr': 'location', 'value': 'the gate shed ' + MG, 'at': iso(datetime.now(timezone.utc).replace(microsecond=0)),
           'conf': 100, 'source': {'kind': 'user', 'id': 'gate-merge-' + MG}, 'by': 'owner'}])
 loc_of = lambda b: [dictish(r).get('id') for r in listish(dictish(curl('GET', API + '/body/' + b)[1]).get('observations')) if dictish(r).get('attr') == 'location' and not dictish(r).get('retracted')]
-old_ids = loc_of(MFROM)
+old_ids = gate.wait('the row to merge is written', lambda: loc_of(MFROM) or None, 30) or []
 curl('POST', API + '/private', {'id': old_ids[0] if old_ids else '', 'private': True})
 code, d = curl('GET', API + '/private?rows=1')
 prow = [dictish(r) for r in listish(dictish(d).get('rows')) if dictish(r).get('id') == (old_ids[0] if old_ids else None)]
@@ -2007,7 +2007,8 @@ PV = secrets.token_hex(3)
 PVS, PVM = 'sphere/gate-pv-' + PV, 'thing/gate-pv-m-' + PV
 pv_at = datetime.now(timezone.utc).replace(microsecond=0)
 observe([{'id': PVS, 'name': 'Gate preview ' + PV}, {'id': PVM, 'name': 'Gate preview member ' + PV}],
-        [obs(PVM, 'sphere', ref(PVS), pv_at, src('pv-' + PV)), obs(PVM, 'likes', 'rowing', pv_at, src('pv-' + PV)),
+        #  filed as the owner's word: from anyone else it would wait for their tap
+        [obs(PVM, 'sphere', ref(PVS), pv_at, {'kind': 'user', 'id': 'gate-pv-' + PV}) | {'by': 'owner'}, obs(PVM, 'likes', 'rowing', pv_at, src('pv-' + PV)),
          obs(PVM, 'location', 'the gate dock', pv_at, src('pv-' + PV))])
 pv_loc = gate.wait('the preview member is written', lambda: next((dictish(r).get('id') for r in listish(dictish(curl('GET', API + '/body/' + PVM)[1]).get('observations'))
                                                                  if dictish(r).get('attr') == 'location' and not dictish(r).get('retracted')), None), 30)
