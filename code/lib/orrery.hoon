@@ -2695,6 +2695,23 @@
   :~  ['at' (en-time now)]  ['facts' (numb:enjs:format facts.got)]
       ['corrections' (numb:enjs:format corrections.got)]  ['tasks' (numb:enjs:format tasks.got)]
   ==
+::  +sync-soon: a share accepted in the last two minutes that could not
+::  be read is tried again in seconds: the host's permission is laid a
+::  moment after its offer is sent, and a quick accept reads before it.
+::  A row whose matches wait for the owner is left to the usual pass
+::
+++  sync-soon
+  |=  [rows=(list json) now=@da]
+  ^-  ?
+  %+  lien  rows
+  |=  r=json
+  =/  at=(unit @da)  (de-iso (gs r 'since'))
+  ?&  ?=(^ at)
+      !=('' (gs r 'error'))
+      ?=(~ (ga r 'pending'))
+      (gte now u.at)
+      (lth now (add u.at ~m2))
+  ==
 ::  +en-offer-answer: what a ship says to an offer: taken or refused and
 ::  why, and when it is so, that the share is accepted here
 ::

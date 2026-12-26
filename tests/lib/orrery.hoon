@@ -2558,6 +2558,22 @@
       (expect-eq !>('2026-09-16T22:05:00Z') !>((gs:orr (en-brought:orr [3 0 2] t0) 'at')))
     ==
   ==
+++  test-sync-soon
+  =/  row
+    |=  [since=@t err=@t]
+    (pairs:enjs:format ~[['since' s+since] ['error' s+err]])
+  =/  now=@da  (add t0 ~m1)
+  ;:  weld
+    (expect !>((sync-soon:orr ~[(row '' 'x') (row (en-iso:orr t0) 'x')] now)))
+    ::  read, long accepted, or a row from before the stamp: the usual wait
+    (expect !>(!(sync-soon:orr ~[(row (en-iso:orr t0) '')] now)))
+    (expect !>(!(sync-soon:orr ~[(row (en-iso:orr t0) 'x')] (add t0 ~m2))))
+    (expect !>(!(sync-soon:orr ~[(row '' 'x') ~] now)))
+    ::  matches only the owner can answer, or a clock set back
+    (expect !>(!(sync-soon:orr ~[(pairs:enjs:format ~[['since' s+(en-iso:orr t0)] ['error' s+'x'] ['pending' a+~[s+'y']]])] now)))
+    (expect !>(!(sync-soon:orr ~[(row (en-iso:orr t0) 'x')] (sub t0 ~m1))))
+    (expect !>(!(sync-soon:orr ~ now)))
+  ==
 ++  test-answer-row
   =/  say  |=([taken=? accepted=?] `json`(pairs:enjs:format ~[['taken' b+taken] ['why' s+?:(taken '' 'no')] ['accepted' b+accepted]]))
   =/  plain=json  (pairs:enjs:format ~[['taken' b+&] ['why' s+'']])

@@ -378,7 +378,10 @@
           ;<  ~  bind:m  sphere-follow-pass
           situation-pass
         ;<  now=@da  bind:m  get-time:io
-        ;<  ~  bind:m  (set-timer:io /tick (add now ~m5))
+        ;<  rm=(map @t json)  bind:m  (read-map (rf 0 / %'ship-remotes.json'))
+        ;<  fl=(map @t json)  bind:m  (read-map (rf 0 / %'sphere-follows.json'))
+        =/  soon=?  &(!del (sync-soon:orr (weld ~(val by rm) ~(val by fl)) now))
+        ;<  ~  bind:m  (set-timer:io /tick (add now ?:(soon ~s5 ~m5)))
         ;<  *  bind:m  take-idle-poke
         ;<  ~  bind:m  (cancel-timer:io /tick)
         $
@@ -4464,6 +4467,7 @@
   =/  cur=(unit json)  (~(get by fl) key)
   ?:  &(?=(^ cur) =('peer' (gs:orr u.cur 'role')))
     (note-inbox 'sphere-accept' | 'feed collides with an existing peer follow' (scot %p src))
+  ;<  now=@da  bind:m  get-time:io
   ::  replace any previous host follow for [src, sphere] so a peer cannot grow sphere-follows.json
   =/  trimmed=(map @t json)
     %-  ~(gas by *(map @t json))
@@ -4472,6 +4476,7 @@
     %-  pairs:enjs:format
     :~  ['host' s+(scot %p src)]  ['sphere' s+feed]  ['local' s+sphere]  ['base' s+(gs:orr jon 'base')]
         ['mode' s+'edit']  ['role' s+'host']  ['seq' (numb:enjs:format 0)]  ['last' s+'']  ['error' s+'']
+        ['since' (en-time:orr now)]
     ==
   ;<  ~  bind:m  (over:io (rf 0 / %'sphere-follows.json') [[/ %json] [%o (~(put by trimmed) key row)]])
   ;<  *  bind:m  (poke-soft:io (rf 0 / %'sync.sig') [[/ %sig] ~])
@@ -4903,6 +4908,7 @@
     %-  pairs:enjs:format
     :~  ['host' s+(scot %p u.host)]  ['sphere' s+sphere]  ['local' s+local]  ['base' s+(gs:orr u.offer 'base')]
         ['mode' s+mode]  ['role' s+'peer']  ['seq' (numb:enjs:format 0)]  ['last' s+'']  ['error' s+'']
+        ['since' (en-time:orr now)]
     ==
   ;<  ~  bind:m  (over:io (rf 1 / %'sphere-follows.json') [[/ %json] [%o (~(put by fl) key row)]])
   ;<  ~  bind:m  (over:io (rf 1 / %'sphere-offers.json') [[/ %json] [%o (~(del by offers) key)]])
@@ -6511,6 +6517,7 @@
         ['pushed' kept]
         ['last' s+'']
         ['error' s+'']
+        ['since' (en-time:orr now)]
     ==
   ;<  ~  bind:m  (over:io (rf 1 / %'ship-remotes.json') [[/ %json] [%o (~(put by rm) key row)]])
   ;<  ~  bind:m  (over:io (rf 1 / %'share-offers.json') [[/ %json] [%o (~(del by cur) key)]])
