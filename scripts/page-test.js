@@ -709,7 +709,8 @@ const rulesHtml = render.setRules({ rules: [{ id: 'r-1', effect: 'approve', kind
 ok('a rule and a struck fact show names once the state is held, and the state fills both when it comes late',
   render.setRules({ rules: [{ id: 'r-2', effect: 'propose', kind: 'message', about: 'person/alice' }] }, { bodies: [{ id: 'person/alice', name: 'Alice' }] }).includes('about Alice')
   && render.settingsTab('rules', { policy: {}, corrections: [{ id: 'c1', subject: 'person/alice', attr: 'a', value: 'b' }] }, null).includes('data-state-slot="struck" style="display:contents"><section')
-  && /function fillStateSlots\(\) \{[^}]*fillRules\(\);[^}]*setStruck\(doc\.corrections, lastState\)/.test(src));
+  && /var struck = cold && [^}]*if \(struck\) fillRules\(\);[^}]*setStruck\(doc\.corrections, lastState\)/.test(src) && src.includes('fillStateSlots(cold);'));
+ok('a row in Settings goes when its button is done with it, and stays gone', !/closest\('li'\); if \(li\) li\.remove/.test(src) && src.includes("held.corrections = held.corrections.filter("));
 ok('the proposals switch names what it does, not a state it may not be in', !src.includes('Proposals are on'));
 ok('rulesCard renders standing rules, inbox offers always allow, and settings offers pause toggle',
   rulesHtml.includes('Calendar events in sphere/work') && rulesHtml.includes('Until situation/trip closes') && rulesHtml.includes('data-drop-rule="r-1"')
@@ -1951,7 +1952,7 @@ ok('Chat has chips that open its DMs, channels and people, and a DM with a perso
   return c.includes('data-chat-open="dms" aria-pressed="false">DMs: 2 picked<') && c.includes('data-chat-open="channels" aria-pressed="false">Channels: 1 picked<') && c.includes('data-chat-open="people" aria-pressed="false">People: 2<')
     && /data-chat-panel="dms" hidden/.test(c) && /data-chat-panel="people" hidden/.test(c) && c.includes('<code>~lena</code>') && c.includes('data-person-edit="~lena">Change') && c.includes('data-person-edit="~sam">Change'); })());
 ok('each reader links to what it read, and its limits fold away', rdH.includes('href="#capture/read">What it read') && /<details class="fold"><summary>Limits<\/summary>/.test(rdH));
-ok('the page draws the rows again from the box, with the people it holds, and a person picker for Who is this?', src.includes("personPicker('person_pick', personPeople()") && src.includes('data-person-set=') && src.includes('fillStateSlots();')
+ok('the page draws the rows again from the box, with the people it holds, and a person picker for Who is this?', src.includes("personPicker('person_pick', personPeople()") && src.includes('data-person-set=') && src.includes('fillStateSlots(cold);')
   && src.includes("el.closest('.picker')"));
 // Assistant
 const asH = render.settingsTab('assistant', Object.assign({}, setDoc, { generator: Object.assign({}, setDoc.generator, { max_daily: 40 }), generator_last: { at: '2026-12-24T08:00:00Z', filed: 1, dropped: 0, calls_today: 9, urgent_today: 2, notes: ['n <u>1</u>', 'n2'] },

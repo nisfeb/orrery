@@ -4209,13 +4209,14 @@
   // what every answer with the state in it leaves behind, whichever screen asked
   function keepState(s) {
     if (!s || s === lastState) return;
+    var cold = !lastState;
     lastState = s;
     if (typeof s.rev === 'number') lastRev = String(s.rev);
     countEl.textContent = yesCount(s) || '';
     drawAccount();
     // the state answers the bodies, inbox and spheres views alike
     seen['bodies '] = s; seen['inbox '] = s; seen['spheres '] = s;
-    fillStateSlots();
+    fillStateSlots(cold);
   }
   function freshState() {
     var had = lastState;
@@ -4730,7 +4731,7 @@
       post('/unalias', { id: b.dataset.id, alias: b.dataset.unalias }).then(function () { var s = b.closest('.alias'); if (s) s.remove(); say('alias removed'); later(); }).catch(function (e) { unsettled(b); oops(e); });
     } else if (b.dataset.prefer) {
       prefAdd(b.dataset.prefer);
-      var li = b.closest('li'); if (li) li.remove();
+      var li = b.closest('li, .row'); if (li) li.remove();
       say('added above: save to keep it');
     } else if (b.dataset.savePrefs) {
       var style = (document.getElementById('pref-style') || {}).value || '';
@@ -4755,7 +4756,12 @@
         .then(function () { b.textContent = 'struck'; say('struck: it goes from every source'); later(); }).catch(function (e) { unsettled(b); oops(e); });
     } else if (b.dataset.uncorrect) {
       working(b, 'undoing');
-      api('/corrections/' + seg(b.dataset.uncorrect), { method: 'DELETE' }).then(function () { var li = b.closest('li'); if (li) li.remove(); say('taken back: the value may be written again'); }).catch(function (e) { unsettled(b); oops(e); });
+      api('/corrections/' + seg(b.dataset.uncorrect), { method: 'DELETE' }).then(function () {
+        var row = b.closest('li, .row'), held = seen[viewNow().here];
+        if (row) row.remove();
+        if (held && held.corrections) held.corrections = held.corrections.filter(function (c) { return String(c.id) !== b.dataset.uncorrect; });
+        say('taken back: the value may be written again');
+      }).catch(function (e) { unsettled(b); oops(e); });
     } else if (b.dataset.instruct) {
       var ik = b.dataset.instruct, cut0 = ik.indexOf('|');
       var ibox = view.querySelector('[data-instruct-text="' + ik + '"]'), inote = view.querySelector('[data-instruct-note="' + ik + '"]');
@@ -6876,12 +6882,13 @@
     if (pc) pc.textContent = chatChipText('people', rows.length);
   }
   // the habits and anything else the state fills in once it is here
-  function fillStateSlots() {
+  function fillStateSlots(cold) {
     var slot = view.querySelector('[data-state-slot="habits"]');
     if (slot && !slot.firstChild && lastState) slot.innerHTML = habitsCard(lastState);
-    // Settings, Rules opened first is drawn with ids: the names come with the state
-    fillRules();
-    var struck = view.querySelector('[data-state-slot="struck"]'), doc = seen[viewNow().here];
+    // Settings, Rules opened first is drawn with ids: the names come with the first state,
+    // and only then: a later one would bring back a fact just taken back
+    var struck = cold && view.querySelector('[data-state-slot="struck"]'), doc = seen[viewNow().here];
+    if (struck) fillRules();
     if (struck && doc) struck.innerHTML = setStruck(doc.corrections, lastState);
     if (view.querySelector('[data-people]')) paintPeople();
   }
