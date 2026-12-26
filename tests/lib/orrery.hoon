@@ -1001,8 +1001,10 @@
   ==
 ++  test-client-roundtrip
   =/  sc=scope:orr  [(sy ~[%person]) (sy ~[%task]) & |]
-  =/  c=client:orr  ['abc' 'talon' 'talon' sc 'salt' (hash-token:orr 'salt' 'secret') t0 ~ ~]
+  =/  c=client:orr  ['abc' 'talon' 'talon' sc 'salt' (hash-token:orr 'salt' 'secret') t0 ~ ~ '']
   =/  c2=client:orr  c(used `t0)
+  ::  a key made through a co-owner ship keeps that ship (version 162)
+  =/  c5=client:orr  c(via '~wep')
   =/  c4=client:orr  c(expires `(add t0 ~d30))
   =/  c3=client:orr  c(scope sc(sensitive &))
   =/  back=(unit client:orr)  (de-client:orr (en-client-row:orr c))
@@ -1033,6 +1035,30 @@
     (expect-eq !>(~) !>((gj:orr view 'salt')))
     (expect-eq !>(`json`s+'abc') !>((gj:orr view 'id')))
     (expect-eq !>(~) !>((de-client:orr s+'x')))
+    (expect-eq !>(`c5) !>((de-client:orr (en-client-row:orr c5))))
+    (expect-eq !>(`json`s+'~wep') !>((gj:orr (en-client-view:orr c5) 'via')))
+  ==
+::  keys through a co-owner (version 162): the ship a forwarded owner
+::  request came from, none for the owner on the ship itself, and the
+::  key routes are no longer refused on a co-owner
+++  test-key-via
+  ;:  weld
+    (expect-eq !>('~wep') !>((via-of:orr [& 'owner/~wep' ~])))
+    (expect-eq !>('') !>((via-of:orr [& 'owner' ~])))
+    (expect-eq !>('') !>((via-of:orr [| 'owner/~wep' ~])))
+    (expect !>(!(is-primary-only-route:orr %post-clients)))
+    (expect !>(!(is-primary-only-route:orr %delete-clients)))
+    (expect !>((is-primary-only-route:orr %post-owners)))
+    ::  such a key works only while its ship is a co-owner
+    =/  ow=json
+      (pairs:enjs:format ~[['ships' (pairs:enjs:format ~[['~wep' (pairs:enjs:format ~[['pair_id' s+'p-1'] ['label' s+''] ['added' s+''] ['base' s+'']])]])]])
+    ;:  weld
+      (expect !>((via-trusted:orr '' ~)))
+      (expect !>((via-trusted:orr '~wep' ow)))
+      (expect !>(!(via-trusted:orr '~wep' ~)))
+      (expect !>(!(via-trusted:orr '~zod' ow)))
+      (expect !>(!(via-trusted:orr 'nonsense' ow)))
+    ==
   ==
 ++  test-sensitive-and-drop
   =/  policy=json  (pairs:enjs:format ~[['sensitive' a+~[s+'health' s+'income']]])
@@ -2654,7 +2680,6 @@
     (expect-eq !>('owner/~nec') !>((actor-by:orr co-act 'page')))
     (expect-eq !>('page') !>((actor-by:orr lo-act 'page')))
     (expect-eq !>('owner') !>((actor-by:orr lo-act '')))
-    (expect !>((is-primary-only-route:orr %post-clients)))
     (expect !>((is-primary-only-route:orr %post-import)))
     (expect !>((is-primary-only-route:orr %get-export)))
     (expect !>((is-primary-only-route:orr %post-owners)))

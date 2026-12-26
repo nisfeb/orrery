@@ -3091,6 +3091,8 @@
       made=@da
       used=(unit @da)
       expires=(unit @da)
+      ::  the co-owner ship it was made through, or '' (version 162)
+      via=@t
   ==
 ::  caps
 ::
@@ -3207,6 +3209,7 @@
       u.made
       (de-iso (gs j 'used'))
       (de-iso (gs j 'expires'))
+      (gs j 'via')
   ==
 ++  en-client-view
   |=  c=client
@@ -3219,6 +3222,7 @@
       ['made' (en-time made.c)]
       ['used' (en-maybe-time used.c)]
       ['expires' (en-maybe-time expires.c)]
+      ['via' s+via.c]
   ==
 ++  en-client-row
   |=  c=client
@@ -10877,6 +10881,16 @@
 ::  cookie's old signature) are the owner's in older rows
 ::
 ++  owner-prefix  |=(a=@t ^-(? =('owner/' (end [3 6] (trim-cord a)))))
+::  +via-of: the co-owner ship an owner request was forwarded from, or ''
+::  for the owner on this ship. A key made through a co-owner goes with
+::  that ship, so it can never outlast the trust that made it (version
+::  162)
+::
+++  via-of
+  |=  act=actor
+  ^-  @t
+  ?.  &(owner.act (owner-prefix by.act))  ''
+  (rsh [3 6] (trim-cord by.act))
 ++  owner-by
   |=  by=@t
   ^-  ?
@@ -12120,7 +12134,7 @@
 ::  +version: what the desk's code/version.json says, for GET /version;
 ::  scripts/page-test.js holds the two together
 ::
-++  version  161
+++  version  162
 ::  ==  the calendar events reader (version 47): the calendar's timed,
 ::  all-day and dated events as situations and activities, the way the
 ::  phone client's calendar pipe wrote them (its OrreryCalendar), so
@@ -16340,6 +16354,18 @@
   ^-  (unit co-owner-entry)
   (~(get by (co-owner-ships owners)) s)
 ++  has-co-owners  |=(owners=json ^-(? !=(~ (co-owner-ships owners))))
+::  +via-trusted: a key made through a co-owner ship works only while
+::  that ship is one, so a key the cleanup missed, one minted as the
+::  ship was dropped, or one an import brought back opens nothing
+::  (version 162)
+::
+++  via-trusted
+  |=  [via=@t owners=json]
+  ^-  ?
+  ?:  =('' via)  &
+  =/  s=(unit @p)  (slaw %p via)
+  ?~  s  |
+  ?=(^ (co-owner-of owners u.s))
 ::  +owner-group: the /orrery/orrery-owners usergroup granting /rpc.sig
 ::  poke to paired co-owners (on primary) or to primary (on delegate)
 ::
@@ -16540,8 +16566,6 @@
       =(%post-owners-leave tag)
       =(%get-export tag)
       =(%post-import tag)
-      =(%post-clients tag)
-      =(%delete-clients tag)
   ==
 ++  is-delegate-local-route
   |=  tag=@tas
