@@ -706,6 +706,11 @@ ok('searchCard renders body and action matches and explorer includes search box'
   srHtml.includes('#body/person/alice') && srHtml.includes('(employer)')
   && srHtml.includes('Call Acme') && xHtml.includes('id="explore-search"'));
 const rulesHtml = render.setRules({ rules: [{ id: 'r-1', effect: 'approve', kind: 'calendar', sphere: 'sphere/work', until: 'when-closed', situation: 'situation/trip' }] });
+ok('a rule and a struck fact show names once the state is held, and the state fills both when it comes late',
+  render.setRules({ rules: [{ id: 'r-2', effect: 'propose', kind: 'message', about: 'person/alice' }] }, { bodies: [{ id: 'person/alice', name: 'Alice' }] }).includes('about Alice')
+  && render.settingsTab('rules', { policy: {}, corrections: [{ id: 'c1', subject: 'person/alice', attr: 'a', value: 'b' }] }, null).includes('data-state-slot="struck" style="display:contents"><section')
+  && /function fillStateSlots\(\) \{[^}]*fillRules\(\);[^}]*setStruck\(doc\.corrections, lastState\)/.test(src));
+ok('the proposals switch names what it does, not a state it may not be in', !src.includes('Proposals are on'));
 ok('rulesCard renders standing rules, inbox offers always allow, and settings offers pause toggle',
   rulesHtml.includes('Calendar events in sphere/work') && rulesHtml.includes('Until situation/trip closes') && rulesHtml.includes('data-drop-rule="r-1"')
   && inboxHtml.includes('data-approve-rule="')

@@ -3199,7 +3199,7 @@
       '<div class="tile"><span class="n">' + (last.calls_today != null ? esc(String(last.calls_today)) + (g.max_daily ? ' / ' + esc(String(g.max_daily)) : '') : '&ndash;') + '</span>Passes today' + (last.urgent_today ? ' (' + esc(String(last.urgent_today)) + ' urgent)' : '') + '</div>' +
       '<div class="tile"><span class="n">' + (u.cost != null ? '$' + Number(u.cost).toFixed(4) : '&ndash;') + '</span>Last pass</div></div>';
     var line = last.at ? '<p class="hint">Last pass ' + fmtTime(last.at) + ': ' + (last.skipped ? 'skipped' : (last.error ? 'failed: ' + (/^no model configured/.test(last.error) ? 'no model is set up' : esc(last.error)) : (last.filed || 0) + ' filed, ' + (last.dropped || 0) + ' dropped' + (last.seconds != null ? ', ' + esc(String(last.seconds)) + ' s' : ''))) + '.</p>' + setFold(last) : '';
-    var limits = card('Limits and spend', setTog('enabled', g.enabled, 'Proposals are on', 'A pass runs when the state changes.') + spend + '<hr><div class="g3">' +
+    var limits = card('Limits and spend', setTog('enabled', g.enabled, 'Make proposals', 'A pass runs when the state changes.') + spend + '<hr><div class="g3">' +
       setField('Passes a day', setIn('max_daily', g.max_daily, { num: 1 })) + setField('Urgent passes', setIn('max_urgent', g.max_urgent, { num: 1 })) +
       setField('Minutes between passes', setIn('cooldown_minutes', g.cooldown_minutes, { num: 1 })) + '</div>' +
       '<div class="bar">' + setBtn('Save', 'data-save-generator="1"', 'p') + setBtn('Run a pass now', 'data-generate="1"', 's') + '<span class="hint">Nothing changes until you save.</span></div>' + line, { icon: 'spark' });
@@ -3730,7 +3730,7 @@
     doc = obj(doc);
     var out;
     if (tab === 'rules') {
-      out = setAuto(doc.policy) + '<div id="rules-slot">' + setRules(doc.policy, state) + '</div><div id="templates-slot">' + setTemplates(null) + '</div>' + setStruck(doc.corrections, state) + setWhyNo(doc.reasons) + setPush(doc.policy);
+      out = setAuto(doc.policy) + '<div id="rules-slot">' + setRules(doc.policy, state) + '</div><div id="templates-slot">' + setTemplates(null) + '</div><div data-state-slot="struck" style="display:contents">' + setStruck(doc.corrections, state) + '</div>' + setWhyNo(doc.reasons) + setPush(doc.policy);
     } else if (tab === 'readers') {
       var l = obj(doc.chat_lists);
       out = setTelegram(doc.telegram, doc.telegram_last, state) + setChat(doc.chat, doc.chat_last, l.dms, l.channels, state) + setMail(doc.mail, doc.mail_last) + setBrowsing(doc.browsing, doc.browsing_last, doc.browsing_interests) + setRead(doc.read, doc.read_last) + setReinsWork(doc.reins_work, doc.reins_work_last);
@@ -6879,6 +6879,10 @@
   function fillStateSlots() {
     var slot = view.querySelector('[data-state-slot="habits"]');
     if (slot && !slot.firstChild && lastState) slot.innerHTML = habitsCard(lastState);
+    // Settings, Rules opened first is drawn with ids: the names come with the state
+    fillRules();
+    var struck = view.querySelector('[data-state-slot="struck"]'), doc = seen[viewNow().here];
+    if (struck && doc) struck.innerHTML = setStruck(doc.corrections, lastState);
     if (view.querySelector('[data-people]')) paintPeople();
   }
   function personPeople() {
