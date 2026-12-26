@@ -62,10 +62,19 @@
 - api-matrix passed twice in a row on pair 2 with the ship code of 0640300: 0 fails in 1819 s, then 0 fails in 1577 s. The final commit 982cfae changes only the page.
 - Final build 982cfae on pair 1: world, today, second, set, keys, share, smoke, quiet and struck pass. `ui-stop.mjs` failed 6 checks in that round and passed alone afterwards. The cause was the keyboard check, which left an offer waiting on each run. Four of them filled the limit of five waiting offers from one ship, so the next share was refused, as designed. The check now declines its own offer.
 
+## Release review, 2026-12-26
+
+- The owner asked for an adversarial review, then a release once it approves. Three reviewers took the ship code, the page and the update path. All three approve.
+- 9a03b00 and 5f93c41 hold the fixes. 40c01fa and 7b94ea2 make two checks wait for what they read too early.
+- Page test 746, orrery 111, nexus 98, generator 134. All browser checks pass on 5f93c41.
+- api-matrix on pair 2 failed once on place lookups, which was the check reading too early. Then it passed twice in a row: 0 fails in 1671 s, and 0 fails in 1701 s.
+- Update rehearsal: a desk with version 160 data followed a source on its own ship to 161 and kept everything, through two reloads. Rolling back to 160 and mixed 160 and 161 pairs also work.
+- Not rehearsed: a desk following another ship. On ships whose storage was upgraded, the kernel keeps old hashes and other ships refuse the files, for any version. The real forge did not run either. Its file layout was imitated.
+
 ## State
 
 - [x] Baseline matrices on each pair (key with fresh names, 161 checks on each pair)
 - [x] Wave 1
 - [x] Wave 2
 - [x] Task 13
-- [ ] Task 14: screen sweep, keyboard, speed and full gate are done. Left: the owner looks at it and decides on the release
+- [x] Task 14: screen sweep, keyboard, speed, full gate and release review are done. Merging PR #25 releases version 161
