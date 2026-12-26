@@ -1999,7 +1999,7 @@ check('the lookup settings answer with the key masked', code == 200 and dictish(
 owner_only('the lookup settings are the owner\'s', 'GET', '/search')
 curl('POST', API + '/geocode/wake', {})
 def lattrs(): return dictish(dictish(curl('GET', API + '/body/' + LP)[1]).get('attrs'))
-la = gate.wait('the lookup fills the place', lambda: (lambda a: a if dictish(a.get('address')).get('value') else None)(lattrs()), 90) or {}
+la = gate.wait('the lookup fills the place', lambda: (lambda a: a if all(dictish(a.get(k)).get('value') for k in ('address', 'hours', 'website')) else None)(lattrs()), 90) or lattrs()
 check('what the place lacked is filed by the search at 60, the owner\'s phone untouched',
       dictish(la.get('address')).get('value') == '1 Gate Rd, Riverton, IL 62701' and dictish(la.get('address')).get('by') == 'search' and dictish(la.get('address')).get('conf') == 60
       and dictish(la.get('hours')).get('value') == 'Mon 09:00-17:00' and dictish(la.get('website')).get('value') == 'https://gate.example'
