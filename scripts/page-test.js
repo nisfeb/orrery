@@ -1377,8 +1377,9 @@ const tabH = (tab, over) => render.sharingTab(tab, Object.assign({}, shData, ove
 ok('private rows show what they are, and share again', render.privateList([{ id: 'r1', subject: 'person/me', attr: 'health', value: 'flu' }], shS).includes('flu') && tabH('private').includes('data-private="r1" data-keep="0"'));
 ok('a private row about something deleted still shows', render.privateList([{ id: 'r2', subject: 'thing/gone', attr: 'x', value: 1 }], shS).includes('thing/gone'));
 ok('no private row says so', render.privateList([], shS).includes('No fact is kept'));
-ok('an observe the ship refused in part is an error, so nothing after it runs', (() => { const bad = (d) => { try { render.taken(d); return ''; } catch (e) { return e.message; } };
+ok('an observe the ship refused in part is an error, so nothing after it runs', (() => { const bad = (d) => { try { render.allTaken(d); return ''; } catch (e) { return e.message; } };
   return /unknown subject/.test(bad({ bodies: [], observations: [{ error: 'unknown subject' }] })) && /bad id/.test(bad({ bodies: [{ id: 'x', ok: false, error: 'bad id' }], observations: [] })) && bad({ bodies: [{ id: 'x', ok: true }], observations: [{ id: 'o1' }] }) === '' && bad(null) === ''; })());
+ok('that check is run on a move, a new sphere, its name and its summary, and no local hides it', (src.match(/\.then\(allTaken\)/g) || []).length === 4 && (src.match(/\ballTaken\b/g) || []).length === 7);
 ok('adding a co-owner ship asks first and says it gets everything at once', /a\.ownerAdd[\s\S]{0,900}shAsk\('Give ' \+ [\s\S]{0,400}at once/.test(src));
 ok('declining a co-owner offer says the other ship is told', /ownerDecline\) \{[\s\S]{0,400}is told/.test(src));
 ok('a co-owner ship cannot make or end keys, or add ships', (() => { const h = tabH('keys', { owners: coDelegate }) + tabH('ships', { owners: coDelegate }); return !/data-mint="1"|data-revoke=|data-owner-add="1"/.test(h) && h.includes('~zod'); })());

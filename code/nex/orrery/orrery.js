@@ -2323,12 +2323,12 @@
     }));
   }
   // an observe is answered 200 with an error on each row it refused: throw the first, so what follows does not run
-  function taken(res) {
+  function allTaken(res) {
     var bad = ((res && res.bodies) || []).concat((res && res.observations) || []).filter(function (r) { return r && (r.error || r.ok === false); })[0];
     if (bad) throw new Error('the ship refused it: ' + (bad.error || 'no reason given'));
     return res;
   }
-  Object.assign(render, { taken: taken });
+  Object.assign(render, { allTaken: allTaken });
   // ---- sharing: giving a sphere, in three steps ----
   function canGiveSphere(person) { return !!(person && person.ship); }
   var SHARE_TITLES = ['Who and how', 'Check what they will see', 'Sent'];
@@ -6144,7 +6144,7 @@
   // file a thing: the new sphere is added before the old one is taken out, so it is never in Home for a moment on the way
   function shFile(id, to, from) {
     var b = ((lastState && lastState.bodies) || []).filter(function (x) { return x.id === id; })[0] || { id: id }, plan = shMovePlan(b, to, from);
-    var p = plan.add ? post('/observe', { bodies: [], observations: [{ subject: id, attr: 'sphere', value: { ref: to }, at: shNow(), by: 'owner', source: { kind: 'user', id: 'page' }, conf: 100 }] }).then(taken) : Promise.resolve();
+    var p = plan.add ? post('/observe', { bodies: [], observations: [{ subject: id, attr: 'sphere', value: { ref: to }, at: shNow(), by: 'owner', source: { kind: 'user', id: 'page' }, conf: 100 }] }).then(allTaken) : Promise.resolve();
     plan.drop.forEach(function (o) { p = p.then(function () { return post('/retract', { id: o, note: 'moved to ' + to, by: 'page' }); }); });
     return p;
   }
@@ -6218,7 +6218,7 @@
         var id = 'sphere/' + slug, taken = ((lastState && lastState.bodies) || []).some(function (x) { return x.id === id; });
         if (taken) { say('There is a sphere of that name already.', true); return false; }
         var rows = shField(dlg, 'summary') ? [{ subject: id, attr: 'summary', value: shField(dlg, 'summary'), at: shNow(), by: 'owner', source: { kind: 'user', id: 'page' }, conf: 100 }] : [];
-        shRun('Making ' + name, post('/observe', { bodies: [{ id: id, name: name }], observations: rows }).then(taken)).then(function () { shDone('Made ' + name + '.', id); }).catch(oops);
+        shRun('Making ' + name, post('/observe', { bodies: [{ id: id, name: name }], observations: rows }).then(allTaken)).then(function () { shDone('Made ' + name + '.', id); }).catch(oops);
       });
     } else if (a.shGoneKeep) {
       var kn = shNameOfHere(a.shGoneKeep);
@@ -6256,9 +6256,9 @@
       var aboutBox = b.closest('#sh-about'), nm = shField(aboutBox, 'sh-name'), sm = shField(aboutBox, 'sh-summary'), prior = rowsAt(ab, 'summary')[0];
       if (!nm) { say('Give it a name first.', true); return; }
       var ops = Promise.resolve();
-      if (nm !== (ab.name || '')) ops = ops.then(function () { return post('/observe', { bodies: [{ id: ab.id, name: nm, aliases: ab.aliases || [] }], observations: [] }).then(taken); });
+      if (nm !== (ab.name || '')) ops = ops.then(function () { return post('/observe', { bodies: [{ id: ab.id, name: nm, aliases: ab.aliases || [] }], observations: [] }).then(allTaken); });
       if (sm !== (prior && typeof prior.value === 'string' ? prior.value : '')) {
-        ops = ops.then(function () { return sm ? post('/observe', { bodies: [], observations: [{ subject: ab.id, attr: 'summary', value: sm, at: shNow(), by: 'owner', source: { kind: 'user', id: 'page' }, conf: 100 }] }).then(taken) : post('/retract', { id: prior.obs, note: 'cleared', by: 'owner' }); });
+        ops = ops.then(function () { return sm ? post('/observe', { bodies: [], observations: [{ subject: ab.id, attr: 'summary', value: sm, at: shNow(), by: 'owner', source: { kind: 'user', id: 'page' }, conf: 100 }] }).then(allTaken) : post('/retract', { id: prior.obs, note: 'cleared', by: 'owner' }); });
       }
       shRun('Saving ' + nm, ops).then(function () { dirty = false; shDone('Saved.', true); }).catch(oops);
     } else if (a.shDel) {
