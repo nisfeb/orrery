@@ -1898,9 +1898,9 @@
     %post-accept            (serve-accept eyre-id jon)
     %post-decline           (serve-decline eyre-id jon)
     %post-sync              (serve-prod eyre-id %'sync.sig' 'follower')
-    %post-clients           (serve-mint eyre-id jon)
+    %post-clients           (serve-mint eyre-id jon (via-of:orr act))
     %get-clients            (serve-clients eyre-id)
-    %delete-clients         (serve-drop-client eyre-id s2)
+    %delete-clients         (serve-drop-client eyre-id s2 (via-of:orr act))
     %get-generator          (serve-generator eyre-id)
     %put-generator          (serve-set-doc eyre-id 'set-generator' jon)
     %get-armillary          (serve-armillary eyre-id)
@@ -13368,7 +13368,7 @@
 ::  back.
 ::
 ++  serve-mint
-  |=  [eyre-id=@ta jon=json]
+  |=  [eyre-id=@ta jon=json via=@t]
   =/  m  (fiber:fiber:nexus ,~)
   ^-  form:m
   =/  req  (de-mint:orr jon)
@@ -13386,7 +13386,7 @@
   =/  salt=@t  (scot %uv (end [3 10] (rsh [3 5] eny)))
   =/  secret=@t  (secret-of:orr (rsh [3 15] eny))
   =/  expires=(unit @da)  (bind days.p.req |=(d=@ud (add now (mul d ~d1))))
-  =/  c=client:orr  [id name who sc salt (hash-token:orr salt secret) now ~ expires]
+  =/  c=client:orr  [id name who sc salt (hash-token:orr salt secret) now ~ expires via]
   =/  op=json  (pairs:enjs:format ~[['op' s+'add-client'] ['client' (en-client-row:orr c)]])
   %^  write-then  eyre-id  op
   %^  send-json  eyre-id  200
@@ -13413,14 +13413,17 @@
     =/  c=(unit client:orr)  (de-client:orr j)
     ?~(c ~ `(en-client-view:orr u.c))
   (send-json eyre-id 200 a+rows)
-::  +serve-drop-client: a key revoked by id
+::  +serve-drop-client: a key revoked by id. A co-owner ship revokes
+::  only the keys made through it (version 162)
 ::
 ++  serve-drop-client
-  |=  [eyre-id=@ta id=@ta]
+  |=  [eyre-id=@ta id=@ta via=@t]
   =/  m  (fiber:fiber:nexus ,~)
   ^-  form:m
   ;<  clients=json  bind:m  (read-json (rf 1 / %'clients.json'))
   ?~  (gj:orr clients id)  (send-err eyre-id 404 'no such client')
+  ?:  &(!=('' via) !=(via (gs:orr (gj:orr clients id) 'via')))
+    (send-err eyre-id 403 'a co-owner ship revokes only the keys made through it')
   =/  op=json  (pairs:enjs:format ~[['op' s+'drop-client'] ['id' s+id]])
   %^  write-then  eyre-id  op
   (send-json eyre-id 200 (pairs:enjs:format ~[['id' s+id] ['ok' b+&]]))
@@ -14561,7 +14564,27 @@
   ?.  changed.got  (note-then-no 'owner-drop' 'not paired')
   ;<  ~  bind:m  (over:io (rf 0 / %'owners.json') [[/ %json] next.got])
   ;<  ~  bind:m  (note 'owner-drop' & (scot %p u.shp))
+  ;<  ~  bind:m  (drop-keys-via u.shp)
   (pure:m |)
+::  +drop-keys-via: the keys made through a co-owner ship, revoked as it
+::  stops being one, so a key never outlasts the trust that made it. A
+::  decline reaches the primary as a leave (version 162)
+::
+++  drop-keys-via
+  |=  shp=@p
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ;<  cm=(map @t json)  bind:m  (read-map (rf 0 / %'clients.json'))
+  %-  drop-keys
+  %+  murn  ~(tap by cm)
+  |=([id=@t j=json] ^-((unit @t) ?.(=((scot %p shp) (gs:orr j 'via')) ~ `id)))
+++  drop-keys
+  |=  ids=(list @t)
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ?~  ids  (pure:m ~)
+  ;<  *  bind:m  (do-drop-client (pairs:enjs:format ~[['id' s+i.ids]]))
+  (drop-keys t.ids)
 ++  do-owner-offer
   |=  jon=json
   =/  m  (fiber:fiber:nexus ,?)
@@ -14647,6 +14670,7 @@
   =/  got  (drop-co-owner:orr ow u.shp wp)
   ?.  changed.got  (pure:m |)
   ;<  ~  bind:m  (over:io (rf 0 / %'owners.json') [[/ %json] next.got])
+  ;<  ~  bind:m  (drop-keys-via u.shp)
   (pure:m |)
 ++  do-owner-revoked
   |=  jon=json
@@ -15040,8 +15064,6 @@
     =/  msg=@t
       ?:  |(=(%get-export tag.u.route) =(%post-import tag.u.route))
         'export and import must be run on the primary ship'
-      ?:  |(=(%post-clients tag.u.route) =(%delete-clients tag.u.route))
-        'client keys can only be minted or revoked on the primary ship'
       'co-owners can only be managed on the primary ship'
     (send-err eyre-id 403 msg)
   ;<  ow=json  bind:m  (read-json (rf 1 / %'owners.json'))
@@ -15377,8 +15399,6 @@
     =/  msg=@t
       ?:  |(=(%get-export tag.u.route) =(%post-import tag.u.route))
         'export and import must be run on the primary ship'
-      ?:  |(=(%post-clients tag.u.route) =(%delete-clients tag.u.route))
-        'client keys can only be minted or revoked on the primary ship'
       'co-owners can only be managed on the primary ship'
     (send-err rid 403 msg)
   ?:  &(=(%mcp caller.u.req) !(is-mcp-allowed-route:orr tag.u.route))

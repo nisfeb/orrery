@@ -11,8 +11,10 @@ Verifies:
   - Attribution forcing: payload by:'page' from PEER is recorded as owner/<PEER>
   - Cross-ship owner claim handoff: claim on PEER, complete on HOST
   - Talon / bearer key forwarding through PEER (respecting key scope)
-  - Primary-only 403 boundaries on PEER (co-owner add/drop, client mint/revoke,
-    export, import)
+  - Primary-only 403 boundaries on PEER (co-owner add/drop, export, import)
+  - Keys made through PEER: kept on HOST marked with PEER, they send a
+    position through PEER, PEER revokes only its own, and they go when
+    PEER leaves
   - Proxied calendar list route (GET /api/calendar/calendars)
   - Live beacon fan-out (write on HOST advances PEER's /beacon/rev)
   - Atomic watches (POST /api/watches, DELETE /api/watches/<id>) & GET /api/brief
@@ -20,7 +22,7 @@ Verifies:
   - Disconnect & revoke lifecycle, beacon bump on mode change, preserved local store
 Safe to rerun: cleans up all created test bodies, actions, keys, watches, and pairing."""
 import secrets, sys, time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from gate import fails, check, wait, dictish, listish, iso
 import gate
 
@@ -68,7 +70,7 @@ SPH_BODY = 'sphere/co-sp-' + RUN
 MERGE_FROM = 'thing/co-mfrom-' + RUN
 MERGE_INTO = 'thing/co-minto-' + RUN
 WATCH_ID = 'co-watch-' + RUN
-MINTED_KEY_ID = None
+MINTED_KEY_ID = DKEY = LEFT_KEY = None
 
 print('== co-owner ships gate between primary', HOSTNAME, 'and delegate', PEERNAME)
 
@@ -157,13 +159,39 @@ try:
     for label, meth, path, body in [
         ('add co-owner', 'POST', '/owners', {'ship': '~zod'}),
         ('drop co-owner', 'DELETE', '/owners/' + HOSTNAME, None),
-        ('mint key', 'POST', '/clients', {'name': 'bad', 'scope': {'kinds': ['thing'], 'actions': [], 'write': False}}),
-        ('revoke key', 'DELETE', '/clients/' + str(MINTED_KEY_ID), None),
         ('export', 'GET', '/export', None),
         ('import', 'POST', '/import', {}),
     ]:
         rc, rd = peer(meth, path, body)
         check('delegate refuses primary-only ' + label + ' with 403', rc == 403, (rc, rd))
+
+    # 2b. A key made through the delegate, as Talon makes one when the
+    # delegate is the ship it is signed in to: it lives on the primary,
+    # marked with the delegate, and sends where the owner is through it
+    def key_row(kid):
+        rc, rd = host('GET', '/clients')
+        return next((dictish(r) for r in listish(rd) if dictish(r).get('id') == kid), None) if rc == 200 else 'unread'
+    DSCOPE = {'kinds': ['person'], 'actions': [], 'write': True}
+    c, dk = peer('POST', '/clients', {'name': 'co-dtalon-' + RUN, 'by': 'co-dtalon-' + RUN, 'scope': DSCOPE})
+    check('delegate makes a key, on the primary', c == 200 and bool(dictish(dk).get('token')), (c, dk))
+    DKEY, DTOKEN = dictish(dk).get('id'), dictish(dk).get('token', '')
+    wait('the key is on the primary, marked as made through the delegate', lambda: dictish(key_row(DKEY)).get('via') == PEERNAME, 15)
+    at = iso(datetime.now(timezone.utc) - timedelta(seconds=5))
+    c, d = gate.curl('POST', PEER + '/apps/orrery/api/position', {'lat': 39.62, 'lon': -104.97, 'acc': 12, 'at': at}, token=DTOKEN)
+    check('the key sends a position through the delegate', c == 200, (c, d))
+    wait('the primary holds that position', lambda: dictish(host('GET', '/travel')[1]).get('position_at') == at, 15)
+    c, d = peer('DELETE', '/clients/' + str(MINTED_KEY_ID))
+    check('delegate cannot revoke a key the primary made', c == 403, (c, d))
+    check('that key is still on the primary', bool(key_row(MINTED_KEY_ID)), key_row(MINTED_KEY_ID))
+    c, d = gate.curl('POST', PEER + '/apps/orrery/api/clients', {'name': 'bad', 'scope': DSCOPE}, token=TOKEN)
+    check('a bearer key through the delegate cannot make keys', c == 403, (c, d))
+    c, d = peer('DELETE', '/clients/' + str(DKEY))
+    check('delegate revokes a key it made', c == 200, (c, d))
+    wait('that key is gone from the primary', lambda: key_row(DKEY) is None, 15)
+    c, dk = peer('POST', '/clients', {'name': 'co-dleft-' + RUN, 'by': 'co-dleft-' + RUN, 'scope': DSCOPE})
+    check('delegate makes a key to outlast it', c == 200, (c, dk))
+    LEFT_KEY = dictish(dk).get('id')
+    wait('it is on the primary', lambda: bool(key_row(LEFT_KEY)), 15)
 
     # 3. Attribution forcing: payload by:'page' becomes owner/<PEERNAME>
     c, d = peer('POST', '/observe', {
@@ -259,11 +287,13 @@ try:
     check('delegate local store restored intact after leave', c == 200, (c, d))
     c, d = peer('GET', '/body/' + SENS_BODY)
     check('primary sensitive body no longer visible on delegate after leave', c == 404, (c, d))
+    wait('a key made through the delegate goes when it leaves', lambda: key_row(LEFT_KEY) is None, 30)
 finally:
     peer('POST', '/owners/leave', {})
     host('DELETE', '/owners/' + PEERNAME)
-    if MINTED_KEY_ID:
-        host('DELETE', '/clients/' + str(MINTED_KEY_ID))
+    for kid in (MINTED_KEY_ID, DKEY, LEFT_KEY):
+        if kid:
+            host('DELETE', '/clients/' + str(kid))
     for bid in (SENS_BODY, WORK_BODY, MERGE_FROM, MERGE_INTO):
         host('DELETE', '/body/' + bid)
     peer('DELETE', '/body/' + LOCAL_BODY)
