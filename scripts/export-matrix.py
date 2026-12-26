@@ -15,6 +15,7 @@ import gate
 URL = sys.argv[1].rstrip('/')
 JAR = sys.argv[2]
 API = URL + '/apps/orrery/api'
+SHIP = str(gate.curl('GET', URL + '/~/host')[1]).strip()
 
 
 def req(method, path, body=None, token=None, headers=(), raw=None):
@@ -68,7 +69,7 @@ def post_raw(path, data, content_type='application/octet-stream', token=None, he
 
 print('== export/import gate against %s ==' % URL)
 
-#  0. Baseline backup of whatever ~wyl holds right now
+#  0. Baseline backup of whatever the ship holds right now
 code, hdrs, baseline_jam = fetch_raw('/export')
 check('GET /api/export answers 200 octet-stream with attachment header',
       code == 200 and hdrs.get('content-type') == 'application/octet-stream'
@@ -175,7 +176,7 @@ check('changed rhythm after export', code == 200, code)
 code, dry = post_raw('/import?dry=1', seeded_jam)
 token = dictish(dry).get('confirm', '')
 check('dry-run returns summary and confirm token',
-      code == 200 and bool(token) and dictish(dry).get('from_ship') == '~wyl'
+      code == 200 and bool(token) and dictish(dry).get('from_ship') == SHIP
       and dictish(dry).get('bodies', 0) >= 2 and dictish(dry).get('actions', 0) >= 1,
       (code, dry))
 
@@ -191,7 +192,7 @@ check('POST /api/import with wrong confirm is 400', code == 400, (code, d))
 #  7. Apply import
 code, applied = post_raw('/import?confirm=' + token, seeded_jam)
 check('POST /api/import with confirm succeeds',
-      code == 200 and dictish(applied).get('ok') is True and dictish(applied).get('to_ship') == '~wyl',
+      code == 200 and dictish(applied).get('ok') is True and dictish(applied).get('to_ship') == SHIP,
       (code, applied))
 
 #  Verify full restore
@@ -241,7 +242,7 @@ check('shares excluded and cleared on import',
 code, st = req('GET', '/state')
 check('GET /api/state works after import (current.noun rebuilt)', code == 200 and isinstance(st, dict), code)
 
-#  8. Restore original baseline snapshot so ~wyl is left clean
+#  8. Restore original baseline snapshot so the ship is left clean
 code, dry_base = post_raw('/import?dry=1', baseline_jam)
 base_tok = dictish(dry_base).get('confirm', '')
 check('baseline dry-run succeeds', code == 200 and bool(base_tok), (code, dry_base))

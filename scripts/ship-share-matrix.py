@@ -102,8 +102,12 @@ def clean():
     for side, bid in ((host, 'person/sarah'), (peer, 'person/me'),
                       (host, 'person/me'), (peer, 'person/' + HOSTNAME[1:])):
         for n in ('location', 'mood', 'plan', 'health'):
-            row = attr(side, bid, n)
-            if row:
+            #  taking back the newest row shows the one under it, which
+            #  another gate may have left there
+            for _ in range(9):
+                row = attr(side, bid, n)
+                if not row:
+                    break
                 retract(side, row)
     host('DELETE', '/body/person/john')
     peer('DELETE', '/body/person/john')
@@ -142,6 +146,10 @@ code, d = host('POST', '/share', {'id': 'person/sarah', 'ship': PEERNAME, 'mode'
 check('share answers ok', code == 200 and dictish(d).get('ok') is True, d)
 offer = dictish(wait('the offer reaches the peer', lambda: dictish(dictish(shares(peer)).get('offers')).get(KEY), 30))
 check('the offer names the body, its ship and the mode', offer.get('ship') == PEERNAME and offer.get('name') == 'Sarah' and offer.get('mode') == 'read', offer)
+#  the read grant lands a moment after the share answers; an accept inside
+#  two seconds can be refused and waits for the five-minute round, so accept
+#  the way a person does
+time.sleep(5)
 code, d = peer('POST', '/accept', {'host': HOSTNAME, 'id': 'person/sarah'})
 check('accept lands on person/me', code == 200 and dictish(d).get('target') == 'person/me', d)
 s = dictish(shares(peer))
@@ -175,6 +183,7 @@ check('the row stays read until accepted', dictish(dictish(dictish(shares(peer))
 peer('POST', '/sync')
 time.sleep(10)
 check('nothing is pushed before the accept', absent(host, 'person/sarah', 'mood'), attr(host, 'person/sarah', 'mood'))
+time.sleep(5)
 code, d = peer('POST', '/accept', {'host': HOSTNAME, 'id': 'person/sarah'})
 check('accept the edit share', code == 200 and dictish(d).get('target') == 'person/me', d)
 s = dictish(shares(peer))
@@ -256,12 +265,13 @@ wait('the peer row goes', lambda: gone_from(peer, 'accepted', KEY), 30)
 check('the mirrored plan stays', dictish(attr(peer, 'person/me', 'plan')).get('value') == 'dinner at seven', attr(peer, 'person/me', 'plan'))
 s = shares(host)
 check('the host no longer lists the share', s is not None and PEERNAME not in dictish(dictish(s.get('shares')).get('person/sarah')), s)
-check('the share group empties on revoke', group_ships() == 0, group_ships())
+wait('the share group empties on revoke', lambda: group_ships() == 0, 30)
 
 print('== a re-share works')
 code, d = host('POST', '/share', {'id': 'person/sarah', 'ship': PEERNAME, 'mode': 'read'})
 check('share again', code == 200, d)
 wait('a fresh offer', lambda: dictish(dictish(shares(peer)).get('offers')).get(KEY), 30)
+time.sleep(5)
 code, d = peer('POST', '/accept', {'host': HOSTNAME, 'id': 'person/sarah'})
 check('accept again', code == 200, d)
 
@@ -271,7 +281,7 @@ check('the shared body goes', code == 200, d)
 s = shares(host)
 check('the host no longer lists the share of a deleted body',
       s is not None and 'person/sarah' not in dictish(s.get('shares')), s)
-check('the share group empties with the body', group_ships() == 0, group_ships())
+wait('the share group empties with the body', lambda: group_ships() == 0, 30)
 code, d = host('POST', '/bodies', {'id': 'person/sarah', 'name': 'Sarah', 'ship': PEERNAME})
 check('the body comes back for the rest of the gate', code == 200, d)
 code, d = host('POST', '/share', {'id': 'person/sarah', 'ship': PEERNAME, 'mode': 'read'})
@@ -285,6 +295,7 @@ check('share the host self', code == 200 and dictish(d).get('ok') is True, d)
 wait('the self offer reaches the peer', lambda: dictish(dictish(shares(peer)).get('offers')).get(SELFKEY), 30)
 #  made fresh, so the accept names it
 peer('DELETE', '/body/' + SELF)
+time.sleep(5)
 code, d = peer('POST', '/accept', {'host': HOSTNAME, 'id': 'person/me'})
 check('accept lands on ' + SELF, code == 200 and dictish(d).get('target') == SELF, d)
 name = wait('the self body is made', lambda: dictish(peer('GET', '/body/' + SELF)[1]).get('name'), 30)

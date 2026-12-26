@@ -20,7 +20,10 @@
   ^-  tool-handler:tools
   =/  m  (fiber:fiber:nexus ,tool-result:tools)
   ^-  form:m
+  ;<  ~  bind:m  settle:om
   ;<  st=tool-state:tools  bind:m  (get-state-as:io ,tool-state:tools)
+  ;<  rem=(unit tool-result:tools)  bind:m  (maybe-remote:om %orrery-retract args.st)
+  ?^  rem  (pure:m u.rem)
   =/  id=(unit @t)  (arg-nonempty:om args.st 'id')
   ?~  id  (pure:m (fail:om 'id: required'))
   =/  why=@t  (fall (arg:om args.st 'note') '')

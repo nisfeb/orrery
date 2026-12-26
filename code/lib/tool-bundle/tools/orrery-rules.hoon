@@ -28,7 +28,10 @@
   ^-  tool-handler:tools
   =/  m  (fiber:fiber:nexus ,tool-result:tools)
   ^-  form:m
+  ;<  ~  bind:m  settle:om
   ;<  st=tool-state:tools  bind:m  (get-state-as:io ,tool-state:tools)
+  ;<  rem=(unit tool-result:tools)  bind:m  (maybe-remote:om %orrery-rules args.st)
+  ?^  rem  (pure:m u.rem)
   =/  mode=@t  (fall (arg-nonempty:om args.st 'action') 'list')
   ?:  =('list' mode)
     ;<  pol=json  bind:m  (read-json:om / %'policy.json')

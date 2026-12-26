@@ -311,6 +311,10 @@ code, log = raw('tr/log')
 #  among the newest entries, since the calendar reader may have filed since
 last = ([e for e in (log if isinstance(log, list) else [])[-6:] if dictish(e).get('op') == 'act'] or [{}])[-1]
 check('the writer noted the act', code == 200 and last.get('op') == 'act' and last.get('ok') is True, last)
+code, wl = curl('GET', API + '/log')
+check('GET /log answers the write log as stored, at most 500 entries, the act among them', code == 200 and isinstance(wl, list) and 0 < len(wl) <= 500
+      and any(dictish(e).get('op') == 'act' and dictish(e).get('at') == last.get('at') for e in wl), (code, str(wl)[-300:]))
+owner_only('the write log is the owner\'s, even to a writing key', 'GET', '/log')
 code, bs = body('thing/subaru')
 check('the subaru view lists the open task', code == 200 and isinstance(bs, dict)
       and any(dictish(x).get('id') == AID for x in bs.get('actions', [])), bs.get('actions') if code == 200 else bs)
@@ -597,7 +601,7 @@ DOWN = False  # the analyst answers 503 while set: the reader's model outage
 SLOW = 0  # seconds the stub's drives take longer: traffic gone worse (version 76)
 #  defined further down; until then the stub answers 503, since a reader
 #  on the ship may call it as soon as it listens (the last run's settings)
-TG_CANNED = DECIDER_CANNED = REFINE_CANNED = INSTRUCT_CANNED = BROWSING_CANNED = INTERESTS_CANNED = None
+TG_CANNED = DECIDER_CANNED = REFINE_CANNED = INSTRUCT_CANNED = BROWSING_CANNED = INTERESTS_CANNED = DUMP_CANNED = None
 import base64
 GATE_PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')
 def user_text(body):
@@ -669,6 +673,8 @@ class Stub(http.server.BaseHTTPRequestHandler):
                 out = REFINE_CANNED and REFINE_CANNED.get(tail, REFINE_CANNED[''])
             elif system.startswith('You carry out'):
                 out = INSTRUCT_CANNED
+            elif system.startswith('You route and extract'):
+                out = DUMP_CANNED
             elif system.startswith('You read a week') and INTERESTS_CANNED:
                 out = INTERESTS_CANNED
             elif system.startswith('You turn') and BROWSING_CANNED and 'Channel: browsing' in user_text(body):
@@ -1167,11 +1173,34 @@ check('the brief state view answers with values, open situations and the kinds, 
       code == 200 and dictish(d).get('brief') is True and 'source' not in json.dumps(d) and 'history' not in json.dumps(d)
       and isinstance(dictish(d).get('kinds'), dict) and all('needs' in dictish(s) for s in listish(dictish(d).get('situations'))), (code, sorted(dictish(d).keys())))
 code, d = curl('GET', API + '/version', jar=None, token=dictish(curl('POST', API + '/clients', {'name': 'gate version', 'by': 'gate-v', 'scope': {'kinds': ['person'], 'actions': [], 'write': False}})[1]).get('token'))
-check('any key reads the version, the desk\'s', code == 200 and dictish(d).get('version') == json.load(open('code/version.json'))['version'], (code, d))
+check('any key reads the version, the desk\'s', code == 200 and dictish(d).get('version') == json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'code', 'version.json')))['version'], (code, d))
 code, d = gate.curl('POST', API + '/exec/wake', {}, jar=JAR, headers=['Sec-Fetch-Site: cross-site'])
 check('the owner\'s cookie on a request another site sent changes nothing', code == 403 and (dictish(d).get('error') == 'a request from another site is refused' or kernel_refused(code, d)), (code, d))
 code, d = curl('GET', API + '/chat/lists')
 check('the chat lists come as one document, each with items and a note', code == 200 and isinstance(dictish(dictish(d).get('dms')).get('items'), list) and 'note' in dictish(dictish(d).get('channels')), (code, d))
+
+
+# ---- quick saves while a loop files tasks: the writer once waited for the loop it woke, which waited for the writer, and no save landed again ----
+WBODY = 'org/gate-watch-' + RUN
+observe([{'id': WBODY, 'name': 'Gate watch ' + RUN}], [])
+watches_before = listish(dictish(curl('GET', API + '/watches')[1]).get('watches'))
+renewals = [{'id': 'gw-%s-%d' % (RUN, n), 'type': 'renewal', 'label': 'Gate %s %d' % (RUN, n), 'subject': WBODY,
+             'renews_on': (datetime.now(timezone.utc) + timedelta(days=3)).strftime('%Y-%m-%d')} for n in range(3)]
+saves = []
+savers = [threading.Thread(target=lambda: saves.append(curl('PUT', API + '/watches', {'watches': watches_before + renewals})[0])) for _ in range(4)]
+for th in savers:
+    th.start()
+    time.sleep(0.3)
+for th in savers:
+    th.join()
+check('four quick saves of the watches all answer', saves == [200] * 4, saves)
+def gate_renewals():
+    return [a for a in listish(curl('GET', API + '/actions?status=open')[1]) if 'Review renewal: Gate %s' % RUN in str(dictish(a).get('title'))]
+check('and the watches filed their tasks', gate.wait('three renewal tasks', lambda: len(gate_renewals()) >= 3, 60), gate_renewals())
+curl('PUT', API + '/watches', {'watches': watches_before})
+for a in gate_renewals():
+    curl('POST', API + '/actions/' + a['id'], {'status': 'dismissed', 'by': 'gate', 'note': 'gate'})
+curl('DELETE', API + '/body/' + WBODY)
 
 
 # ---- the read channel (version 59): text a key hands in becomes facts through the stub model ----
@@ -1212,6 +1241,71 @@ for o in dictish(curl('GET', API + '/body/person/me')[1]).get('observations', []
 for a in curl('GET', API + '/actions?status=open')[1] or []:
     if isinstance(a, dict) and a.get('by') in ('gate-read', 'web'):
         curl('POST', API + '/actions/' + a['id'], {'status': 'dismissed', 'by': 'gate', 'note': 'gate'})
+
+
+# ---- pasted text: a dump is routed by the stub model, its facts filed, its actions proposed unless it is facts only ----
+srv = socketserver.TCPServer(('127.0.0.1', STUB_PORT), Stub)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+curl('PUT', API + '/generator', {'url': 'http://127.0.0.1:%d' % STUB_PORT, 'api_key': 'sk-stub', 'reasoning': {'enabled': False}})
+DRUN = time.strftime('%H%M%S')
+DUMP_SIT = 'situation/gate-dump-' + DRUN
+DUMP_WHO = 'person/gate-dump-' + DRUN
+DUMP_TITLE = 'Gate dump deck ' + DRUN
+observe([{'id': DUMP_SIT, 'name': 'Gate dump launch ' + DRUN}, {'id': DUMP_WHO, 'name': 'Gate dump person ' + DRUN}], [])
+def dump_says(**more):
+    #  a plain fact, a protected one (an email waits for a yes) and a task
+    return {'choices': [{'message': {'content': json.dumps({
+        'decision': 'existing', 'confidence': 90, 'situation_id': DUMP_SIT, 'summary': 'Gate dump summary', 'candidates': [], **more,
+        'observations': [{'subject': '$TARGET', 'attr': 'needs', 'value': 'a gate deck', 'conf': 85},
+                         {'subject': DUMP_WHO, 'attr': 'email', 'value': 'gate-dump@example.test', 'conf': 85}],
+        'actions': [{'kind': 'task', 'title': DUMP_TITLE, 'about': ['$TARGET'], 'payload': {'why': 'gate'}}]})}}], 'usage': {}}
+def dump_run(label, body, want='filed'):
+    code, d = curl('POST', API + '/dump', body)
+    did = str(dictish(d).get('id', ''))
+    check(label + ': taken at once', code == 202 and dictish(d).get('ok') is True and bool(did), (code, d))
+    return did, gate.wait(label + ': ' + want, lambda: (lambda x: x if x.get('status') not in (None, 'processing') else None)(dictish(curl('GET', API + '/dumps/' + did)[1])), 60) or {}
+def dump_acts():
+    return [a for a in curl('GET', API + '/actions?status=open')[1] or [] if isinstance(a, dict) and dictish(a.get('payload')).get('dump_id') in DUMP_IDS]
+DUMP_IDS = []
+DUMP_CANNED = dump_says()
+seen_from = len(seen)
+did, doc = dump_run('a facts-only dump', {'text': 'Gate call: we need a deck.', 'title': 'Gate call', 'kind': 'transcript', 'speaker': 'Gate Speaker',
+                    'said_at': '2026-09-01 10:00', 'source': 'https://example.test/gate-call', 'facts_only': True})
+DUMP_IDS.append(did)
+check('its facts are filed on the situation, and nothing is proposed', doc.get('status') == 'filed' and doc.get('target') == DUMP_SIT and doc.get('filed_obs', 0) >= 2
+      and doc.get('filed_acts') == 0 and dump_acts() == [], (doc, dump_acts()))
+asked = ' '.join(user_text(x[2]) for x in seen[seen_from:] if isinstance(x[2], dict) and 'PASTED TEXT START' in user_text(x[2]))
+check('the model is told who spoke, when, where it came from and that only facts are wanted',
+      all(t in asked for t in ('Speaker: Gate Speaker', 'Said at: 2026-09-01 10:00', 'Came from: https://example.test/gate-call', 'Facts only:')), asked[:700])
+did, doc = dump_run('a plain dump', {'text': 'Gate call again: we need a deck.'})
+DUMP_IDS.append(did)
+check('its task and its protected fact wait for a yes', doc.get('status') == 'filed' and doc.get('filed_acts') == 2
+      and sorted(a.get('kind') for a in dump_acts()) == ['fact', 'task'], (doc, dump_acts()))
+for a in dump_acts():
+    curl('POST', API + '/actions/' + a['id'], {'status': 'dismissed', 'by': 'gate', 'note': 'gate'})
+DUMP_CANNED = dump_says(decision='ask', confidence=40, question='Gate, where to?')
+did, doc = dump_run('an unclear facts-only dump', {'text': 'Gate mumble.', 'facts_only': True}, 'asks')
+DUMP_IDS.append(did)
+check('an unclear dump asks where it belongs', doc.get('status') == 'needs_target' and doc.get('question') == 'Gate, where to?', doc)
+code, d = curl('POST', API + '/dumps/' + did + '/assign', {'target': DUMP_SIT})
+doc = gate.wait('the owner\'s answer files it', lambda: (lambda x: x if x.get('status') == 'filed' else None)(dictish(curl('GET', API + '/dumps/' + did)[1])), 30) or {}
+check('and still nothing is proposed', doc.get('target') == DUMP_SIT and doc.get('filed_acts') == 0 and dump_acts() == [], (code, d, doc, dump_acts()))
+code, d = curl('GET', API + '/dumps')
+check('the dumps are listed', code == 200 and all(i in json.dumps(d) for i in DUMP_IDS), (code, str(d)[:400]))
+code, d = curl('POST', API + '/dump', {'title': 'nothing'})
+check('a dump with no text is 400', code == 400 and dictish(d).get('error') == 'text: required', (code, d))
+code, d = curl('POST', API + '/dump', {'text': 'x', 'target': 'situation/gate-no-such'})
+check('a dump for a body that is not there is 404', code == 404, (code, d))
+owner_only('dumps are the owner\'s, even to a writing key', 'POST', '/dump', {'text': 'x'})
+for i in DUMP_IDS:
+    code, d = curl('DELETE', API + '/dumps/' + i)
+check('a dump deleted is gone', code == 200 and curl('GET', API + '/dumps/' + DUMP_IDS[-1])[0] == 404, (code, d))
+DUMP_CANNED = None
+curl('PUT', API + '/generator', {'api_key': None})
+srv.shutdown()
+srv.server_close()
+for b in (DUMP_SIT, DUMP_WHO):
+    curl('DELETE', API + '/body/' + b)
 
 
 # ---- the browsing reader (version 98): what the extension sends is kept by day, the pages tied to what the ship knows go to the model ----
@@ -1412,6 +1506,10 @@ else:
     lattice_save(FLINK, 'TAP 1234 LIS. Booking ref GATE%s.\n' % FRUN)
     code, d = curl('GET', API + '/follow?path=' + FPAGE)
     check('a page never sent has no follow', code == 200 and dictish(d).get('status') == 'none', (code, d))
+    code, d = curl('GET', API + '/follows')
+    check('the followed pages are a list, none of them this page yet', code == 200 and isinstance(dictish(d).get('follows'), list)
+          and not [f for f in dictish(d).get('follows') if dictish(f).get('path') == FPAGE], (code, d))
+    owner_only('the followed pages are the owner\'s, even to a writing key', 'GET', '/follows')
     code, d = curl('POST', API + '/follow', {'path': FPAGE, 'title': 'Trip to Lisbon ' + FRUN, 'text': page1, 'links': [FLINK]})
     check('the send is taken at once and queued', code == 202 and dictish(d).get('ok') is True and dictish(d).get('status') == 'queued', (code, d))
     code, d = curl('POST', API + '/follow', {'path': 'Bad Path', 'text': 'x'})
@@ -1420,6 +1518,11 @@ else:
     check('text is required', code == 400 and dictish(d).get('error') == 'text: required', (code, d))
     owner_only('the follow is the owner\'s, even to a writing key', 'GET', '/follow?path=' + FPAGE)
     fv = gate.wait('the page is read and its situation made', lambda: (lambda v: v if v.get('status') == 'following' else None)(dictish(curl('GET', API + '/follow?path=' + FPAGE)[1])), 90) or {}
+    code, d = curl('GET', API + '/follows')
+    fl = [dictish(f) for f in listish(dictish(d).get('follows')) if dictish(f).get('path') == FPAGE]
+    names = [dictish(f).get('name') for f in listish(dictish(d).get('follows'))]
+    check('the followed pages list this one by name, with the row as stored, sorted by name',
+          code == 200 and len(fl) == 1 and fl[0].get('name') and fl[0].get('situation') == FSIT and names == sorted(names), (code, d))
     check('the follow names the situation, its title, what it needs and the one open task',
           fv.get('situation') == FSIT and fv.get('title') == 'Trip to Lisbon ' + FRUN and fv.get('needs') == 'a hotel for the third night' and fv.get('open') == 1 and fv.get('note') == '', fv)
     sit = dictish(curl('GET', API + '/body/' + FSIT)[1])
@@ -1431,8 +1534,11 @@ else:
                  'usage': {'prompt_tokens': 10, 'completion_tokens': 5, 'cost': 0.0001}}
     lattice_save(FPAGE, '# Trip to Lisbon %s\n\nAll three hotel nights are booked now.\n' % FRUN)
     time.sleep(3)
+    # the facts land before the follow's own row does, and that row says following again: closed in between,
+    # the resolve the pass recorded was undone for a moment, so the read is over only when read_at has moved
+    read0 = fv.get('read_at')
     curl('POST', API + '/follow/wake', {})
-    fv = gate.wait('the edit is read again onto the same situation', lambda: (lambda v: v if v.get('needs') == 'nothing more: the hotel is booked' else None)(dictish(curl('GET', API + '/follow?path=' + FPAGE)[1])), 90) or {}
+    fv = gate.wait('the edit is read again onto the same situation', lambda: (lambda v: v if v.get('needs') == 'nothing more: the hotel is booked' and v.get('read_at') != read0 else None)(dictish(curl('GET', API + '/follow?path=' + FPAGE)[1])), 90) or {}
     check('the follow stands on the same situation, read anew', fv.get('situation') == FSIT and fv.get('status') == 'following', fv)
     asked = [b for _, _, b in seen if 'record of Trip to Lisbon %s (%s)' % (FRUN, FSIT) in json.dumps(b.get('messages', []))]
     check('the re-read told the model which situation the page is the record of', bool(asked), len(asked))
@@ -1452,6 +1558,13 @@ else:
     # the fresh read must land while the stub still answers for this page: restored first, the stub
     # answered the car section's canned facts and left a task of them for the next run to trip on
     gate.wait('the fresh read lands', lambda: (lambda v: v if v.get('status') != 'queued' else None)(dictish(curl('GET', API + '/follow?path=' + FPAGE)[1])), 90)
+    code, d = curl('POST', API + '/follow/stop', {'path': 'Bad Path'})
+    check('stopping a path that is not a lattice page path is refused', code == 400, (code, d))
+    code, d = curl('POST', API + '/follow/stop', {'path': FPAGE})
+    check('stopping a followed page removes the follow and keeps the situation', code == 200 and dictish(d).get('ok') is True and dictish(curl('GET', API + '/follow?path=' + FPAGE)[1]).get('status') == 'none' and dictish(curl('GET', API + '/body/' + FSIT)[1]).get('id') == FSIT, (code, d))
+    code, d = curl('POST', API + '/follow/stop', {'path': FPAGE})
+    check('stopping a page not followed is 404', code == 404, (code, d))
+    owner_only('stopping a follow is the owner\'s, even to a writing key', 'POST', '/follow/stop')
     TG_CANNED = was_canned
     curl('PUT', API + '/read/settings', {'enabled': False})
     curl('PUT', API + '/generator', {'api_key': None})
@@ -1693,6 +1806,12 @@ observe([{'id': WKID, 'name': 'Gate Kid ' + WRUN}, {'id': WTOT, 'name': 'Gate To
 code, d = curl('GET', API + '/rhythm')
 check('the day reads with its defaults filled in', code == 200 and dictish(d).get('quiet_from') and 'per_window' in dictish(d), d)
 owner_only('the day is the owner\'s to read', 'GET', '/rhythm')
+curl('POST', API + '/pause', {'hours': 2})
+code, d = curl('GET', API + '/settings')
+check('a pause for a set time is in the settings answer', bool(dictish(dictish(d).get('rhythm')).get('paused_until')), dictish(d).get('rhythm'))
+code, bare = curl('GET', API + '/settings?lists=no')
+check('the settings can be read without the chat lists, and are otherwise whole', bool(dictish(d).get('chat_lists')) and code == 200 and dictish(bare).get('chat_lists') is None and set(dictish(bare)) == set(d), sorted(set(d) ^ set(dictish(bare))))
+curl('POST', API + '/pause', {'paused': False})
 owner_only('and to set', 'PUT', '/rhythm', {'per_window': 1})
 code, d = curl('PUT', API + '/rhythm', {'young_age': 5, 'young_share': 50})
 code, d = curl('GET', API + '/rhythm')
@@ -1880,7 +1999,7 @@ check('the lookup settings answer with the key masked', code == 200 and dictish(
 owner_only('the lookup settings are the owner\'s', 'GET', '/search')
 curl('POST', API + '/geocode/wake', {})
 def lattrs(): return dictish(dictish(curl('GET', API + '/body/' + LP)[1]).get('attrs'))
-la = gate.wait('the lookup fills the place', lambda: (lambda a: a if dictish(a.get('address')).get('value') else None)(lattrs()), 90) or {}
+la = gate.wait('the lookup fills the place', lambda: (lambda a: a if all(dictish(a.get(k)).get('value') for k in ('address', 'hours', 'website')) else None)(lattrs()), 90) or lattrs()
 check('what the place lacked is filed by the search at 60, the owner\'s phone untouched',
       dictish(la.get('address')).get('value') == '1 Gate Rd, Riverton, IL 62701' and dictish(la.get('address')).get('by') == 'search' and dictish(la.get('address')).get('conf') == 60
       and dictish(la.get('hours')).get('value') == 'Mon 09:00-17:00' and dictish(la.get('website')).get('value') == 'https://gate.example'
@@ -1969,8 +2088,15 @@ observe([{'id': MFROM, 'name': 'Gate merge from ' + MG}, {'id': MINTO, 'name': '
         [{'subject': MFROM, 'attr': 'location', 'value': 'the gate shed ' + MG, 'at': iso(datetime.now(timezone.utc).replace(microsecond=0)),
           'conf': 100, 'source': {'kind': 'user', 'id': 'gate-merge-' + MG}, 'by': 'owner'}])
 loc_of = lambda b: [dictish(r).get('id') for r in listish(dictish(curl('GET', API + '/body/' + b)[1]).get('observations')) if dictish(r).get('attr') == 'location' and not dictish(r).get('retracted')]
-old_ids = loc_of(MFROM)
+old_ids = gate.wait('the row to merge is written', lambda: loc_of(MFROM) or None, 30) or []
 curl('POST', API + '/private', {'id': old_ids[0] if old_ids else '', 'private': True})
+code, d = curl('GET', API + '/private?rows=1')
+prow = [dictish(r) for r in listish(dictish(d).get('rows')) if dictish(r).get('id') == (old_ids[0] if old_ids else None)]
+check('the private rows come with their subject, attribute and value on ask', code == 200 and old_ids and old_ids[0] in listish(dictish(d).get('ids'))
+      and len(prow) == 1 and prow[0].get('subject') == MFROM and prow[0].get('attr') == 'location' and prow[0].get('value') == 'the gate shed ' + MG, (code, d))
+code, d = curl('GET', API + '/private')
+check('and without the ask the answer is the ids alone', code == 200 and 'rows' not in dictish(d) and isinstance(dictish(d).get('ids'), list), (code, d))
+owner_only('the private rows with their values are the owner\'s, even to a writing key', 'GET', '/private?rows=1')
 code, d = curl('POST', API + '/merge', {'from': MFROM, 'into': MINTO})
 new_ids = gate.wait('the merged row lands on into', lambda: loc_of(MINTO) or None, 30) or []
 priv_now = listish(raw('private.json')[1])
@@ -1978,6 +2104,36 @@ check('a private row merged into another body stays private under its new id', b
 for i in old_ids + new_ids:
     curl('POST', API + '/private', {'id': i, 'private': False})
 curl('DELETE', API + '/body/' + MINTO)
+# the preview counts what a sphere would send, the way the feed takes it
+owner_only('the sphere preview is the owner\'s, even to a writing key', 'GET', '/sphere-preview?sphere=sphere/home')
+for q, why in (('?sphere=sphere/gate-none-' + secrets.token_hex(3), 'a sphere not held here'), ('?sphere=person/me', 'a body that is not a sphere'), ('', 'no sphere named')):
+    code, d = curl('GET', API + '/sphere-preview' + q)
+    check(why + ' has no preview, a 404', code == 404, (code, d))
+PV = secrets.token_hex(3)
+PVS, PVM = 'sphere/gate-pv-' + PV, 'thing/gate-pv-m-' + PV
+pv_at = datetime.now(timezone.utc).replace(microsecond=0)
+observe([{'id': PVS, 'name': 'Gate preview ' + PV}, {'id': PVM, 'name': 'Gate preview member ' + PV}],
+        #  filed as the owner's word: from anyone else it would wait for their tap
+        [obs(PVM, 'sphere', ref(PVS), pv_at, {'kind': 'user', 'id': 'gate-pv-' + PV}) | {'by': 'owner'}, obs(PVM, 'likes', 'rowing', pv_at, src('pv-' + PV)),
+         obs(PVM, 'location', 'the gate dock', pv_at, src('pv-' + PV))])
+pv_loc = gate.wait('the preview member is written', lambda: next((dictish(r).get('id') for r in listish(dictish(curl('GET', API + '/body/' + PVM)[1]).get('observations'))
+                                                                 if dictish(r).get('attr') == 'location' and not dictish(r).get('retracted')), None), 30)
+curl('POST', API + '/private', {'id': pv_loc or '', 'private': True})
+pv = lambda: dictish(curl('GET', API + '/sphere-preview?sphere=' + PVS)[1])
+got = gate.wait('the preview counts the sphere and its member', lambda: (lambda d: d if d.get('facts') == 2 else None)(pv()), 30) or pv()
+check('the preview counts members, facts that cross and the private one held back',
+      got.get('members') == 2 and got.get('names_only') == 0 and got.get('facts') == 2 and got.get('tasks') == 0
+      and dictish(got.get('held')).get('private') == 1 and dictish(got.get('held')).get('ship') == 0, got)
+code, d = curl('POST', API + '/act', {'kind': 'note', 'title': 'Gate preview task ' + PV, 'about': [PVM], 'by': 'api-matrix', 'payload': {'text': 'x'}})
+PVA = dictish(d).get('id', '')
+got = gate.wait('an open task about a member counts', lambda: (lambda d: d if d.get('tasks') == 1 else None)(pv()), 30) or pv()
+check('an open task about a member is counted', got.get('tasks') == 1, got)
+curl('POST', API + '/actions/' + PVA, {'status': 'dismissed', 'note': 'gate'})
+got = gate.wait('a finished task is not', lambda: (lambda d: d if d.get('tasks') == 0 else None)(pv()), 30) or pv()
+check('and a finished one is not', got.get('tasks') == 0, got)
+curl('POST', API + '/private', {'id': pv_loc or '', 'private': False})
+curl('DELETE', API + '/body/' + PVM)
+curl('DELETE', API + '/body/' + PVS)
 code, d = curl('GET', API + '/shares')
 check('the shares listing names the spheres shared, offered and followed', code == 200 and all(k in dictish(d) for k in ('sphere_shares', 'sphere_offers', 'sphere_follows')), d)
 
@@ -2375,11 +2531,15 @@ approve(MAILREFID)
 a = settled(MAILREFID, bound=90)
 check('approved, the executor sends it by mail to the person\'s ship', a.get('status') == 'done' and a.get('note') == 'sent to person/gate-shipped by mail' and steps(a)[-1] == ('done', 'ship'), (a.get('status'), a.get('note'), steps(a)))
 curl('PUT', API + '/generator', {'api_key': None})
-before = exec_last()
+#  the mail's pass moves the action first and writes its record last: a
+#  count read before that record would move without this message's doing
+before = exec_last(claimed=1, sent=1)
 approve(SHIPID)
 # a DM goes from the ship only with send_dms on (version 52); off, the
 # message is left for the client and the record says so
-passed(before)
+# the pass that follows the mail's finds nothing to do and still moves the
+# record's time, so the record waited for is the one that carries the note
+until(lambda: any('DMs are off' in n for n in exec_last().get('notes', [])))
 a = action(SHIPID)
 after = exec_last()
 check('approved with DMs off, it is left for the client that sends chat, noted, and the claimed count does not move',
@@ -2486,6 +2646,9 @@ def refs(b, attr):
     return sorted(dictish(dictish(r).get('value')).get('ref', '') for r in rows)
 
 
+#  the pass writes the rows one at a time: read halfway, the later ones (a
+#  situation's people, an activity's next) look missing
+until(lambda: refs(body_by_uid(ONCE_ID or 'none', 1), 'participants') and 'next' in dictish(body_by_uid(REPEAT_ID or 'none', 1).get('attrs')), 60)
 sit = body_by_uid(ONCE_ID or 'none')
 check('the one-off is a situation named by its date and title, found by the uid its rows carry',
       sit.get('id', '').startswith('situation/') and sit['id'].endswith('-gate-cancel-once-%s' % XRUN.lower()) and sit.get('name') == ONCE_NAME, sit.get('id'))
@@ -2503,6 +2666,8 @@ check('the repeat is an activity with its cadence, its schedule, an organizer an
       act.get('id') == 'activity/gate-cancel-repeat-%s' % XRUN.lower() and dictish(aattrs.get('cadence')).get('value') == 'weekly' and dictish(aattrs.get('schedule')).get('value') == 'weekly'
       and refs(act, 'organizer') == ['person/me'] and bool(was) and dictish(aattrs.get('next')).get('value') == iso(datetime.fromtimestamp(was[0] / 1000, timezone.utc))
       and dictish(aattrs.get('next')).get('until') == iso(datetime.fromtimestamp(was[0] / 1000, timezone.utc) + timedelta(minutes=60)), aattrs)
+#  the pass writes the rows first and its record last
+until(lambda: dictish(curl('GET', API + '/calendar/last')[1]).get('made', 0) >= 1)
 cal_last = dictish(curl('GET', API + '/calendar/last')[1])
 check('the record counts the events, the bodies made and the rows', cal_last.get('made', 0) >= 1 and cal_last.get('rows', 0) >= 5 and bool(cal_last.get('acted_at')), cal_last)
 owner_only('the calendar record is the owner\'s, even to a writing key', 'GET', '/calendar/last')
@@ -2938,8 +3103,8 @@ gate.wait('the chat reader keeps how many DMs it holds', lambda: fix_file('chat-
 fix_lay('chat.json', {'enabled': True})
 curl('POST', API + '/chat/wake')
 time.sleep(5)
-seen = dictish(dictish(dictish(curl('GET', API + '/settings')[1]).get('chat_last')).get('lists_seen'))
-check('lists emptied by something else stay flagged, and the settings carry the flag', seen.get('dms') == 1 and seen.get('channels') == 0, seen)
+lists_seen = dictish(dictish(dictish(curl('GET', API + '/settings')[1]).get('chat_last')).get('lists_seen'))
+check('lists emptied by something else stay flagged, and the settings carry the flag', lists_seen.get('dms') == 1 and lists_seen.get('channels') == 0, lists_seen)
 curl('PUT', API + '/chat', {'dms': [], 'channels': []})
 check('lists the owner empties are not flagged', fix_file('chat-lists-seen.json') == {}, fix_file('chat-lists-seen.json'))
 fix_lay('chat.json', chat_was)
@@ -3005,8 +3170,10 @@ check('an action the owner files and moves is signed owner throughout', mine.get
 
 # ---- the journal and the world (version 116): each brief and review kept by day; the digest an agent reads as a session starts ----
 WORLDRUN = time.strftime('%H%M%S')
+#  an earlier part of the run left a brief: wait for this wake's own
+b0 = dictish(curl('GET', API + '/brief/last')[1])
 curl('POST', API + '/brief/wake')
-bl = gate.wait('the brief is written', lambda: (lambda d: d if d.get('day') else None)(dictish(curl('GET', API + '/brief/last')[1])), 90) or {}
+bl = gate.wait('the brief is written', lambda: (lambda d: d if d.get('day') and d.get('at') != b0.get('at') else None)(dictish(curl('GET', API + '/brief/last')[1])), 90) or {}
 code, days = curl('GET', API + '/briefs')
 check('the day\'s brief is kept by day', code == 200 and bl.get('day') in listish(dictish(days).get('days')), (code, days, bl.get('day')))
 code, kept = curl('GET', API + '/briefs/' + str(bl.get('day')))
@@ -3067,6 +3234,9 @@ check('its zone of 500 m is a closed ring of 24 points', geom((MP, 'area')).get(
 check('the open situation is at the place, with its summary', geom((MS, 'situation')) == {'type': 'Point', 'coordinates': [-73.98, 40.75]}
       and dictish(dictish(mm.get((MS, 'situation'))).get('properties')).get('note') == 'a gate trip', mm.get((MS, 'situation')))
 check('the closed one is left off', not any(k[0] == MX for k in mm), list(mm))
+code, md2 = curl('GET', API + '/map')
+check('GET /map answers map.json as kept', code == 200 and md2.get('type') == 'FeatureCollection' and set(map_mine(md2)) == set(mm), (code, str(md2)[:300]))
+owner_only('the map is the owner\'s, even to a writing key', 'GET', '/map')
 for b in (MP, MS, MX):
     curl('DELETE', API + '/body/' + b)
 gate.wait('the map bodies are gone', lambda: all(curl('GET', API + '/body/' + b)[0] == 404 for b in (MP, MS, MX)), 60)

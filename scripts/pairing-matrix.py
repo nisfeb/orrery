@@ -115,8 +115,10 @@ check("a row on a body the host brought goes back", bool(wait("the boat's colour
 #  earlier body share's), and an entry lands on the one the peer names
 def self_moods():
     #  the host bodies the peer's self is twinned to: an entry lands on one
-    #  of them (GET /state lists only some bodies, so not from there)
+    #  of them (GET /state lists only some bodies, so not from there), or on
+    #  the person/<peer> that an accepted self share made there
     selves = {dictish(r.get('value')).get('id') for r in rows(peer, 'person/me', 'twin') if dictish(r.get('value')).get('ship') == HOSTNAME}
+    selves.add('person/' + PEERNAME[1:])
     return sorted(v for b in selves if b for v in values(host, b, 'mood', PEERNAME))
 check("the peer's row about itself stays home while only the host filed it", MOOD not in self_moods(), self_moods())
 observe(peer, 'person/me', 'sphere', ref(LOCAL))

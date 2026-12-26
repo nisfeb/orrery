@@ -200,7 +200,7 @@ The gate is two tiers. The **release gate** (steps 1 to 7) runs before every rel
 
 1. `code/version.json` bumped, the number one higher than the last release, and `++  version` in `code/lib/orrery.hoon` to the same number: it is what `GET /version` answers, and `node scripts/page-test.js` fails until the two agree. Run it after the bump.
 2. `python3 scripts/code-closure.py code` reports nothing missing, and `python3 scripts/load-rows.py` exits 0: every file the app writes has a row in `+on-load`, since the loader drops the rest at every load.
-3. `cmp code/lib/tools.hoon <grubbery checkout>/desk/gub/lib/tools.hoon` prints nothing, against the grubbery kernel checkout on the branch the publisher runs. The vendored tool types must equal the kernel's or every tool call breaks.
+3. `cmp code/lib/tools.hoon <grubbery checkout>/desk/gub/lib/tools.hoon` prints nothing, against the grubbery kernel checkout on the branch the publisher runs. The vendored tool types must equal the kernel's or every tool call breaks. Then `python3 scripts/tool-bundle.py --check` exits 0: the copies in `code/lib/tool-bundle` equal the libs (run it without `--check` to copy them).
 4. `python3 scripts/prompt-drift.py <orrery-utils checkout>/common` exits 0: the prompt cords in the lib equal the shared prompt files.
 5. The unit suites, with no ship: `scripts/eval-tests.sh nexus`, `generator` and `orrery`, run side by side, each `failed=~`.
 6. `node scripts/page-test.js` passes.
@@ -229,6 +229,18 @@ If place lookups were on before you updated to 96, paste your Brave Search key a
 Version 96 asks for one new road, so the update raises the consent prompt: read Armillary's `app-inference.json` (the line `/apps/shell.shell/desks/armillary.desk/desk/data/armillary.armillary_app/app-inference.json`). Approve every road on `/apps/grubbery/permits`, then reload orrery. Refuse that one and nothing changes: orrery keeps the settings you gave it.
 
 On a ship with Armillary (version 18 or later), approving it is the switch: orrery runs on the AI your Armillary vendor gives you. The generator takes the address, the key and the model; the mail, chat, Telegram readers and the read channel take the vendor's model for each; the decider takes the vendor's decision model; and place lookups go through the vendor's Brave search once the vendor has a Brave key (Armillary 20). Every setting follows, the ones you set before included, so your models change the day you approve. Change a setting's model, address or key by hand and that setting is your own pick and stops following; the Armillary card under Settings lists each setting with a button back. A ship without Armillary shows no card and nothing changes.
+
+### Version 161's owner steps
+
+One thing to do if an analyst uses orrery's MCP tools through `call_tool`: change the `path` it gives (last item below). Otherwise nothing: no new roads, so no consent prompt. The page is new from end to end, in seven areas: Today, Inbox, World, Capture, Journal, Sharing and Settings. Every setting and every fact stays as it was, and old addresses such as `#explore` and `#spheres` still open the right screen.
+
+- **Spheres have their own pages.** Before you share one, it counts exactly what the other person will see. Afterwards it says who accepted, what they changed and what stays here.
+- **More of the ship is on the page:** watches, the map, followed pages, the week and its health and desk days, a look at an earlier day, and the log of what was written.
+- **Co-owner ships** are managed in full under Sharing: add, wait, cancel, accept, decline, leave and remove.
+- If an analyst calls `call_tool` with `path` the desk (`/apps/shell.shell/desks/orrery.desk/desk`), it stops answering from version 161: the tools now run in orrery's own tools nexus. Give it `path` `<shell>/desks/orrery.desk/desk/data/orrery.orrery_app/tools` (`docs/mcp.md`), and `tool_name` either form (`orrery_state` or `orrery-state`). The tools directory is `code/lib/tool-bundle/tools` now. Nothing imports the old `code/lib/tools` files, so any a sync leaves behind are inert.
+- **The kernel this needs.** `call_tool` has to relay to a tools nexus inside an app instance, which grubbery `dist/single-release` does (checked at 621fe67a). An older kernel runs everything else in 161, but its `call_tool` finds no orrery tools at the new path. After the update call `orrery_state` once at the new path. An answer proves the tools were built and are running.
+- **A ship you add as a co-owner has full access from the moment you add it**, before it accepts, and the page now asks first and says so. A ship that declines tells yours, which takes it off the list. An offer nobody answers stays open until you cancel it.
+- **Co-owner ships need version 161 on both ships.** Update both before you pair them. Version 160 has no co-owner ships, so going back to it forgets the pairings, and you pair again after coming forward.
 
 ### Version 157's owner steps
 

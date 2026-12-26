@@ -24,7 +24,10 @@
   ^-  tool-handler:tools
   =/  m  (fiber:fiber:nexus ,tool-result:tools)
   ^-  form:m
+  ;<  ~  bind:m  settle:om
   ;<  st=tool-state:tools  bind:m  (get-state-as:io ,tool-state:tools)
+  ;<  rem=(unit tool-result:tools)  bind:m  (maybe-remote:om %orrery-act args.st)
+  ?^  rem  (pure:m u.rem)
   ::  an action about person/me on a fresh instance needs it laid first
   ;<  ok=?  bind:m  ensure-me:om
   ?.  ok  (pure:m (fail:om 'orrery: peek refused'))
