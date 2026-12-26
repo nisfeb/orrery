@@ -1180,6 +1180,29 @@ code, d = curl('GET', API + '/chat/lists')
 check('the chat lists come as one document, each with items and a note', code == 200 and isinstance(dictish(dictish(d).get('dms')).get('items'), list) and 'note' in dictish(dictish(d).get('channels')), (code, d))
 
 
+# ---- quick saves while a loop files tasks: the writer once waited for the loop it woke, which waited for the writer, and no save landed again ----
+WBODY = 'org/gate-watch-' + RUN
+observe([{'id': WBODY, 'name': 'Gate watch ' + RUN}], [])
+watches_before = listish(dictish(curl('GET', API + '/watches')[1]).get('watches'))
+renewals = [{'id': 'gw-%s-%d' % (RUN, n), 'type': 'renewal', 'label': 'Gate %s %d' % (RUN, n), 'subject': WBODY,
+             'renews_on': (datetime.now(timezone.utc) + timedelta(days=3)).strftime('%Y-%m-%d')} for n in range(3)]
+saves = []
+savers = [threading.Thread(target=lambda: saves.append(curl('PUT', API + '/watches', {'watches': watches_before + renewals})[0])) for _ in range(4)]
+for th in savers:
+    th.start()
+    time.sleep(0.3)
+for th in savers:
+    th.join()
+check('four quick saves of the watches all answer', saves == [200] * 4, saves)
+def gate_renewals():
+    return [a for a in listish(curl('GET', API + '/actions?status=open')[1]) if 'Review renewal: Gate %s' % RUN in str(dictish(a).get('title'))]
+check('and the watches filed their tasks', gate.wait('three renewal tasks', lambda: len(gate_renewals()) >= 3, 60), gate_renewals())
+curl('PUT', API + '/watches', {'watches': watches_before})
+for a in gate_renewals():
+    curl('POST', API + '/actions/' + a['id'], {'status': 'dismissed', 'by': 'gate', 'note': 'gate'})
+curl('DELETE', API + '/body/' + WBODY)
+
+
 # ---- the read channel (version 59): text a key hands in becomes facts through the stub model ----
 #  a text with no model to read it waits, so the stub listens and the
 #  generator holds its key for this section alone

@@ -332,7 +332,7 @@
         ;<  ~  bind:m  upgrade-schema
         ;<  ~  bind:m  strip-generator
         |-
-        ;<  [=from:fiber:nexus =sage:tarball]  bind:m  take-poke-from:io
+        ;<  [=from:fiber:nexus =sage:tarball]  bind:m  take-idle-poke
         ;<  changed=?  bind:m  (apply from sage)
         ::  the beacon is also how the generator hears of the change: the
         ::  writer never pokes it, since a soft poke waits for its
@@ -384,6 +384,7 @@
         ;<  ~  bind:m  (set-timer:io /tick (add now ?:(soon ~s5 ~m5)))
         ;<  *  bind:m  take-idle-poke
         ;<  ~  bind:m  (cancel-timer:io /tick)
+        ;<  ~  bind:m  take-burst
         $
           ::  the one writer of groups.json (+lay-groups): on its rise, so
           ::  groups the shell dropped come back, and whenever shares.json,
@@ -4100,7 +4101,7 @@
     %-  pairs:enjs:format
     :~  ['ship' s+(scot %p ship)]  ['base' s+(spat base)]  ['at' s+(en-iso:orr now)]  ['body' body]  ==
   ;<  *  bind:m  (make-soft:io (rf up /outbox id) |+[[[/ %json] item] ~])
-  ;<  *  bind:m  (poke-soft:io (rf up / %'tell.sig') [[/ %sig] ~])
+  ;<  ~  bind:m  (nudge up %'tell.sig')
   (pure:m ~)
 ::  +tell-pass: each message in the outbox, oldest first, culled and then
 ::  sent once: telling is best effort, and a message a day old is dropped
@@ -4220,6 +4221,30 @@
   ?+  in  [%wait ~]
     [~ %poke * *]  [%done [from sage]:u.in]
   ==
+::  +nudge: wake one of our loops and go on. A soft poke waits until the
+::  loop takes it, and a loop can be busy for minutes with a ship that is
+::  down, or be waiting for the fiber that wakes it: the inbox stood still
+::  for nine minutes that way, and the writer could wait for good. The
+::  answer comes to nobody and is dropped by the sender's +take-idle-poke
+::
+++  nudge
+  |=  [up=@ud sig=@ta]
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  (send-dart:io %node /nudge (rf up / sig) %poke [[/ %sig] ~])
+::  +take-burst: the pokes already waiting, taken as one, so ten wakes
+::  that came during a pass cost one more pass and not ten: a timer set
+::  for now rings behind them
+::
+++  take-burst
+  =/  m  (fiber:fiber:nexus ,~)
+  ^-  form:m
+  ;<  now=@da  bind:m  get-time:io
+  ;<  ~  bind:m  (set-timer:io /burst now)
+  |-
+  ;<  [* =sage:tarball]  bind:m  take-idle-poke
+  ?:  &(=([/ %timer-wake] p.sage) =(/burst !<(path q.sage)))  (pure:m ~)
+  $
 ::  +peek-remote-wait: a deep peek of another ship's file or directory,
 ::  ~ on veto, miss or timeout
 ::
@@ -4479,7 +4504,7 @@
         ['since' (en-time:orr now)]
     ==
   ;<  ~  bind:m  (over:io (rf 0 / %'sphere-follows.json') [[/ %json] [%o (~(put by trimmed) key row)]])
-  ;<  *  bind:m  (poke-soft:io (rf 0 / %'sync.sig') [[/ %sig] ~])
+  ;<  ~  bind:m  (nudge 0 %'sync.sig')
   (note-inbox 'sphere-accept' & key (scot %p src))
 ::  +take-sphere-revoke: a ship stops sharing a sphere with us: its
 ::  offer and our following of it go; what we hold stays
@@ -4774,7 +4799,7 @@
   ^-  form:m
   ;<  fl=(map @t json)  bind:m  (read-map (rf 0 / %'sphere-follows.json'))
   ?.  (lien ~(val by fl) |=(r=json =((scot %p src) (gs:orr r 'host'))))  (pure:m ~)
-  ;<  *  bind:m  (poke-soft:io (rf 0 / %'sync.sig') [[/ %sig] ~])
+  ;<  ~  bind:m  (nudge 0 %'sync.sig')
   (pure:m ~)
 ::  +serve-sphere-share: share a sphere with a ship: {"sphere", "ship",
 ::  "mode": "read" or "edit"}. The ship may read the sphere's feed, and
@@ -4813,7 +4838,7 @@
         ['mode' s+mode]  ['base' s+(spat u.base)]
     ==
   ;<  ~  bind:m  (send-json eyre-id 200 (pairs:enjs:format ~[['ok' b+&] ['notified' b+told]]))
-  ;<  *  bind:m  (poke-soft:io (rf 1 / %'feed.sig') [[/ %sig] ~])
+  ;<  ~  bind:m  (nudge 1 %'feed.sig')
   (pure:m ~)
 ::  +serve-sphere-unshare: stop sharing a sphere with a ship: it can no
 ::  longer read the feed, is told, and we stop reading its own
@@ -4932,8 +4957,8 @@
     %-  pairs:enjs:format
     :~  ['action' s+'sphere-accept']  ['sphere' s+sphere]  ['feed' s+local]  ['base' s+(spat u.base)]  ==
   ;<  ~  bind:m  (send-json eyre-id 200 (pairs:enjs:format ~[['ok' b+&] ['local' s+local] ['told' b+told]]))
-  ;<  *  bind:m  (poke-soft:io (rf 1 / %'sync.sig') [[/ %sig] ~])
-  ;<  *  bind:m  (poke-soft:io (rf 1 / %'feed.sig') [[/ %sig] ~])
+  ;<  ~  bind:m  (nudge 1 %'sync.sig')
+  ;<  ~  bind:m  (nudge 1 %'feed.sig')
   (pure:m ~)
 ::  +serve-private: a row the owner keeps to themselves, or no longer:
 ::  {"id", "private"}. A private row never enters a sphere's feed
@@ -5174,7 +5199,7 @@
   =/  top=@ud  (fall (gn:orr u.head 'seq') 0)
   ?:  (lte top seq)  (follow-mark key seq '' got)
   ?:  =(0 budget)
-    ;<  *  bind:m  (poke-soft:io (rf 0 / %'sync.sig') [[/ %sig] ~])
+    ;<  ~  bind:m  (nudge 0 %'sync.sig')
     (pure:m ~)
   ;<  page=(unit json)  bind:m  (remote-json u.host dir (feed-page:orr +(seq)))
   ?~  page  (follow-mark key seq 'a page of the feed could not be read' got)
@@ -5308,7 +5333,7 @@
   ;<  ~  bind:m  (over:io (rf 1 / %'sphere-follows.json') [[/ %json] [%o (~(put by fl) key [%o (~(put by p.u.row) 'pending' a+left)])]])
   ;<  ~  bind:m  (send-json eyre-id 200 (pairs:enjs:format ~[['ok' b+&] ['waiting' (numb:enjs:format (lent left))]]))
   ?^  left  (pure:m ~)
-  ;<  *  bind:m  (poke-soft:io (rf 1 / %'sync.sig') [[/ %sig] ~])
+  ;<  ~  bind:m  (nudge 1 %'sync.sig')
   (pure:m ~)
 ::  +remote-json: one JSON grub on another ship, or ~. The one road the
 ::  follower reads by: a file under the feed's directory grant
@@ -5914,7 +5939,7 @@
   ;<  doc=json  bind:m  (read-json (rf 1 / %'location.json'))
   =/  rest=(list loc-grant:orr)  (skip (de-loc-grants:orr doc) |=(x=loc-grant:orr =(ship.x u.shp)))
   ;<  ~  bind:m  (over:io (rf 1 / %'location.json') [[/ %json] (set-key:orr ?:(?=([%o *] doc) doc [%o ~]) 'out' a+(turn [g rest] en-loc-grant:orr))])
-  ;<  *  bind:m  (poke-soft:io (rf 1 / %'location.sig') [[/ %sig] ~])
+  ;<  ~  bind:m  (nudge 1 %'location.sig')
   (send-json eyre-id 200 (en-loc-grant:orr g))
 ::  +serve-location-unshare: stop sharing with a ship, and tell it
 ::
@@ -6521,7 +6546,7 @@
     ==
   ;<  ~  bind:m  (over:io (rf 1 / %'ship-remotes.json') [[/ %json] [%o (~(put by rm) key row)]])
   ;<  ~  bind:m  (over:io (rf 1 / %'share-offers.json') [[/ %json] [%o (~(del by cur) key)]])
-  ;<  *  bind:m  (poke-soft:io (rf 1 / %'sync.sig') [[/ %sig] ~])
+  ;<  ~  bind:m  (nudge 1 %'sync.sig')
   (send-json eyre-id 200 (pairs:enjs:format ~[['ok' b+&] ['target' s+target]]))
 ::  +serve-decline: an offer we do not want leaves the inbox. Nothing is
 ::  told to the host: an offer is not a claim on us
@@ -7157,7 +7182,7 @@
   =/  merged=json  [%o (merge-settings:orr base p.doc (sy ~['token']))]
   ;<  ~  bind:m  (over:io (rf 0 / %'travel.json') [[/ %json] merged])
   ;<  ~  bind:m  (note-by 'set-travel' & '' 'owner')
-  ;<  *  bind:m  (poke-soft:io (rf 0 / %'leave.sig') [[/ %sig] ~])
+  ;<  ~  bind:m  (nudge 0 %'leave.sig')
   (pure:m |)
 ::  +do-set-search: the place lookups' settings, merged; a blank key keeps
 ::  the stored one; the places loop wakes to take them (version 87)
@@ -7172,7 +7197,7 @@
   ;<  offer=(unit json)  bind:m  armillary-offer
   ;<  ~  bind:m  (over:io (rf 0 / %'search.json') [[/ %json] (creds-save:orr 'search' cur offer p.doc)])
   ;<  ~  bind:m  (note-by 'set-search' & '' 'owner')
-  ;<  *  bind:m  (poke-soft:io (rf 0 / %'parks.sig') [[/ %sig] ~])
+  ;<  ~  bind:m  (nudge 0 %'parks.sig')
   (pure:m |)
 ::  +do-set-outdoors: the weather and parks settings, merged; both
 ::  loops wake to take them (version 76)
@@ -7182,8 +7207,8 @@
   =/  m  (fiber:fiber:nexus ,?)
   ^-  form:m
   ;<  b=?  bind:m  (do-set-merged jon %'outdoors.json' 'set-outdoors')
-  ;<  *  bind:m  (poke-soft:io (rf 0 / %'weather.sig') [[/ %sig] ~])
-  ;<  *  bind:m  (poke-soft:io (rf 0 / %'parks.sig') [[/ %sig] ~])
+  ;<  ~  bind:m  (nudge 0 %'weather.sig')
+  ;<  ~  bind:m  (nudge 0 %'parks.sig')
   (pure:m b)
 ::  +do-set-telegram: merge the owner's reader settings over the stored
 ::  ones. A blank or missing token or webhook secret keeps the stored
@@ -9447,8 +9472,8 @@
   ::  the phone is answered first: a poke waits until its loop takes it,
   ::  and the location loop can be waiting on a peer that is down
   ;<  ~  bind:m  (send-json eyre-id 200 (pairs:enjs:format ~[['ok' b+&]]))
-  ;<  *  bind:m  (poke-soft:io (rf 1 / %'leave.sig') [[/ %sig] ~])
-  ;<  *  bind:m  (poke-soft:io (rf 1 / %'location.sig') [[/ %sig] ~])
+  ;<  ~  bind:m  (nudge 1 %'leave.sig')
+  ;<  ~  bind:m  (nudge 1 %'location.sig')
   (pure:m ~)
 ::  +serve-day: a day of health or of work, checked and kept in its
 ::  store, the newest sixty days, replacing a day sent before (version 74)
@@ -10234,7 +10259,7 @@
   =/  merged=json  (set-key:orr (set-key:orr cur 'flight_api' api) 'watches' watches)
   ;<  ~  bind:m  (over:io (rf 0 / %'watches.json') [[/ %json] merged])
   ;<  ~  bind:m  (note-by 'set-watches' & '' 'owner')
-  ;<  *  bind:m  (poke-soft:io (rf 0 / %'watch.sig') [[/ %sig] ~])
+  ;<  ~  bind:m  (nudge 0 %'watch.sig')
   (pure:m |)
 ::  +trip-doc: the trip the owner is on, in trip.json, never served: the
 ::  occurrence, the time to be there and to have left, where it is, and
