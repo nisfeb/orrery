@@ -16354,6 +16354,18 @@
   ^-  (unit co-owner-entry)
   (~(get by (co-owner-ships owners)) s)
 ++  has-co-owners  |=(owners=json ^-(? !=(~ (co-owner-ships owners))))
+::  +via-trusted: a key made through a co-owner ship works only while
+::  that ship is one, so a key the cleanup missed, one minted as the
+::  ship was dropped, or one an import brought back opens nothing
+::  (version 162)
+::
+++  via-trusted
+  |=  [via=@t owners=json]
+  ^-  ?
+  ?:  =('' via)  &
+  =/  s=(unit @p)  (slaw %p via)
+  ?~  s  |
+  ?=(^ (co-owner-of owners u.s))
 ::  +owner-group: the /orrery/orrery-owners usergroup granting /rpc.sig
 ::  poke to paired co-owners (on primary) or to primary (on delegate)
 ::

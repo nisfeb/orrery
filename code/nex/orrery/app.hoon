@@ -12506,6 +12506,10 @@
   =/  cm=(map @t json)  ?:(?=([%o *] clients) p.clients ~)
   ?:  (~(has by cm) id.u.c)  (refuse 'add-client' 'id: taken')
   ?:  (gte ~(wyt by cm) max-clients:orr)  (refuse 'add-client' 'clients: over 50')
+  ;<  ow=json  bind:m
+    ?:  =('' via.u.c)  (pure:(fiber:fiber:nexus ,json) ~)
+    (read-json (rf 0 / %'owners.json'))
+  ?.  (via-trusted:orr via.u.c ow)  (refuse 'add-client' 'via: not a co-owner ship')
   ;<  ~  bind:m
     (over:io (rf 0 / %'clients.json') [[/ %json] [%o (~(put by cm) id.u.c (en-client-row:orr u.c))]])
   ;<  ~  bind:m  (note 'add-client' & name.u.c)
@@ -13356,6 +13360,10 @@
   ?.  (client-ok:orr u.c secret.u.tok)  (pure:m ~)
   ;<  now=@da  bind:m  get-time:io
   ?.  (client-live:orr u.c now)  (pure:m ~)
+  ;<  ow=json  bind:m
+    ?:  =('' via.u.c)  (pure:(fiber:fiber:nexus ,json) ~)
+    (read-json (rf 1 / %'owners.json'))
+  ?.  (via-trusted:orr via.u.c ow)  (pure:m ~)
   ;<  ~  bind:m
     ?.  (touch-due:orr used.u.c now)  (pure:(fiber:fiber:nexus ,~) ~)
     (poke-writer 1 (pairs:enjs:format ~[['op' s+'touch-client'] ['id' s+id.u.c]]))
@@ -14550,8 +14558,13 @@
   =?  base  =('' base)  (spat orrery-instance)
   =/  res  (add-co-owner:orr ow our u.shp `@ta`pid (gs:orr jon 'label') base now)
   ?:  ?=(%| -.res)  (refuse 'owner-add' p.res)
+  =/  was=(unit co-owner-entry:orr)  (co-owner-of:orr ow u.shp)
   ;<  ~  bind:m  (over:io (rf 0 / %'owners.json') [[/ %json] p.res])
   ;<  ~  bind:m  (note 'owner-add' & (scot %p u.shp))
+  ::  invited again under a new pairing: the old pairing's keys go
+  ;<  ~  bind:m
+    ?.  &(?=(^ was) !=(pair.u.was `@ta`pid))  (pure:(fiber:fiber:nexus ,~) ~)
+    (drop-keys-via u.shp)
   (pure:m |)
 ++  do-owner-drop
   |=  jon=json
@@ -15015,6 +15028,10 @@
   ?.  (client-ok:orr u.c secret.u.tok)  (pure:m ~)
   ;<  now=@da  bind:m  get-time:io
   ?.  (client-live:orr u.c now)  (pure:m ~)
+  ;<  ow=json  bind:m
+    ?:  =('' via.u.c)  (pure:(fiber:fiber:nexus ,json) ~)
+    (read-json (rf 1 / %'owners.json'))
+  ?.  (via-trusted:orr via.u.c ow)  (pure:m ~)
   ;<  ~  bind:m
     ?.  (touch-due:orr used.u.c now)  (pure:(fiber:fiber:nexus ,~) ~)
     (poke-writer 1 (pairs:enjs:format ~[['op' s+'touch-client'] ['id' s+id.u.c]]))

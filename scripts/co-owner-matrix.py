@@ -70,7 +70,7 @@ SPH_BODY = 'sphere/co-sp-' + RUN
 MERGE_FROM = 'thing/co-mfrom-' + RUN
 MERGE_INTO = 'thing/co-minto-' + RUN
 WATCH_ID = 'co-watch-' + RUN
-MINTED_KEY_ID = DKEY = LEFT_KEY = None
+MINTED_KEY_ID = DKEY = LEFT_KEY = DROP_KEY = None
 
 print('== co-owner ships gate between primary', HOSTNAME, 'and delegate', PEERNAME)
 
@@ -288,10 +288,28 @@ try:
     c, d = peer('GET', '/body/' + SENS_BODY)
     check('primary sensitive body no longer visible on delegate after leave', c == 404, (c, d))
     wait('a key made through the delegate goes when it leaves', lambda: key_row(LEFT_KEY) is None, 30)
+
+    # 11. Paired again, then dropped by the primary: a key made through
+    # the delegate goes with it and opens nothing on the primary
+    c, d = host('POST', '/owners', {'ship': PEERNAME, 'label': 'work'})
+    check('primary invites the delegate again', c == 200, (c, d))
+    wait('delegate receives the second offer', has_offer, 30)
+    c, d = peer('POST', '/owners/accept', {'host': HOSTNAME})
+    check('delegate accepts again', c == 200, (c, d))
+    wait('delegate reads the primary again', rpc_ready, 45)
+    c, dk = peer('POST', '/clients', {'name': 'co-ddrop-' + RUN, 'by': 'co-ddrop-' + RUN, 'scope': DSCOPE})
+    check('delegate makes a key before it is dropped', c == 200, (c, dk))
+    DROP_KEY, DROP_TOKEN = dictish(dk).get('id'), dictish(dk).get('token', '')
+    wait('it is on the primary', lambda: bool(key_row(DROP_KEY)), 15)
+    c, d = host('DELETE', '/owners/' + PEERNAME)
+    check('primary drops the delegate', c == 200, (c, d))
+    wait('a key made through the delegate goes when the primary drops it', lambda: key_row(DROP_KEY) is None, 30)
+    c, d = gate.curl('GET', HOST + '/apps/orrery/api/travel', token=DROP_TOKEN)
+    check('that key opens nothing on the primary', c == 403, (c, d))
 finally:
     peer('POST', '/owners/leave', {})
     host('DELETE', '/owners/' + PEERNAME)
-    for kid in (MINTED_KEY_ID, DKEY, LEFT_KEY):
+    for kid in (MINTED_KEY_ID, DKEY, LEFT_KEY, DROP_KEY):
         if kid:
             host('DELETE', '/clients/' + str(kid))
     for bid in (SENS_BODY, WORK_BODY, MERGE_FROM, MERGE_INTO):

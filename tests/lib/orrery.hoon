@@ -1049,6 +1049,16 @@
     (expect !>(!(is-primary-only-route:orr %post-clients)))
     (expect !>(!(is-primary-only-route:orr %delete-clients)))
     (expect !>((is-primary-only-route:orr %post-owners)))
+    ::  such a key works only while its ship is a co-owner
+    =/  ow=json
+      (pairs:enjs:format ~[['ships' (pairs:enjs:format ~[['~wep' (pairs:enjs:format ~[['pair_id' s+'p-1'] ['label' s+''] ['added' s+''] ['base' s+'']])]])]])
+    ;:  weld
+      (expect !>((via-trusted:orr '' ~)))
+      (expect !>((via-trusted:orr '~wep' ow)))
+      (expect !>(!(via-trusted:orr '~wep' ~)))
+      (expect !>(!(via-trusted:orr '~zod' ow)))
+      (expect !>(!(via-trusted:orr 'nonsense' ow)))
+    ==
   ==
 ++  test-sensitive-and-drop
   =/  policy=json  (pairs:enjs:format ~[['sensitive' a+~[s+'health' s+'income']]])
