@@ -52,7 +52,8 @@ check('the people with a ship are offered to share with', code == 200 and any(di
 code, d = h('POST', '/location/share', {'ship': PEERNAME, 'hours': 1, 'precision': 'area'})
 check('a share for an hour, to about a kilometre, answers its grant', code == 200 and dictish(d).get('ship') == PEERNAME and dictish(d).get('exact') is False and dictish(d).get('until'), (code, d))
 h('POST', '/position', {'lat': 39.6588, 'lon': -89.7112, 'acc': 12})
-e = wait('the peer has the fix', lambda: theirs() or None, 60) or {}
+# the share sends the last fix it had at once, so wait for this one
+e = wait('the peer has the fix', lambda: (lambda x: x if x.get('lat') == '39.65' else None)(theirs()), 60) or theirs()
 check('the peer keeps it, cut to two decimals, with the person it belongs to and the time it ends',
       e.get('lat') == '39.65' and e.get('lon') == '-89.71' and e.get('id') in [c.get('id') for c in carriers()] and e.get('until'), e)
 check('and how far that is from the peer\'s home is its own reckoning', 'km_from_home' in e, e)
