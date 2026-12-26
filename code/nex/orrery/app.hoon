@@ -4662,6 +4662,9 @@
   =/  row=(unit json)  (~(get by fl) key)
   ?~  row  (send-err eyre-id 404 'not following that sphere')
   =/  local=@t  (gs:orr u.row 'local')
+  ::  the row goes before anything slow: the rest takes seconds, and a
+  ::  write of the map read above would undo what the reader kept since
+  ;<  ~  bind:m  (over:io (rf 1 / %'sphere-follows.json') [[/ %json] [%o (~(del by fl) key)]])
   ::  an offer kept since, for a change of access, goes too: the host
   ::  drops us, so nothing else would ever take it away
   ;<  so=(map @t json)  bind:m  (read-map (rf 1 / %'sphere-offers.json'))
@@ -4671,7 +4674,6 @@
   ;<  all=(list loaded:orr)  bind:m  (load-bodies 1)
   ;<  ~  bind:m  (end-twins all u.host sphere 'the owner left the sphere')
   ;<  ~  bind:m  (writer-sync 1)
-  ;<  ~  bind:m  (over:io (rf 1 / %'sphere-follows.json') [[/ %json] [%o (~(del by fl) key)]])
   ;<  ~  bind:m
     ?~  (parse-bid:orr local)  (pure:(fiber:fiber:nexus ,~) ~)
     ;<  sh=(map @t json)  bind:(fiber:fiber:nexus ,~)  (read-map (rf 1 / %'sphere-shares.json'))
@@ -5329,7 +5331,12 @@
       (pairs:enjs:format ~[['op' s+'observe'] ['bodies' [%a ~]] ['observations' a+~[(twin-row:orr here u.src there now)]]])
     (await-twins 1 u.src ~[[there here]])
   ?.  ok  (send-err eyre-id 500 'the twin was not written in time; try again')
-  =/  left=(list json)  (skip pend |=(p=json =(there (gs:orr p 'there'))))
+  ::  read again: the wait above is seconds long, and the sphere may have
+  ::  been read or left meanwhile
+  ;<  fl=(map @t json)  bind:m  (read-map (rf 1 / %'sphere-follows.json'))
+  =/  row=(unit json)  (~(get by fl) key)
+  ?.  ?=([~ %o *] row)  (send-err eyre-id 404 'no such sphere followed')
+  =/  left=(list json)  (skip (ga:orr u.row 'pending') |=(p=json =(there (gs:orr p 'there'))))
   ;<  ~  bind:m  (over:io (rf 1 / %'sphere-follows.json') [[/ %json] [%o (~(put by fl) key [%o (~(put by p.u.row) 'pending' a+left)])]])
   ;<  ~  bind:m  (send-json eyre-id 200 (pairs:enjs:format ~[['ok' b+&] ['waiting' (numb:enjs:format (lent left))]]))
   ?^  left  (pure:m ~)
@@ -14880,7 +14887,15 @@
   ^-  form:m
   =/  host=(unit @p)  (slaw %p (trim-cord:orr (gs:orr jon 'host')))
   ?~  host  (send-err eyre-id 400 'host: expected a @p')
+  ::  the host counts us a co-owner from the moment it offers, so it is
+  ::  told, and drops the pair the offer named
+  ;<  off=json  bind:m  (read-json (rf 1 / %'owner-offers.json'))
+  =/  row=json  (gj:orr off (scot %p u.host))
   %^  write-then  eyre-id  (pairs:enjs:format ~[['op' s+'owner-decline'] ['host' s+(scot %p u.host)]])
+  ;<  ~  bind:m
+    ?.  ?=([%o *] row)  (pure:(fiber:fiber:nexus ,~) ~)
+    =/  base=path  (fall (mole |.((stab (gs:orr row 'base')))) orrery-instance)
+    (tell-later 1 u.host base (pairs:enjs:format ~[['action' s+'owner-leave'] ['pair_id' s+(gs:orr row 'pair_id')]]))
   (send-json eyre-id 200 (pairs:enjs:format ~[['ok' b+&] ['host' s+(scot %p u.host)]]))
 ++  serve-leave-owner
   |=  eyre-id=@ta

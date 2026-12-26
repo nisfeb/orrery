@@ -261,6 +261,8 @@
       for (var i = 0; i < g.length; i++) for (var j = i + 1; j < g.length; j++) {
         var a = g[i].b, b = g[j].b;
         if (a.id === b.id) continue;
+        // two ships are two people, whatever they are called
+        if (!strong && a.ship && b.ship && String(a.ship).toLowerCase() !== String(b.ship).toLowerCase()) continue;
         var into = rank(a) >= rank(b) ? a : b, from = into === a ? b : a, key = from.id + '|' + into.id;
         if (said[key]) continue;
         said[key] = true;
@@ -284,7 +286,8 @@
     var dupes = dupesOf(state).filter(function (d) { return !gone[d.from.id] && !gone[d.into.id]; }), g = graphOf(state, true, true);
     var linked = Object.create(null);
     g.nodes.forEach(function (n) { linked[n.id] = true; });
-    var loose = g.all.filter(function (n) { return !linked[n.id] && !gone[n.id] && n.id !== (state.me || 'person/me'); });
+    // a sphere is ended from its own page, which says who loses it
+    var loose = g.all.filter(function (n) { return n.kind !== 'sphere' && !linked[n.id] && !gone[n.id] && n.id !== (state.me || 'person/me'); });
     var nm = function (b) { return esc(b.name || b.id); };
     return '<div id="tidy" class="g2">' +
       card('Probably the same', wcRows(dupes.map(function (d) {
@@ -2319,6 +2322,13 @@
         shBtn('Share it', 's q', 'data-private="' + esc(r.id) + '" data-keep="0"'));
     }));
   }
+  // an observe is answered 200 with an error on each row it refused: throw the first, so what follows does not run
+  function taken(res) {
+    var bad = ((res && res.bodies) || []).concat((res && res.observations) || []).filter(function (r) { return r && (r.error || r.ok === false); })[0];
+    if (bad) throw new Error('the ship refused it: ' + (bad.error || 'no reason given'));
+    return res;
+  }
+  Object.assign(render, { taken: taken });
   // ---- sharing: giving a sphere, in three steps ----
   function canGiveSphere(person) { return !!(person && person.ship); }
   var SHARE_TITLES = ['Who and how', 'Check what they will see', 'Sent'];
@@ -2343,6 +2353,7 @@
           : '<p class="hint">Someone without a ship cannot be given a sphere. You can still send one situation by mail or Telegram from its page.</p>') +
         '<div class="bar">' + shBtn('Check what they will see', 'p', 'data-sh-check="1"') + '</div></div>');
     } else if (n === 2) {
+      out += '<p class="sec">' + (form.who ? esc(form.who) + ' on ' : '') + '<code>' + esc(form.ship || '') + '</code> may read it' + (form.mode === 'edit' ? ' and add to it' : '') + '.</p>';
       var pv = preview, held = pv && pv.held || {};
       if (!pv) out += card('What ' + who + ' will see', '<div data-poll="0">' + waitLine('Counting what would cross', form.seconds || 0) + '</div><p class="hint">You can offer it without waiting for the count.</p>');
       else if (pv.error) out += card('What ' + who + ' will see', '<p class="bad">The ship could not count it: ' + esc(pv.error) + '. You can still offer it.</p>');
@@ -5144,16 +5155,6 @@
         if (outEl) outEl.textContent = d && d.ok ? ('OK (' + (d.secs || 0) + 's): ' + (d.text || '')) : ('Failed: ' + ((d && d.error) || 'error'));
         say(d && d.ok ? 'Reins test succeeded' : 'Reins test failed', !(d && d.ok));
       }).catch(function (e) { b.disabled = false; if (outEl) outEl.textContent = String(e.message || e); oops(e); });
-    } else if (b.dataset.ownerAdd) {
-      var oform = document.getElementById('owner-add-form');
-      if (!oform) return;
-      var ship = (oform.querySelector('input[name="ship"]').value || '').trim();
-      var label = (oform.querySelector('input[name="label"]').value || '').trim();
-      if (!ship) { say('enter a ship name like ~work-ship', true); return; }
-      b.disabled = true;
-      post('/owners', { ship: ship, label: label }).then(function () {
-        b.disabled = false; dirty = false; say('co-owner offer sent to ' + ship); loadOwners().then(function () { refresh(true); });
-      }).catch(function (e) { b.disabled = false; oops(e); });
     } else if (b.dataset.ownerDrop) {
       var dship = b.dataset.ownerDrop;
       if (!confirm('Revoke co-owner access for ' + dship + '?')) return;
@@ -5884,10 +5885,12 @@
     if (val('new-note')) payload[kind === 'note' ? 'text' : 'notes'] = val('new-note');
     if (due && (document.getElementById('new-high') || {}).checked) payload.priority = 'high';
     if (Object.keys(payload).length) body.payload = payload;
+    var btn = dlgEl.querySelector('[data-new-save]');
+    if (btn) { if (btn.disabled) return; btn.disabled = true; }
     post('/act', body).then(function (d) {
       var made = addedSays(d);
       return (d && !d.existing && d.status === 'proposed' ? post('/actions/' + seg(d.id), { status: 'approved', by: 'page' }) : Promise.resolve()).then(function () { return made; });
-    }).then(function (made) { closeDialog(); say(made); later(); }).catch(function (e) { err.textContent = e.message; });
+    }).then(function (made) { closeDialog(); say(made); later(); }).catch(function (e) { if (btn) btn.disabled = false; err.textContent = e.message; });
   }
   dlgEl.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('button');
@@ -5902,7 +5905,7 @@
     if (k) { inboxSel[k] = e.target.value; inboxShow(); }
     if (e.target && e.target.dataset && e.target.dataset.shPush) {
       var all = e.target.checked;
-      api('/policy').then(function (pol) { pol.peer_push = all ? 'all' : 'asks'; return post('/policy', pol, 'PUT'); }).then(function () { say(all ? 'every change is pushed' : 'only what asks something of you is pushed'); }).catch(function (er) { e.target.checked = !all; oops(er); });
+      api('/policy').then(function (pol) { pol.peer_push = all ? 'all' : 'asks'; return post('/policy', pol, 'PUT'); }).then(function () { dirty = typedNote(); say(all ? 'every change is pushed' : 'only what asks something of you is pushed'); }).catch(function (er) { e.target.checked = !all; oops(er); });
     }
   });
   view.addEventListener('keydown', function (e) {
@@ -6141,7 +6144,7 @@
   // file a thing: the new sphere is added before the old one is taken out, so it is never in Home for a moment on the way
   function shFile(id, to, from) {
     var b = ((lastState && lastState.bodies) || []).filter(function (x) { return x.id === id; })[0] || { id: id }, plan = shMovePlan(b, to, from);
-    var p = plan.add ? post('/observe', { bodies: [], observations: [{ subject: id, attr: 'sphere', value: { ref: to }, at: shNow(), by: 'owner', source: { kind: 'user', id: 'page' }, conf: 100 }] }) : Promise.resolve();
+    var p = plan.add ? post('/observe', { bodies: [], observations: [{ subject: id, attr: 'sphere', value: { ref: to }, at: shNow(), by: 'owner', source: { kind: 'user', id: 'page' }, conf: 100 }] }).then(taken) : Promise.resolve();
     plan.drop.forEach(function (o) { p = p.then(function () { return post('/retract', { id: o, note: 'moved to ' + to, by: 'page' }); }); });
     return p;
   }
@@ -6215,7 +6218,7 @@
         var id = 'sphere/' + slug, taken = ((lastState && lastState.bodies) || []).some(function (x) { return x.id === id; });
         if (taken) { say('There is a sphere of that name already.', true); return false; }
         var rows = shField(dlg, 'summary') ? [{ subject: id, attr: 'summary', value: shField(dlg, 'summary'), at: shNow(), by: 'owner', source: { kind: 'user', id: 'page' }, conf: 100 }] : [];
-        shRun('Making ' + name, post('/observe', { bodies: [{ id: id, name: name }], observations: rows })).then(function () { shDone('Made ' + name + '.', id); }).catch(oops);
+        shRun('Making ' + name, post('/observe', { bodies: [{ id: id, name: name }], observations: rows }).then(taken)).then(function () { shDone('Made ' + name + '.', id); }).catch(oops);
       });
     } else if (a.shGoneKeep) {
       var kn = shNameOfHere(a.shGoneKeep);
@@ -6253,9 +6256,9 @@
       var aboutBox = b.closest('#sh-about'), nm = shField(aboutBox, 'sh-name'), sm = shField(aboutBox, 'sh-summary'), prior = rowsAt(ab, 'summary')[0];
       if (!nm) { say('Give it a name first.', true); return; }
       var ops = Promise.resolve();
-      if (nm !== (ab.name || '')) ops = ops.then(function () { return post('/observe', { bodies: [{ id: ab.id, name: nm, aliases: ab.aliases || [] }], observations: [] }); });
+      if (nm !== (ab.name || '')) ops = ops.then(function () { return post('/observe', { bodies: [{ id: ab.id, name: nm, aliases: ab.aliases || [] }], observations: [] }).then(taken); });
       if (sm !== (prior && typeof prior.value === 'string' ? prior.value : '')) {
-        ops = ops.then(function () { return sm ? post('/observe', { bodies: [], observations: [{ subject: ab.id, attr: 'summary', value: sm, at: shNow(), by: 'owner', source: { kind: 'user', id: 'page' }, conf: 100 }] }) : post('/retract', { id: prior.obs, note: 'cleared', by: 'owner' }); });
+        ops = ops.then(function () { return sm ? post('/observe', { bodies: [], observations: [{ subject: ab.id, attr: 'summary', value: sm, at: shNow(), by: 'owner', source: { kind: 'user', id: 'page' }, conf: 100 }] }).then(taken) : post('/retract', { id: prior.obs, note: 'cleared', by: 'owner' }); });
       }
       shRun('Saving ' + nm, ops).then(function () { dirty = false; shDone('Saved.', true); }).catch(oops);
     } else if (a.shDel) {
@@ -6297,6 +6300,12 @@
       }).catch(oops);
     } else if (a.private) {
       post('/private', { id: a.private, private: a.keep === '1' }).then(function () { shDone(a.keep === '1' ? 'Kept to yourself.' : 'Shared again.'); }).catch(oops);
+    } else if (a.ownerAdd) {
+      var of = document.getElementById('owner-add-form'), nship = shField(of, 'ship'), nlabel = shField(of, 'label');
+      if (!nship) { say('enter a ship name like ~work-ship', true); return; }
+      shAsk('Give ' + nship + ' full access?', '<p>' + esc(nship) + ' may read and change everything in this orrery at once, the private and sensitive facts too, even before it accepts. Add only a ship you run yourself. You can revoke it here.</p>', 'Give full access', true, function () {
+        shRun('Sending the offer', post('/owners', { ship: nship, label: nlabel })).then(function () { dirty = false; say('co-owner offer sent to ' + nship); loadOwners().then(function () { refresh(true); }); }).catch(oops);
+      });
     } else if (a.ownerDrop) {
       var os = a.ownerDrop, waiting = a.waiting === '1';
       shAsk(waiting ? 'Cancel the offer to ' + os + '?' : 'Revoke ' + os + '?',
@@ -6313,7 +6322,7 @@
       });
     } else if (a.ownerDecline) {
       var xhost = a.ownerDecline;
-      shAsk('Decline the offer from ' + xhost + '?', '<p>The offer is removed from this ship. Nothing else changes.</p>', 'Decline', true, function () {
+      shAsk('Decline the offer from ' + xhost + '?', '<p>The offer is removed from this ship, and ' + esc(xhost) + ' is told and takes this ship off its list. Nothing else changes.</p>', 'Decline', true, function () {
         post('/owners/decline', { host: xhost }).then(function () { say('Declined the offer from ' + xhost + '.'); loadOwners().then(function () { refresh(true); }); }).catch(oops);
       });
     } else if (a.ownerLeave) {

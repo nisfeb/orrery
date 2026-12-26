@@ -114,14 +114,32 @@ check('host mints scoped bearer key', c == 200 and bool(dictish(kd).get('token')
 MINTED_KEY_ID = dictish(kd).get('id')
 TOKEN = dictish(kd).get('token', '')
 
+def has_offer():
+    rc, rd = peer('GET', '/owners')
+    return rc == 200 and any(dictish(o).get('host') == HOSTNAME for o in listish(dictish(rd).get('offers')))
+
+
+def host_lists_peer():
+    rc, rd = host('GET', '/owners')
+    return rc != 200 or PEERNAME in str(rd)
+
+
 try:
+    # 0. A declined offer ends on both ships: an add authorises the ship at
+    # once, so a decline has to reach the primary
+    c, d = host('POST', '/owners', {'ship': PEERNAME, 'label': 'work'})
+    check('primary invites a delegate that will decline', c == 200, (c, d))
+    wait('delegate receives the offer to decline', has_offer, 30)
+    check('primary lists the ship while it waits', host_lists_peer())
+    c, d = peer('POST', '/owners/decline', {'host': HOSTNAME})
+    check('delegate declines', c == 200, (c, d))
+    wait('a decline takes the ship off the primary', lambda: not host_lists_peer(), 45)
+    if host_lists_peer():
+        host('DELETE', '/owners/' + PEERNAME)
+
     # 1. Pairing handshake
     c, d = host('POST', '/owners', {'ship': PEERNAME, 'label': 'work'})
     check('primary invites delegate', c == 200 and dictish(d).get('ok') is True, (c, d))
-
-    def has_offer():
-        rc, rd = peer('GET', '/owners')
-        return rc == 200 and any(dictish(o).get('host') == HOSTNAME for o in listish(dictish(rd).get('offers')))
 
     wait('delegate receives co-owner offer', has_offer, 30)
 

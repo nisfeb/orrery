@@ -520,6 +520,12 @@ ok('after the owner\'s own move the refresh looks again each second until the re
   src.includes("function later(gone) { dirty = typedNote(); awaitGone = Array.isArray(gone) ? gone : null; awaitHere = ''; awaitMove = awaitGone ? 20 : 10; setTimeout(function () { refresh(!dirty); }, 300); }")
   && src.includes("var still = stillWaits(s, before, awaitGone, awaitHere);")
   && src.includes("tidyGone[b.dataset.merge] = true; settled(b, 'merged'); later([b.dataset.merge]);"));
+const tidyMore = { me: 'person/me', bodies: [
+  { id: 'sphere/home', kind: 'sphere', name: 'Home', attrs: {} }, { id: 'sphere/garden', kind: 'sphere', name: 'Garden', attrs: {} }, { id: 'org/alone', kind: 'org', name: 'Alone', attrs: {} },
+  { id: 'person/sam', kind: 'person', name: 'Sam', ship: '~zod', attrs: {} }, { id: 'person/sam-2', kind: 'person', name: 'Sam', ship: '~bus', attrs: {} }] };
+ok('tidy never offers to delete a sphere, which would end its shares', render.tidyCard(tidyMore, false).includes('data-delete-body="org/alone"') && !render.tidyCard(tidyMore, false).includes('data-delete-body="sphere/'));
+ok('two people of one name on two ships are not called the same', render.dupesOf(tidyMore).length === 0
+  && render.dupesOf({ bodies: tidyMore.bodies.map((b) => Object.assign({}, b, { ship: b.id === 'person/sam' ? '~zod' : undefined })) }).length === 1);
 const goneTidy = render.tidyCard(tidyState, false, { 'person/martyr': true, 'org/lone': true });
 ok('what the owner merged or deleted from the page stays out of the tidy list, whatever a refresh brings back',
   !goneTidy.includes('data-merge="person/martyr"') && !goneTidy.includes('data-delete-body="org/lone"'));
@@ -1339,6 +1345,7 @@ ok('step one chooses the sphere, the person and the access, and asks for the che
 ok('step one lists the people with a ship first and names those without', (() => { const h = render.shareStep(1, {}, null, null, shS); return h.includes('Gran') && h.includes('no ship'); })());
 ok('no ship, no sphere', !render.canGiveSphere({ ship: null }) && !render.canGiveSphere(null) && render.canGiveSphere({ ship: '~zod' }) && /mail or Telegram/.test(render.shareStep(1, { person: { name: 'Sam', ship: null } })));
 ok('step two shows what crosses and what stays', ['31', '3 private', '2 sensitive', '5 from other ships'].every((t) => render.shareStep(2, f1, pv).includes(t)));
+ok('step two says which ship, and what it may do', /~zod<\/code> may read it\./.test(render.shareStep(2, f1, pv)) && /~zod<\/code> may read it and add to it\./.test(render.shareStep(2, Object.assign({}, f1, { mode: 'edit' }), null)));
 ok('step two says older values cross', /older values/i.test(render.shareStep(2, f1, pv)));
 ok('step two names the sphere and the person, and the offer button', (() => { const h = render.shareStep(2, Object.assign({ sphereName: 'Work', who: 'Sam <b>' }, f1), pv); return h.includes('Offer Work to Sam &lt;b&gt;') && h.includes('data-sh-send="1"') && h.includes('data-sh-back="1"'); })());
 ok('an empty sphere can still be shared', (() => { const h = render.shareStep(2, f1, { members: 0, names_only: 0, facts: 0, tasks: 0, held: { private: 0, sensitive: 0, ship: 0 } }); return h.includes('Nothing will cross yet') && h.includes('data-sh-send'); })());
@@ -1370,6 +1377,10 @@ const tabH = (tab, over) => render.sharingTab(tab, Object.assign({}, shData, ove
 ok('private rows show what they are, and share again', render.privateList([{ id: 'r1', subject: 'person/me', attr: 'health', value: 'flu' }], shS).includes('flu') && tabH('private').includes('data-private="r1" data-keep="0"'));
 ok('a private row about something deleted still shows', render.privateList([{ id: 'r2', subject: 'thing/gone', attr: 'x', value: 1 }], shS).includes('thing/gone'));
 ok('no private row says so', render.privateList([], shS).includes('No fact is kept'));
+ok('an observe the ship refused in part is an error, so nothing after it runs', (() => { const bad = (d) => { try { render.taken(d); return ''; } catch (e) { return e.message; } };
+  return /unknown subject/.test(bad({ bodies: [], observations: [{ error: 'unknown subject' }] })) && /bad id/.test(bad({ bodies: [{ id: 'x', ok: false, error: 'bad id' }], observations: [] })) && bad({ bodies: [{ id: 'x', ok: true }], observations: [{ id: 'o1' }] }) === '' && bad(null) === ''; })());
+ok('adding a co-owner ship asks first and says it gets everything at once', /a\.ownerAdd[\s\S]{0,900}shAsk\('Give ' \+ [\s\S]{0,400}at once/.test(src));
+ok('declining a co-owner offer says the other ship is told', /ownerDecline\) \{[\s\S]{0,400}is told/.test(src));
 ok('a co-owner ship cannot make or end keys, or add ships', (() => { const h = tabH('keys', { owners: coDelegate }) + tabH('ships', { owners: coDelegate }); return !/data-mint="1"|data-revoke=|data-owner-add="1"/.test(h) && h.includes('~zod'); })());
 ok('the main ship can add and revoke co-owner ships', tabH('ships').includes('data-owner-add="1"') && tabH('ships').includes('data-owner-drop="~nec"') && tabH('ships').includes('Revoke') && tabH('keys').includes('data-mint="1"') && tabH('keys').includes('data-revoke="k1"'));
 const waitShip = { mode: 'primary', ships: [{ ship: '~bud', label: '', added: '2026-12-24T10:00:00Z' }], offers: [], local_version: 160 };

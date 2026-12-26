@@ -238,6 +238,9 @@ One thing to do if an analyst uses orrery's MCP tools through `call_tool`: chang
 - **More of the ship is on the page:** watches, the map, followed pages, the week and its health and desk days, a look at an earlier day, and the log of what was written.
 - **Co-owner ships** are managed in full under Sharing: add, wait, cancel, accept, decline, leave and remove.
 - If an analyst calls `call_tool` with `path` the desk (`/apps/shell.shell/desks/orrery.desk/desk`), it stops answering from version 161: the tools now run in orrery's own tools nexus. Give it `path` `<shell>/desks/orrery.desk/desk/data/orrery.orrery_app/tools` (`docs/mcp.md`), and `tool_name` either form (`orrery_state` or `orrery-state`). The tools directory is `code/lib/tool-bundle/tools` now. Nothing imports the old `code/lib/tools` files, so any a sync leaves behind are inert.
+- **The kernel this needs.** `call_tool` has to relay to a tools nexus inside an app instance, which grubbery `dist/single-release` does (checked at 621fe67a). An older kernel runs everything else in 161, but its `call_tool` finds no orrery tools at the new path. After the update call `orrery_state` once at the new path. An answer proves the tools were built and are running.
+- **A ship you add as a co-owner has full access from the moment you add it**, before it accepts, and the page now asks first and says so. A ship that declines tells yours, which takes it off the list. An offer nobody answers stays open until you cancel it.
+- **Co-owner ships need version 161 on both ships.** Update both before you pair them. Version 160 has no co-owner ships, so going back to it forgets the pairings, and you pair again after coming forward.
 
 ### Version 157's owner steps
 
