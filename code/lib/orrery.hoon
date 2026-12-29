@@ -1792,6 +1792,9 @@
   ::  hard safety rails: never auto-approve merge/delete, crossing, foreign, ship-signed,
   ::  or facts/corrections touching share/address/sphere/twin/sensitive attributes (H2)
   ?:  |(=('merge' `@t`kind.a) =('delete' `@t`kind.a))  %proposed
+  ::  the real deletion is a calendar action in mode cancel, which removes
+  ::  the event, so it is held like a delete
+  ?:  &(=(%calendar kind.a) =('cancel' (lower (trim-cord (gs payload.a 'mode')))))  %proposed
   ?:  ?&(|(=(%fact kind.a) =(%correct kind.a)) (protected-fact-attr (trim-cord (gs payload.a 'attr')) policy))
     %proposed
   ?:  ?=(^ (act-twin a))  %proposed

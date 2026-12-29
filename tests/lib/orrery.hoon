@@ -2846,4 +2846,14 @@
   ==
 ++  test-status-channel-telegram-via-mail
   (pb-is %proposed (pb-go (pb-msg ~[['channel' s+'telegram'] ['via' s+'mail']]) (pb-pol ~[pb-appr-tg]) ~))
+::  bug 2: a calendar cancel removes an event, so no rule or auto list approves it
+++  pb-cancel  (pb-mk %calendar (pb-o ~[['mode' s+'cancel'] ['event' s+'e1']]) ~ 'agent')
+++  test-status-calendar-cancel-held
+  ;:  weld
+    (pb-is %proposed (pb-go pb-cancel (pb-pol ~[~[['effect' s+'approve'] ['kind' s+'calendar']]]) ~))
+    (pb-is %proposed (pb-go pb-cancel (pb-o ~[['auto' a+~[s+'calendar']]]) ~))
+    (pb-is %proposed (pb-go (pb-mk %calendar (pb-o ~[['mode' s+' Cancel ']]) ~ 'agent') (pb-pol ~[~[['effect' s+'approve'] ['by' s+'agent']]]) ~))
+    ::  adding one still goes by the rule
+    (pb-is %approved (pb-go (pb-mk %calendar (pb-o ~[['mode' s+'add'] ['title' s+'x']]) ~ 'agent') (pb-pol ~[~[['effect' s+'approve'] ['kind' s+'calendar']]]) ~))
+  ==
 --
