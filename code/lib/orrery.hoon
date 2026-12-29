@@ -1880,8 +1880,9 @@
     (~(put in s) (ref-or-text value.obs.r))
   =/  spheres=(set @t)  (spheres-of ~(tap in about.a))
   ::  a propose guard also sees the spheres of whom the action is to or of
-  ::  (a message to a person, a fact about one, a close of a situation), so
-  ::  an empty about does not slip past a sphere guard
+  ::  (a message to a person, a fact about one, a close of a situation), and
+  ::  reads those as what it is about, so an empty about does not slip past
+  ::  a sphere guard or an about guard
   =/  named=(list bid)
     %+  murn  `(list @t)`~['to' 'subject' 'situation']
     |=  k=@t
@@ -1889,11 +1890,13 @@
     =/  b=@t  (trim-cord (gs payload.a k))
     ?~(`(unit [@tas @ta])`(parse-bid b) ~ `b)
   =/  guard-spheres=(set @t)  (~(uni in spheres) (spheres-of named))
+  =/  guarded=action  a(about (~(uni in about.a) (sy named)))
   =/  hits=(list standing-rule)
     %+  skim  `(list standing-rule)`rs
     |=  r=standing-rule
     ?&  (rule-live r open-sits closed-sits now)
-        (rule-matches r a ?:(?=(%propose effect.r) guard-spheres spheres))
+        ?:  ?=(%propose effect.r)  (rule-matches r guarded guard-spheres)
+        (rule-matches r a spheres)
     ==
   ::  M11: any matching propose guard overrides a broader approve rule
   ?^  hits

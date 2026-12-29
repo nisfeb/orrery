@@ -2999,4 +2999,17 @@
     (expect !>(?=(^ (rules-broken:orr p))))
     (expect !>(?=(~ (rules-broken:orr (pb-o ~[['rules' ~]])))))
   ==
+::  the page's own guard is on about, and a message names its person in to
+++  test-status-about-guard-empty-about
+  =/  g=(list [@t json])  ~[['effect' s+'propose'] ['about' s+'person/alice']]
+  =/  p  (pb-pol ~[~[['effect' s+'approve'] ['by' s+'agent']] g])
+  ;:  weld
+    (pb-is %proposed (pb-go (pb-mk %message (pb-o ~[['to' s+'person/alice'] ['via' s+'chat']]) ~ 'agent') p ~))
+    (pb-is %proposed (pb-go (pb-mk %fact (pb-o ~[['subject' s+'person/alice'] ['attr' s+'mood']]) ~ 'agent') p ~))
+    (pb-is %proposed (pb-go (pb-mk %resolve (pb-o ~[['situation' s+'person/alice']]) ~ 'agent') p ~))
+    (pb-is %approved (pb-go (pb-mk %message (pb-o ~[['to' s+'person/bob'] ['via' s+'chat']]) ~ 'agent') p ~))
+    ::  an approve rule still means the about that was given
+    %+  pb-is  %proposed
+    (pb-go (pb-mk %message (pb-o ~[['to' s+'person/alice'] ['via' s+'chat']]) ~ 'agent') (pb-pol ~[~[['effect' s+'approve'] ['about' s+'person/alice']]]) ~)
+  ==
 --
