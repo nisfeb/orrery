@@ -2930,4 +2930,50 @@
     (pb-is %approved (pb-go (pb-mk %task todo ~['person/alice'] 'calendar') (pb-o ~) ~))
     (pb-is %proposed (pb-go (pb-mk %task todo ~['person/alice'] 'mcp') (pb-o ~) ~))
   ==
+::  rails that could be deleted with every test still passing
+++  test-status-foreign-todo-held
+  =/  todo  (pb-o ~[['todo' s+'x']])
+  ;:  weld
+    (pb-is %proposed (pb-go (pb-mk %task todo ~ foreign-todo-by:orr) (pb-o ~[['auto' a+~[s+'task']]]) ~))
+    (pb-is %proposed (pb-go (pb-mk %task todo ~ foreign-todo-by:orr) (pb-pol ~[~[['effect' s+'approve'] ['kind' s+'task']]]) ~))
+  ==
+++  test-status-ship-signed-held
+  ;:  weld
+    (pb-is %proposed (pb-go (pb-mk %task [%o ~] ~ '~sampel-palnet') (pb-o ~[['auto' a+~[s+'task']]]) ~))
+    (pb-is %proposed (pb-go (pb-mk %task [%o ~] ~ '~sampel-palnet') (pb-pol ~[~[['effect' s+'approve'] ['kind' s+'task']]]) ~))
+    (pb-is %approved (pb-go (pb-mk %task [%o ~] ~ 'agent') (pb-o ~[['auto' a+~[s+'task']]]) ~))
+  ==
+++  test-status-padded-attr-held
+  ;:  weld
+    (pb-is %proposed (pb-go (pb-mk %fact (pb-o ~[['attr' s+' sphere ']]) ~ 'agent') (pb-o ~[['auto' a+~[s+'fact']]]) ~))
+    (pb-is %proposed (pb-go (pb-mk %correct (pb-o ~[['attr' s+' shared-with']]) ~ 'agent') (pb-pol ~[~[['effect' s+'approve'] ['kind' s+'correct']]]) ~))
+  ==
+++  test-en-rule-keeps-by-and-sphere
+  =/  e  (de-rule:orr (pb-o ~[['effect' s+'propose'] ['by' s+'agent'] ['sphere' s+'sphere/work']]) t0)
+  ?>  ?=(%& -.e)
+  =/  back  (de-rule:orr (en-rule:orr p.e) t0)
+  ?>  ?=(%& -.back)
+  ;:  weld
+    (expect-eq !>(`(unit @t)`[~ 'agent']) !>(by.p.back))
+    (expect-eq !>(`(unit @t)`[~ 'sphere/work']) !>(sphere.p.back))
+    (expect-eq !>(p.e) !>(p.back))
+  ==
+++  test-add-rule-puts-the-new-guard-first
+  =/  pol  (pb-pol ~[~[['effect' s+'approve'] ['kind' s+'task'] ['id' s+'r-old']] ~[['effect' s+'propose'] ['kind' s+'task'] ['id' s+'r-guard']]])
+  ;:  weld
+    (expect-eq !>(`(list @ta)`~['r-guard' 'r-old']) !>((turn (rules-of:orr pol) |=(r=standing-rule:orr id.r))))
+    ::  and the guard wins wherever it sits
+    (pb-is %proposed (pb-go (pb-mk %task [%o ~] ~ 'agent') pol ~))
+  ==
+++  pb-de  |=(j=json (de-rule:orr j t0))
+++  test-de-rule-refuses-approve-merge-and-delete
+  =/  a-del  (pb-de (pb-o ~[['effect' s+'approve'] ['kind' s+'delete']]))
+  =/  a-mrg  (pb-de (pb-o ~[['effect' s+'approve'] ['kind' s+'merge']]))
+  ::  a propose guard on delete is the owner's to write
+  =/  p-del  (pb-de (pb-o ~[['effect' s+'propose'] ['kind' s+'delete']]))
+  ;:  weld
+    (expect !>(?=(%| -.a-del)))
+    (expect !>(?=(%| -.a-mrg)))
+    (expect !>(?=(%& -.p-del)))
+  ==
 --
