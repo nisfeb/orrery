@@ -2306,6 +2306,108 @@
     (expect-eq !>(`0) !>((gn:orr (gj:orr step2 'payload') 'depends_on_step')))
     (expect !>((lien export-docs:orr |=([k=@ta *] =(k %'templates.json')))))
   ==
+::  the edges of the standing rules that decide a status with no owner
+::  in the loop (mutation run, resolve-initial-status and its helpers)
+++  test-resolve-rule-edges
+  =/  at=@da  t0
+  =/  ob
+    |=  [id=@t attr=@t v=json]
+    ^-  row:orr
+    [(rap 3 id '-' attr ~) [id attr v at ~ 90 ['user' ''] 'owner' at | '']]
+  =/  sit-open=loaded:orr
+    :+  'situation/trip'  [%situation 'Trip' ~ at ~]
+    ~[(ob 'situation/trip' 'status' s+'open')]
+  =/  all=(list loaded:orr)  ~[sit-open]
+  =/  rule
+    |=  kvs=(list [@t json])
+    ^-  json
+    =/  r  (de-rule:orr (pairs:enjs:format kvs) at)
+    ?:(?=(%& -.r) (add-rule:orr [%o ~] p.r) [%o ~])
+  =/  with-auto
+    |=  [pol=json kinds=(list @t)]
+    ^-  json
+    ?>  ?=([%o *] pol)
+    [%o (~(put by p.pol) 'auto' a+(turn kinds |=(k=@t s+k)))]
+  =/  mk
+    |=  [kind=@tas payload=json]
+    ^-  action:orr
+    [kind 'T' payload (sy ~['situation/trip']) ~ 'agent' at %proposed '' ~]
+  =/  task=action:orr  (mk %task [%o ~])
+  =/  task-ch=action:orr  (mk %task (pairs:enjs:format ~[['channel' s+'telegram']]))
+  =/  msg-ch=action:orr  (mk %message (pairs:enjs:format ~[['to' s+'person/alice'] ['channel' s+'telegram']]))
+  ::  an approve rule with a time limit holds until that very second
+  =/  pol-until  (rule ~[['effect' s+'approve'] ['kind' s+'task'] ['until' s+(en-iso:orr (add at ~h1))]])
+  ::  a rule that lasts until a situation closes holds while it is open
+  =/  pol-wc  (rule ~[['effect' s+'approve'] ['kind' s+'task'] ['about' s+'situation/trip'] ['until' s+'when-closed']])
+  ::  a propose rule without a channel still takes a message with one
+  =/  pol-prop
+    %+  with-auto
+      (rule ~[['effect' s+'propose'] ['kind' s+'message'] ['to' s+'person/alice']])
+    ~['message']
+  ::  the channel guard is for messages only
+  =/  pol-task  (rule ~[['effect' s+'approve'] ['kind' s+'task']])
+  ;:  weld
+    (expect-eq !>(%approved) !>((resolve-initial-status:orr task pol-until all ~ (sub (add at ~h1) ~s1))))
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr task pol-until all ~ (add at ~h1))))
+    (expect-eq !>(%approved) !>((resolve-initial-status:orr task pol-wc all ~ (add at ~m1))))
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr msg-ch pol-prop all ~ (add at ~m1))))
+    (expect-eq !>(%approved) !>((resolve-initial-status:orr task-ch pol-task all ~ (add at ~m1))))
+  ==
+::  the hard rails of resolve-initial-status, one at a time: each must
+::  hold with the policy as loose as it can be made
+++  test-resolve-rails-alone
+  =/  at=@da  t0
+  =/  all=(list loaded:orr)  ~
+  =/  loose=json
+    %-  pairs:enjs:format
+    :~  ['auto' a+~[s+'merge' s+'delete' s+'fact' s+'correct' s+'task']]
+        ['sensitive' a+~[s+'secret']]
+    ==
+  =/  with-rule
+    |=  [pol=json r=json]
+    ^-  json
+    =/  e  (de-rule:orr r at)
+    ?:(?=(%& -.e) (add-rule:orr pol p.e) pol)
+  =/  any-agent=json
+    (with-rule loose (pairs:enjs:format ~[['effect' s+'approve'] ['by' s+'agent']]))
+  =/  mk
+    |=  [kind=@tas payload=json]
+    ^-  action:orr
+    [kind 'T' payload (sy ~['person/alice']) ~ 'agent' at %proposed '' ~]
+  =/  at-attr
+    |=  attr=@t
+    (pairs:enjs:format ~[['subject' s+'person/alice'] ['attr' s+attr] ['value' s+'v']])
+  ;:  weld
+    ::  merge and delete stay proposed under an auto list and a rule that names no kind
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr (mk %merge [%o ~]) loose all ~ at)))
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr (mk %delete [%o ~]) loose all ~ at)))
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr (mk %merge [%o ~]) any-agent all ~ at)))
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr (mk %delete [%o ~]) any-agent all ~ at)))
+    ::  a correction on a protected attribute, as a fact, stays proposed
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr (mk %correct (at-attr 'sphere')) loose all ~ at)))
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr (mk %fact (at-attr 'sphere')) loose all ~ at)))
+    (expect-eq !>(%approved) !>((resolve-initial-status:orr (mk %correct (at-attr 'note')) loose all ~ at)))
+    ::  the attribute test is for facts and corrections only
+    (expect-eq !>(%approved) !>((resolve-initial-status:orr (mk %task (at-attr 'sphere')) loose all ~ at)))
+  ==
+::  a twin id that is blank names no twin, with a good ship beside it
+++  test-act-twin-blank-id
+  =/  at=@da  t0
+  =/  mk
+    |=  tw=json
+    ^-  action:orr
+    [%task 'T' (pairs:enjs:format ~[['twin' tw]]) (sy ~['person/alice']) ~ 'agent' at %proposed '' ~]
+  =/  both=json  (pairs:enjs:format ~[['ship' s+'~zod'] ['id' s+'a1']])
+  =/  no-id=json  (pairs:enjs:format ~[['ship' s+'~zod'] ['id' s+'']])
+  =/  no-ship=json  (pairs:enjs:format ~[['ship' s+'zod'] ['id' s+'a1']])
+  =/  pol=json  (pairs:enjs:format ~[['auto' a+~[s+'task']]])
+  ;:  weld
+    (expect-eq !>(`(unit [@p @ta])``[~zod `@ta`'a1']) !>((act-twin:orr (mk both))))
+    (expect-eq !>(`(unit [@p @ta])`~) !>((act-twin:orr (mk no-id))))
+    (expect-eq !>(`(unit [@p @ta])`~) !>((act-twin:orr (mk no-ship))))
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr (mk both) pol ~ ~ at)))
+    (expect-eq !>(%approved) !>((resolve-initial-status:orr (mk no-id) pol ~ ~ at)))
+  ==
 ++  test-claude-review-regressions
   =/  at=@da  t0
   =/  ob
