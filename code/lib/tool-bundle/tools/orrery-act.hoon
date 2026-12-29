@@ -66,13 +66,14 @@
   ?:  ?=(%| -.dep-chk)  (pure:m (fail:om p.dep-chk))
   ;<  schema=json  bind:m  (read-json:om / %'schema.json')
   ;<  bodies=(list loaded:orr)  bind:m  load-bodies:om
+  ::  the writer runs the channel rule before it stores the action, and
+  ::  a rewritten via changes the id: the answer names the one it stores.
+  ::  The status is read off the routed action, as the writer reads it
+  =/  routed=action:orr  a:(route-message:orr p.got (ship-of:orr bodies (gs:orr payload.p.got 'to') now))
   =/  st=@tas
     ?:  p.dep-chk  %waiting
-    (resolve-initial-status:orr p.got policy bodies (multi-of:orr schema) now)
-  =/  a=action:orr  p.got(status st)
-  ::  the writer runs the channel rule before it stores the action, and
-  ::  a rewritten via changes the id: the answer names the one it stores
-  =.  a  a:(route-message:orr a (ship-of:orr bodies (gs:orr payload.a 'to') now))
+    (resolve-initial-status:orr routed policy bodies (multi-of:orr schema) now)
+  =/  a=action:orr  routed(status st)
   ;<  err=(unit tang)  bind:m
     (poke-writer:om (pairs:enjs:format ~[['op' s+'act'] ['action' stamped]]))
   ?^  err  (pure:m (fail:om 'the writer refused the poke'))

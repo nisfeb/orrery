@@ -2900,4 +2900,16 @@
     ::  a person outside the sphere is not guarded
     (pb-is %approved (pb-go (pb-mk %message (pb-o ~[['to' s+'person/bob'] ['via' s+'chat']]) ~ 'agent') p ~[alice]))
   ==
+::  bug 4: status is read off a message after the channel rule rewrites its via
+++  test-status-rerouted-to-guarded-chat
+  =/  a  (pb-msg ~[['via' s+'telegram']])
+  =/  p  (pb-pol ~[~[['effect' s+'approve'] ['by' s+'agent']] ~[['effect' s+'propose'] ['channel' s+'chat']]])
+  =/  after  a:(route-message:orr a '~zod')
+  ;:  weld
+    (pb-is %proposed (pb-go after p ~))
+    ::  and before the rewrite is known, it is held too
+    (pb-is %proposed (pb-go a p ~))
+    ::  a guard on mail does not hold a message already sent by chat
+    (pb-is %approved (pb-go after (pb-pol ~[~[['effect' s+'approve'] ['by' s+'agent']] ~[['effect' s+'propose'] ['channel' s+'mail']]]) ~))
+  ==
 --

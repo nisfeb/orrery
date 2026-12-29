@@ -1794,7 +1794,11 @@
           |(&(!=('' ch) !=(`ch channel.r)) &(!=('' hop) !=(`hop (bind channel.r lower))))
       ==
     |
-  ?:  &(?=(^ channel.r) !=(u.channel.r ch) !=((lower u.channel.r) via))  |
+  ::  a telegram or mail message to a person with a ship is filed via chat
+  ::  (+route-message), so a guard on chat holds it before that is known
+  =/  may-reroute=?
+    &(?=(%propose effect.r) =(%message kind.a) |(=('telegram' via) =('mail' via)))
+  ?:  &(?=(^ channel.r) !=(u.channel.r ch) !=((lower u.channel.r) via) !&(may-reroute =('chat' (lower u.channel.r))))  |
   ?:  &(?=(^ by.r) !=(u.by.r by.a))  |
   &
 ++  is-quiet-action

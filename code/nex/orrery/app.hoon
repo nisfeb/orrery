@@ -2592,16 +2592,17 @@
   =/  dep-chk  (check-depends-on:orr (act-id:orr p.got) (depends-of:orr p.got) all)
   ?:  ?=(%| -.dep-chk)  (pure:m [~ ~[(say 'act' | p.dep-chk '')]])
   =/  own=?  (own-todo:orr p.got)
+  ::  the channel rule runs first: a message rewritten to chat meets the
+  ::  rules and guards for chat, not for the via it was proposed with
+  ;<  routed=[a=action:orr note=@t]  bind:m  (route-to 0 p.got)
   =/  st=@tas
     ?:  p.dep-chk  %waiting
-    (resolve-initial-status:orr p.got policy bodies (multi-of:orr schema) now)
+    (resolve-initial-status:orr a.routed policy bodies (multi-of:orr schema) now)
   =/  a=action:orr
-    ?:  =(%waiting st)  p.got(status %waiting)
-    ?.  =(%approved st)  p.got
-    ?:  own  (transition:orr p.got %approved 'calendar' 'typed in the calendar' now)
-    (transition:orr p.got %approved 'policy' '' now)
-  ;<  routed=[a=action:orr note=@t]  bind:m  (route-to 0 a)
-  =.  a  a.routed
+    ?:  =(%waiting st)  a.routed(status %waiting)
+    ?.  =(%approved st)  a.routed
+    ?:  own  (transition:orr a.routed %approved 'calendar' 'typed in the calendar' now)
+    (transition:orr a.routed %approved 'policy' '' now)
   =/  pre=(list json)  ?:(=('' note.routed) ~ ~[(say 'act' & note.routed '')])
   =/  id=@ta  (act-id:orr a)
   ;<  ex=?  bind:m  (peek-exists:io (rf 0 /actions id))
@@ -3216,15 +3217,15 @@
   ?:  ?=(%| -.dep-chk)  (send-err eyre-id 400 p.dep-chk)
   ;<  schema=json  bind:m  (read-json (rf 1 / %'schema.json'))
   ;<  bodies=(list loaded:orr)  bind:m  (load-current 1 (multi-of:orr schema))
-  =/  st=@tas
-    ?:  p.dep-chk  %waiting
-    (resolve-initial-status:orr p.got policy bodies (multi-of:orr schema) now)
-  =/  a=action:orr  p.got(status st)
   ::  the writer's own decode of stamped runs the same channel rule on
   ::  the same 'to', so this echoes the id the writer will actually
-  ::  store under, ship or no ship
-  ;<  r=[a=action:orr note=@t]  bind:m  (route-to 1 a)
-  =.  a  a.r
+  ::  store under, ship or no ship; the status is read off the routed
+  ::  action, as the writer reads it
+  ;<  r=[a=action:orr note=@t]  bind:m  (route-to 1 p.got)
+  =/  st=@tas
+    ?:  p.dep-chk  %waiting
+    (resolve-initial-status:orr a.r policy bodies (multi-of:orr schema) now)
+  =/  a=action:orr  a.r(status st)
   =/  op=json  (pairs:enjs:format ~[['op' s+'act'] ['action' stamped]])
   %^  write-then  eyre-id  op
   %^  send-json  eyre-id  200
