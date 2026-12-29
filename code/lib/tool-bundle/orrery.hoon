@@ -1762,7 +1762,14 @@
   ::  H1: a message targeting a channel cannot be auto-approved by a rule that does not name that channel
   =/  ch=@t  (trim-cord (gs payload.a 'channel'))
   =/  via=@t  (trim-cord (gs payload.a 'via'))
-  ?:  ?&(?=(%approve effect.r) =(%message kind.a) !=('' ch) !=(`ch channel.r))  |
+  ::  the channel a message goes out by is its via (chat, telegram or mail);
+  ::  its channel is only a chat group. An approve rule must name each one
+  ::  the message carries, a chat DM naming none
+  =/  hop=@t  ?:(|(=('' via) =('chat' via)) '' via)
+  ?:  ?&  ?=(%approve effect.r)  =(%message kind.a)
+          |(&(!=('' ch) !=(`ch channel.r)) &(!=('' hop) !=(`hop channel.r)))
+      ==
+    |
   ?:  &(?=(^ channel.r) !=(u.channel.r ch) !=(u.channel.r via))  |
   ?:  &(?=(^ by.r) !=(u.by.r by.a))  |
   &

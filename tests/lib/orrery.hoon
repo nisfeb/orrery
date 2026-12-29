@@ -2799,4 +2799,51 @@
     (expect !>(!(lien export-docs:orr |=([k=@ta *] =(k %'owners.json')))))
     (expect !>(!(lien share-docs:orr |=(k=@ta =(k %'owners.json')))))
   ==
+::  ==  status rails: a rule must not loosen what the owner's policy means
+::
+::    pb-* arms are helpers for the tests below, which call
+::    resolve-initial-status the way the nexus does.
+::
+++  pb-o  pairs:enjs:format
+++  pb-mk
+  |=  [kind=@tas payload=json about=(list @t) by=@t]
+  ^-  action:orr
+  [kind 'T' payload (sy about) ~ by t0 %proposed '' ~]
+++  pb-pol
+  |=  rs=(list (list [@t json]))
+  ^-  json
+  =/  p=json  [%o ~]
+  |-  ^-  json
+  ?~  rs  p
+  =/  e  (de-rule:orr (pb-o i.rs) t0)
+  ?>  ?=(%& -.e)
+  $(rs t.rs, p (add-rule:orr p p.e))
+++  pb-row
+  |=  [id=@t attr=@t v=json]
+  ^-  row:orr
+  [(rap 3 id '-' attr ~) [id attr v t0 ~ 90 ['user' ''] 'owner' t0 | '']]
+++  pb-go
+  |=  [a=action:orr p=json all=(list loaded:orr)]
+  ^-  @tas
+  (resolve-initial-status:orr a p all ~ (add t0 ~m1))
+++  pb-is  |=([want=@tas got=@tas] (expect-eq !>(want) !>(got)))
+++  pb-appr-msg  ^-  (list [@t json])  ~[['effect' s+'approve'] ['kind' s+'message'] ['to' s+'person/alice']]
+++  pb-appr-tg   ^-  (list [@t json])  (snoc pb-appr-msg ['channel' s+'telegram'])
+++  pb-msg
+  |=  ps=(list [@t json])
+  (pb-mk %message (pb-o (weld `(list [@t json])`~[['to' s+'person/alice'] ['text' s+'hi']] ps)) ~['person/alice'] 'agent')
+::  bug 1: the guard reads the via a message is sent by, not only channel
+++  test-status-via-unnamed-telegram
+  (pb-is %proposed (pb-go (pb-msg ~[['via' s+'telegram']]) (pb-pol ~[pb-appr-msg]) ~))
+++  test-status-via-unnamed-mail
+  (pb-is %proposed (pb-go (pb-msg ~[['via' s+'mail']]) (pb-pol ~[pb-appr-msg]) ~))
+++  test-status-via-named-by-rule
+  ;:  weld
+    (pb-is %approved (pb-go (pb-msg ~[['via' s+'telegram']]) (pb-pol ~[pb-appr-tg]) ~))
+    ::  a chat DM, or no via at all, is what an unnamed rule means to approve
+    (pb-is %approved (pb-go (pb-msg ~[['via' s+'chat']]) (pb-pol ~[pb-appr-msg]) ~))
+    (pb-is %approved (pb-go (pb-msg ~) (pb-pol ~[pb-appr-msg]) ~))
+  ==
+++  test-status-channel-telegram-via-mail
+  (pb-is %proposed (pb-go (pb-msg ~[['channel' s+'telegram'] ['via' s+'mail']]) (pb-pol ~[pb-appr-tg]) ~))
 --
