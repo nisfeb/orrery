@@ -2912,4 +2912,22 @@
     ::  a guard on mail does not hold a message already sent by chat
     (pb-is %approved (pb-go after (pb-pol ~[~[['effect' s+'approve'] ['by' s+'agent']] ~[['effect' s+'propose'] ['channel' s+'mail']]]) ~))
   ==
+::  bug 5: a caller's by may not be a name the ship signs its own writes with
+++  test-by-reserved
+  ;:  weld
+    (expect !>((by-reserved:orr 'calendar')))
+    (expect !>((by-reserved:orr ' calendar ')))
+    (expect !>((by-reserved:orr 'owner')))
+    (expect !>((by-reserved:orr 'owner/x')))
+    (expect !>((by-reserved:orr '~zod')))
+    (expect !>(!(by-reserved:orr 'mcp')))
+    (expect !>(!(by-reserved:orr 'claude-session')))
+  ==
+::  the mirror's own todo stays approved, and a reserved by is the only way to it
+++  test-status-own-todo
+  =/  todo  (pb-o ~[['todo' s+'x']])
+  ;:  weld
+    (pb-is %approved (pb-go (pb-mk %task todo ~['person/alice'] 'calendar') (pb-o ~) ~))
+    (pb-is %proposed (pb-go (pb-mk %task todo ~['person/alice'] 'mcp') (pb-o ~) ~))
+  ==
 --

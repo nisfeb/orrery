@@ -32,6 +32,11 @@
   ;<  ok=?  bind:m  ensure-me:om
   ?.  ok  (pure:m (fail:om 'orrery: peek refused'))
   =/  who=@t  (fall (arg-nonempty:om args.st 'by') 'mcp')
+  ::  the by is the caller's word: it may not be a name the ship signs its
+  ::  own writes with, or a todo filed as 'calendar' would be approved as
+  ::  the owner's own
+  ?:  (by-reserved:orr who)
+    (pure:m (fail:om 'by: that name is one the ship signs its own writes with'))
   =/  jon=json
     :-  %o
     %-  ~(gas by *(map @t json))

@@ -3247,6 +3247,14 @@
       'reconcile'  'retire'  'browsing'  'telegram'  'chat'  'mail'  'web'
       'watch'  'chain'  'template'  'dump'  'reins'
   ==
+::  +by-reserved: whether a name is one the ship signs its own writes with,
+::  that a caller may not file an action as: own-todo reads by calendar as
+::  the owner's own todo and approves it, whatever the policy says
+::
+++  by-reserved
+  |=  who=@t
+  ^-  ?
+  |((~(has in reserved-by) (trim-cord who)) (ship-alias who) (owner-prefix who))
 ++  action-in-scope  |=([s=scope k=@tas] ^-(? (~(has in actions.s) k)))
 ::  +de-client, +en-client-row, +en-client-view: a stored row (with the
 ::  salt and the hash) and what the owner sees of it (without them). A
@@ -15468,7 +15476,7 @@
   =/  who=@t  (gs jon 'by')
   =?  who  =('' who)  name
   ?:  (gth (met 3 who) max-by)  [%| 'writes as (by): 64 bytes at most, and the name stands in when it is blank']
-  ?:  |((~(has in reserved-by) who) (ship-alias who) (owner-prefix who))
+  ?:  (by-reserved who)
     [%| 'writes as (by): that name is one the ship signs its own writes with']
   =/  sc  (de-scope (gj jon 'scope'))
   ?:  ?=(%| -.sc)  [%| p.sc]
