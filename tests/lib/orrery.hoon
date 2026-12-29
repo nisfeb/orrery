@@ -2976,4 +2976,27 @@
     (expect !>(?=(%| -.a-mrg)))
     (expect !>(?=(%& -.p-del)))
   ==
+::  a rule that does not decode stays, and holds, through an edit of another
+++  test-malformed-rule-outlives-rule-edits
+  =/  keep  (pb-de (pb-o ~[['effect' s+'approve'] ['kind' s+'note']]))
+  ?>  ?=(%& -.keep)
+  =/  bad=json  (pb-o ~[['id' s+'r-bad'] ['effect' s+'propose'] ['kind' s+'task'] ['note' s+'x']])
+  =/  p=json  (pb-o ~[['auto' a+~[s+'task']] ['rules' a+~[bad (en-rule:orr p.keep)]]])
+  =/  task  (pb-mk %task [%o ~] ~ 'agent')
+  ;:  weld
+    (pb-is %proposed (pb-go task (add-rule:orr p p.keep) ~))
+    (pb-is %proposed (pb-go task (drop-rule:orr p id.p.keep) ~))
+    ::  its own id takes it out, and an id nothing has changes nothing
+    (pb-is %approved (pb-go task (drop-rule:orr p 'r-bad') ~))
+    (expect-eq !>(p) !>((drop-rule:orr p 'r-none')))
+    ::  adding a rule under an id replaces it, once
+    (expect-eq !>(2) !>((lent (rules-raw:orr (add-rule:orr p p.keep)))))
+  ==
+++  test-rules-not-a-list-hold
+  =/  p=json  (pb-o ~[['auto' a+~[s+'task']] ['rules' (pb-o ~[['effect' s+'propose'] ['kind' s+'task']])]])
+  ;:  weld
+    (pb-is %proposed (pb-go (pb-mk %task [%o ~] ~ 'agent') p ~))
+    (expect !>(?=(^ (rules-broken:orr p))))
+    (expect !>(?=(~ (rules-broken:orr (pb-o ~[['rules' ~]])))))
+  ==
 --

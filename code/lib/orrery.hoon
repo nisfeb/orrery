@@ -1736,28 +1736,45 @@
 ::  +rules-broken: why the first rule in a policy that does not decode does
 ::  not. +rules-of drops it, which for a propose guard means what it held
 ::  goes unguarded, so +resolve-initial-status holds everything while one
-::  stands, and a policy put with one is refused
+::  stands, and a policy put with one is refused. Rules that are not a
+::  list are none of them read, so they are broken too
 ::
 ++  rules-broken
   |=  policy=json
   ^-  (unit @t)
+  =/  v=json  (gj policy 'rules')
+  ?.  ?=(?(~ [%a *]) v)  `'expected a list'
   =/  rs=(list json)  (ga policy 'rules')
   |-  ^-  (unit @t)
   ?~  rs  ~
   =/  r  (de-rule i.rs ~2000.1.1)
   ?:(?=(%| -.r) `p.r $(rs t.rs))
+::  +rules-raw, +rule-id: the rules as stored, and the id one goes by.
+::  +add-rule and +drop-rule edit these, not +rules-of, so a rule that does
+::  not decode stays, and holds, until it is dropped by its own id
+::
+++  rules-raw
+  |=  policy=json
+  ^-  (list json)
+  =/  v=json  (gj policy 'rules')
+  ?~(v ~ ?:(?=([%a *] v) p.v ~[v]))
+++  rule-id
+  |=  j=json
+  ^-  @t
+  =/  r  (de-rule j ~2000.1.1)
+  ?:(?=(%& -.r) id.p.r (trim-cord (gs j 'id')))
 ++  add-rule
   |=  [policy=json r=standing-rule]
   ^-  json
-  =/  cur=(list standing-rule)  (skip (rules-of policy) |=(x=standing-rule =(id.x id.r)))
-  (set-key ?:(?=([%o *] policy) policy [%o ~]) 'rules' a+(turn [r cur] en-rule))
+  =/  cur=(list json)  (skip (rules-raw policy) |=(j=json =((rule-id j) id.r)))
+  (set-key ?:(?=([%o *] policy) policy [%o ~]) 'rules' a+[(en-rule r) cur])
 ++  drop-rule
   |=  [policy=json id=@ta]
   ^-  json
-  =/  cur=(list standing-rule)  (rules-of policy)
-  =/  kept=(list standing-rule)  (skip cur |=(x=standing-rule =(id.x id)))
+  =/  cur=(list json)  (rules-raw policy)
+  =/  kept=(list json)  (skip cur |=(j=json =((rule-id j) id)))
   ?:  =((lent cur) (lent kept))  policy
-  (set-key ?:(?=([%o *] policy) policy [%o ~]) 'rules' a+(turn kept en-rule))
+  (set-key ?:(?=([%o *] policy) policy [%o ~]) 'rules' a+kept)
 ++  rule-active
   |=  [r=standing-rule open-sits=(set bid) now=@da]
   ^-  ?
