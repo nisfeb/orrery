@@ -1733,18 +1733,48 @@
   |=  j=json
   =/  r  (de-rule j ~2000.1.1)
   ?:(?=(%& -.r) `p.r ~)
+::  +rules-broken: why the first rule in a policy that does not decode does
+::  not. +rules-of drops it, which for a propose guard means what it held
+::  goes unguarded, so +resolve-initial-status holds everything while one
+::  stands, and a policy put with one is refused. Rules that are not a
+::  list are none of them read, so they are broken too
+::
+++  rules-broken
+  |=  policy=json
+  ^-  (unit @t)
+  =/  v=json  (gj policy 'rules')
+  ?.  ?=(?(~ [%a *]) v)  `'expected a list'
+  =/  rs=(list json)  (ga policy 'rules')
+  |-  ^-  (unit @t)
+  ?~  rs  ~
+  =/  r  (de-rule i.rs ~2000.1.1)
+  ?:(?=(%| -.r) `p.r $(rs t.rs))
+::  +rules-raw, +rule-id: the rules as stored, and the id one goes by.
+::  +add-rule and +drop-rule edit these, not +rules-of, so a rule that does
+::  not decode stays, and holds, until it is dropped by its own id
+::
+++  rules-raw
+  |=  policy=json
+  ^-  (list json)
+  =/  v=json  (gj policy 'rules')
+  ?~(v ~ ?:(?=([%a *] v) p.v ~[v]))
+++  rule-id
+  |=  j=json
+  ^-  @t
+  =/  r  (de-rule j ~2000.1.1)
+  ?:(?=(%& -.r) id.p.r (trim-cord (gs j 'id')))
 ++  add-rule
   |=  [policy=json r=standing-rule]
   ^-  json
-  =/  cur=(list standing-rule)  (skip (rules-of policy) |=(x=standing-rule =(id.x id.r)))
-  (set-key ?:(?=([%o *] policy) policy [%o ~]) 'rules' a+(turn [r cur] en-rule))
+  =/  cur=(list json)  (skip (rules-raw policy) |=(j=json =((rule-id j) id.r)))
+  (set-key ?:(?=([%o *] policy) policy [%o ~]) 'rules' a+[(en-rule r) cur])
 ++  drop-rule
   |=  [policy=json id=@ta]
   ^-  json
-  =/  cur=(list standing-rule)  (rules-of policy)
-  =/  kept=(list standing-rule)  (skip cur |=(x=standing-rule =(id.x id)))
+  =/  cur=(list json)  (rules-raw policy)
+  =/  kept=(list json)  (skip cur |=(j=json =((rule-id j) id)))
   ?:  =((lent cur) (lent kept))  policy
-  (set-key ?:(?=([%o *] policy) policy [%o ~]) 'rules' a+(turn kept en-rule))
+  (set-key ?:(?=([%o *] policy) policy [%o ~]) 'rules' a+kept)
 ++  rule-active
   |=  [r=standing-rule open-sits=(set bid) now=@da]
   ^-  ?
@@ -1752,6 +1782,17 @@
   ::  H3: a missing, pruned, deleted, merged or closed situation deactivates the rule
   ?:  &(?=(^ when-closed.r) !(~(has in open-sits) u.when-closed.r))  |
   &
+::  +rule-live: whether a rule is in force. A propose guard on a situation
+::  that is missing (deleted, merged, pruned) stays, since a guard that
+::  lapses unseen lets through what it held; only a closed situation, or
+::  the guard's own until, lets it go
+::
+++  rule-live
+  |=  [r=standing-rule open-sits=(set bid) closed-sits=(set bid) now=@da]
+  ^-  ?
+  ?.  &(?=(%propose effect.r) ?=(^ when-closed.r))  (rule-active r open-sits now)
+  ?:  &(?=(^ until.r) (gte now u.until.r))  |
+  !(~(has in closed-sits) u.when-closed.r)
 ++  rule-matches
   |=  [r=standing-rule a=action spheres=(set @t)]
   ^-  ?
@@ -1761,9 +1802,20 @@
   ?:  &(?=(^ to.r) !=(u.to.r (gs payload.a 'to')))  |
   ::  H1: a message targeting a channel cannot be auto-approved by a rule that does not name that channel
   =/  ch=@t  (trim-cord (gs payload.a 'channel'))
-  =/  via=@t  (trim-cord (gs payload.a 'via'))
-  ?:  ?&(?=(%approve effect.r) =(%message kind.a) !=('' ch) !=(`ch channel.r))  |
-  ?:  &(?=(^ channel.r) !=(u.channel.r ch) !=(u.channel.r via))  |
+  =/  via=@t  (lower (trim-cord (gs payload.a 'via')))
+  ::  the channel a message goes out by is its via (chat, telegram or mail);
+  ::  its channel is only a chat group. An approve rule must name each one
+  ::  the message carries, a chat DM naming none
+  =/  hop=@t  ?:(|(=('' via) =('chat' via)) '' via)
+  ?:  ?&  ?=(%approve effect.r)  =(%message kind.a)
+          |(&(!=('' ch) !=(`ch channel.r)) &(!=('' hop) !=(`hop (bind channel.r lower))))
+      ==
+    |
+  ::  a telegram or mail message to a person with a ship is filed via chat
+  ::  (+route-message), so a guard on chat holds it before that is known
+  =/  may-reroute=?
+    &(?=(%propose effect.r) =(%message kind.a) |(=('telegram' via) =('mail' via)))
+  ?:  &(?=(^ channel.r) !=(u.channel.r ch) !=((lower u.channel.r) via) !&(may-reroute =('chat' (lower u.channel.r))))  |
   ?:  &(?=(^ by.r) !=(u.by.r by.a))  |
   &
 ++  is-quiet-action
@@ -1785,22 +1837,36 @@
   ::  hard safety rails: never auto-approve merge/delete, crossing, foreign, ship-signed,
   ::  or facts/corrections touching share/address/sphere/twin/sensitive attributes (H2)
   ?:  |(=('merge' `@t`kind.a) =('delete' `@t`kind.a))  %proposed
+  ::  the real deletion is a calendar action in mode cancel, which removes
+  ::  the event, so it is held like a delete
+  ?:  &(=(%calendar kind.a) =('cancel' (lower (trim-cord (gs payload.a 'mode')))))  %proposed
   ?:  ?&(|(=(%fact kind.a) =(%correct kind.a)) (protected-fact-attr (trim-cord (gs payload.a 'attr')) policy))
     %proposed
   ?:  ?=(^ (act-twin a))  %proposed
   ?:  =(foreign-todo-by by.a)  %proposed
   ?:  ?=(^ (slaw %p by.a))  %proposed
   ?:  (own-todo a)  %approved
+  ::  a rule that does not decode may have been a guard: hold all
+  ?:  ?=(^ (rules-broken policy))  %proposed
   =/  rs=(list standing-rule)  (rules-of policy)
   ?~  rs  (initial-status kind.a (auto-of policy))
+  =/  sits  (situations all multi now)
   =/  open-sits=(set bid)
     %-  sy
-    %+  murn  (situations all multi now)
+    %+  murn  sits
     |=  [id=bid w=(map @t (list row))]
     ^-  (unit bid)
     ?:((is-closed w) ~ `id)
-  =/  spheres=(set @t)
-    %+  roll  ~(tap in about.a)
+  =/  closed-sits=(set bid)
+    %-  sy
+    %+  murn  sits
+    |=  [id=bid w=(map @t (list row))]
+    ^-  (unit bid)
+    ?:((is-closed w) `id ~)
+  =/  spheres-of
+    |=  ids=(list bid)
+    ^-  (set @t)
+    %+  roll  ids
     |=  [id=bid acc=(set @t)]
     ^-  (set @t)
     =/  l=(unit loaded)  (loaded-of all id)
@@ -1812,9 +1878,26 @@
     %+  roll  sr
     |=  [r=row s=_acc]
     (~(put in s) (ref-or-text value.obs.r))
+  =/  spheres=(set @t)  (spheres-of ~(tap in about.a))
+  ::  a propose guard also sees the spheres of whom the action is to or of
+  ::  (a message to a person, a fact about one, a close of a situation), and
+  ::  reads those as what it is about, so an empty about does not slip past
+  ::  a sphere guard or an about guard
+  =/  named=(list bid)
+    %+  murn  `(list @t)`~['to' 'subject' 'situation']
+    |=  k=@t
+    ^-  (unit bid)
+    =/  b=@t  (trim-cord (gs payload.a k))
+    ?~(`(unit [@tas @ta])`(parse-bid b) ~ `b)
+  =/  guard-spheres=(set @t)  (~(uni in spheres) (spheres-of named))
+  =/  guarded=action  a(about (~(uni in about.a) (sy named)))
   =/  hits=(list standing-rule)
     %+  skim  `(list standing-rule)`rs
-    |=(r=standing-rule &((rule-active r open-sits now) (rule-matches r a spheres)))
+    |=  r=standing-rule
+    ?&  (rule-live r open-sits closed-sits now)
+        ?:  ?=(%propose effect.r)  (rule-matches r guarded guard-spheres)
+        (rule-matches r a spheres)
+    ==
   ::  M11: any matching propose guard overrides a broader approve rule
   ?^  hits
     ?:((lien `(list standing-rule)`hits |=(r=standing-rule ?=(%propose effect.r))) %proposed %approved)
@@ -3184,6 +3267,14 @@
       'reconcile'  'retire'  'browsing'  'telegram'  'chat'  'mail'  'web'
       'watch'  'chain'  'template'  'dump'  'reins'
   ==
+::  +by-reserved: whether a name is one the ship signs its own writes with,
+::  that a caller may not file an action as: own-todo reads by calendar as
+::  the owner's own todo and approves it, whatever the policy says
+::
+++  by-reserved
+  |=  who=@t
+  ^-  ?
+  |((~(has in reserved-by) (trim-cord who)) (ship-alias who) (owner-prefix who))
 ++  action-in-scope  |=([s=scope k=@tas] ^-(? (~(has in actions.s) k)))
 ::  +de-client, +en-client-row, +en-client-view: a stored row (with the
 ::  salt and the hash) and what the owner sees of it (without them). A
@@ -15405,7 +15496,7 @@
   =/  who=@t  (gs jon 'by')
   =?  who  =('' who)  name
   ?:  (gth (met 3 who) max-by)  [%| 'writes as (by): 64 bytes at most, and the name stands in when it is blank']
-  ?:  |((~(has in reserved-by) who) (ship-alias who) (owner-prefix who))
+  ?:  (by-reserved who)
     [%| 'writes as (by): that name is one the ship signs its own writes with']
   =/  sc  (de-scope (gj jon 'scope'))
   ?:  ?=(%| -.sc)  [%| p.sc]

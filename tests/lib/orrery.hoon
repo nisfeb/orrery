@@ -2306,6 +2306,108 @@
     (expect-eq !>(`0) !>((gn:orr (gj:orr step2 'payload') 'depends_on_step')))
     (expect !>((lien export-docs:orr |=([k=@ta *] =(k %'templates.json')))))
   ==
+::  the edges of the standing rules that decide a status with no owner
+::  in the loop (mutation run, resolve-initial-status and its helpers)
+++  test-resolve-rule-edges
+  =/  at=@da  t0
+  =/  ob
+    |=  [id=@t attr=@t v=json]
+    ^-  row:orr
+    [(rap 3 id '-' attr ~) [id attr v at ~ 90 ['user' ''] 'owner' at | '']]
+  =/  sit-open=loaded:orr
+    :+  'situation/trip'  [%situation 'Trip' ~ at ~]
+    ~[(ob 'situation/trip' 'status' s+'open')]
+  =/  all=(list loaded:orr)  ~[sit-open]
+  =/  rule
+    |=  kvs=(list [@t json])
+    ^-  json
+    =/  r  (de-rule:orr (pairs:enjs:format kvs) at)
+    ?:(?=(%& -.r) (add-rule:orr [%o ~] p.r) [%o ~])
+  =/  with-auto
+    |=  [pol=json kinds=(list @t)]
+    ^-  json
+    ?>  ?=([%o *] pol)
+    [%o (~(put by p.pol) 'auto' a+(turn kinds |=(k=@t s+k)))]
+  =/  mk
+    |=  [kind=@tas payload=json]
+    ^-  action:orr
+    [kind 'T' payload (sy ~['situation/trip']) ~ 'agent' at %proposed '' ~]
+  =/  task=action:orr  (mk %task [%o ~])
+  =/  task-ch=action:orr  (mk %task (pairs:enjs:format ~[['channel' s+'telegram']]))
+  =/  msg-ch=action:orr  (mk %message (pairs:enjs:format ~[['to' s+'person/alice'] ['channel' s+'telegram']]))
+  ::  an approve rule with a time limit holds until that very second
+  =/  pol-until  (rule ~[['effect' s+'approve'] ['kind' s+'task'] ['until' s+(en-iso:orr (add at ~h1))]])
+  ::  a rule that lasts until a situation closes holds while it is open
+  =/  pol-wc  (rule ~[['effect' s+'approve'] ['kind' s+'task'] ['about' s+'situation/trip'] ['until' s+'when-closed']])
+  ::  a propose rule without a channel still takes a message with one
+  =/  pol-prop
+    %+  with-auto
+      (rule ~[['effect' s+'propose'] ['kind' s+'message'] ['to' s+'person/alice']])
+    ~['message']
+  ::  the channel guard is for messages only
+  =/  pol-task  (rule ~[['effect' s+'approve'] ['kind' s+'task']])
+  ;:  weld
+    (expect-eq !>(%approved) !>((resolve-initial-status:orr task pol-until all ~ (sub (add at ~h1) ~s1))))
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr task pol-until all ~ (add at ~h1))))
+    (expect-eq !>(%approved) !>((resolve-initial-status:orr task pol-wc all ~ (add at ~m1))))
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr msg-ch pol-prop all ~ (add at ~m1))))
+    (expect-eq !>(%approved) !>((resolve-initial-status:orr task-ch pol-task all ~ (add at ~m1))))
+  ==
+::  the hard rails of resolve-initial-status, one at a time: each must
+::  hold with the policy as loose as it can be made
+++  test-resolve-rails-alone
+  =/  at=@da  t0
+  =/  all=(list loaded:orr)  ~
+  =/  loose=json
+    %-  pairs:enjs:format
+    :~  ['auto' a+~[s+'merge' s+'delete' s+'fact' s+'correct' s+'task']]
+        ['sensitive' a+~[s+'secret']]
+    ==
+  =/  with-rule
+    |=  [pol=json r=json]
+    ^-  json
+    =/  e  (de-rule:orr r at)
+    ?:(?=(%& -.e) (add-rule:orr pol p.e) pol)
+  =/  any-agent=json
+    (with-rule loose (pairs:enjs:format ~[['effect' s+'approve'] ['by' s+'agent']]))
+  =/  mk
+    |=  [kind=@tas payload=json]
+    ^-  action:orr
+    [kind 'T' payload (sy ~['person/alice']) ~ 'agent' at %proposed '' ~]
+  =/  at-attr
+    |=  attr=@t
+    (pairs:enjs:format ~[['subject' s+'person/alice'] ['attr' s+attr] ['value' s+'v']])
+  ;:  weld
+    ::  merge and delete stay proposed under an auto list and a rule that names no kind
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr (mk %merge [%o ~]) loose all ~ at)))
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr (mk %delete [%o ~]) loose all ~ at)))
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr (mk %merge [%o ~]) any-agent all ~ at)))
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr (mk %delete [%o ~]) any-agent all ~ at)))
+    ::  a correction on a protected attribute, as a fact, stays proposed
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr (mk %correct (at-attr 'sphere')) loose all ~ at)))
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr (mk %fact (at-attr 'sphere')) loose all ~ at)))
+    (expect-eq !>(%approved) !>((resolve-initial-status:orr (mk %correct (at-attr 'note')) loose all ~ at)))
+    ::  the attribute test is for facts and corrections only
+    (expect-eq !>(%approved) !>((resolve-initial-status:orr (mk %task (at-attr 'sphere')) loose all ~ at)))
+  ==
+::  a twin id that is blank names no twin, with a good ship beside it
+++  test-act-twin-blank-id
+  =/  at=@da  t0
+  =/  mk
+    |=  tw=json
+    ^-  action:orr
+    [%task 'T' (pairs:enjs:format ~[['twin' tw]]) (sy ~['person/alice']) ~ 'agent' at %proposed '' ~]
+  =/  both=json  (pairs:enjs:format ~[['ship' s+'~zod'] ['id' s+'a1']])
+  =/  no-id=json  (pairs:enjs:format ~[['ship' s+'~zod'] ['id' s+'']])
+  =/  no-ship=json  (pairs:enjs:format ~[['ship' s+'zod'] ['id' s+'a1']])
+  =/  pol=json  (pairs:enjs:format ~[['auto' a+~[s+'task']]])
+  ;:  weld
+    (expect-eq !>(`(unit [@p @ta])``[~zod `@ta`'a1']) !>((act-twin:orr (mk both))))
+    (expect-eq !>(`(unit [@p @ta])`~) !>((act-twin:orr (mk no-id))))
+    (expect-eq !>(`(unit [@p @ta])`~) !>((act-twin:orr (mk no-ship))))
+    (expect-eq !>(%proposed) !>((resolve-initial-status:orr (mk both) pol ~ ~ at)))
+    (expect-eq !>(%approved) !>((resolve-initial-status:orr (mk no-id) pol ~ ~ at)))
+  ==
 ++  test-claude-review-regressions
   =/  at=@da  t0
   =/  ob
@@ -2696,5 +2798,218 @@
     ::  excluded from export-docs and share-docs
     (expect !>(!(lien export-docs:orr |=([k=@ta *] =(k %'owners.json')))))
     (expect !>(!(lien share-docs:orr |=(k=@ta =(k %'owners.json')))))
+  ==
+::  ==  status rails: a rule must not loosen what the owner's policy means
+::
+::    pb-* arms are helpers for the tests below, which call
+::    resolve-initial-status the way the nexus does.
+::
+++  pb-o  pairs:enjs:format
+++  pb-mk
+  |=  [kind=@tas payload=json about=(list @t) by=@t]
+  ^-  action:orr
+  [kind 'T' payload (sy about) ~ by t0 %proposed '' ~]
+++  pb-pol
+  |=  rs=(list (list [@t json]))
+  ^-  json
+  =/  p=json  [%o ~]
+  |-  ^-  json
+  ?~  rs  p
+  =/  e  (de-rule:orr (pb-o i.rs) t0)
+  ?>  ?=(%& -.e)
+  $(rs t.rs, p (add-rule:orr p p.e))
+++  pb-row
+  |=  [id=@t attr=@t v=json]
+  ^-  row:orr
+  [(rap 3 id '-' attr ~) [id attr v t0 ~ 90 ['user' ''] 'owner' t0 | '']]
+++  pb-go
+  |=  [a=action:orr p=json all=(list loaded:orr)]
+  ^-  @tas
+  (resolve-initial-status:orr a p all ~ (add t0 ~m1))
+++  pb-is  |=([want=@tas got=@tas] (expect-eq !>(want) !>(got)))
+++  pb-appr-msg  ^-  (list [@t json])  ~[['effect' s+'approve'] ['kind' s+'message'] ['to' s+'person/alice']]
+++  pb-appr-tg   ^-  (list [@t json])  (snoc pb-appr-msg ['channel' s+'telegram'])
+++  pb-msg
+  |=  ps=(list [@t json])
+  (pb-mk %message (pb-o (weld `(list [@t json])`~[['to' s+'person/alice'] ['text' s+'hi']] ps)) ~['person/alice'] 'agent')
+::  bug 1: the guard reads the via a message is sent by, not only channel
+++  test-status-via-unnamed-telegram
+  (pb-is %proposed (pb-go (pb-msg ~[['via' s+'telegram']]) (pb-pol ~[pb-appr-msg]) ~))
+++  test-status-via-unnamed-mail
+  (pb-is %proposed (pb-go (pb-msg ~[['via' s+'mail']]) (pb-pol ~[pb-appr-msg]) ~))
+++  test-status-via-named-by-rule
+  ;:  weld
+    (pb-is %approved (pb-go (pb-msg ~[['via' s+'telegram']]) (pb-pol ~[pb-appr-tg]) ~))
+    ::  a chat DM, or no via at all, is what an unnamed rule means to approve
+    (pb-is %approved (pb-go (pb-msg ~[['via' s+'chat']]) (pb-pol ~[pb-appr-msg]) ~))
+    (pb-is %approved (pb-go (pb-msg ~) (pb-pol ~[pb-appr-msg]) ~))
+  ==
+++  test-status-channel-telegram-via-mail
+  (pb-is %proposed (pb-go (pb-msg ~[['channel' s+'telegram'] ['via' s+'mail']]) (pb-pol ~[pb-appr-tg]) ~))
+::  bug 2: a calendar cancel removes an event, so no rule or auto list approves it
+++  pb-cancel  (pb-mk %calendar (pb-o ~[['mode' s+'cancel'] ['event' s+'e1']]) ~ 'agent')
+++  test-status-calendar-cancel-held
+  ;:  weld
+    (pb-is %proposed (pb-go pb-cancel (pb-pol ~[~[['effect' s+'approve'] ['kind' s+'calendar']]]) ~))
+    (pb-is %proposed (pb-go pb-cancel (pb-o ~[['auto' a+~[s+'calendar']]]) ~))
+    (pb-is %proposed (pb-go (pb-mk %calendar (pb-o ~[['mode' s+' Cancel ']]) ~ 'agent') (pb-pol ~[~[['effect' s+'approve'] ['by' s+'agent']]]) ~))
+    ::  adding one still goes by the rule
+    (pb-is %approved (pb-go (pb-mk %calendar (pb-o ~[['mode' s+'add'] ['title' s+'x']]) ~ 'agent') (pb-pol ~[~[['effect' s+'approve'] ['kind' s+'calendar']]]) ~))
+  ==
+::  bug 3: a propose guard that does not match, lapses or is dropped lets the action through
+++  pb-guard-tg  ~[['effect' s+'propose'] ['channel' s+'telegram']]
+++  pb-approve-agent  ~[['effect' s+'approve'] ['by' s+'agent']]
+++  test-status-guard-via-case
+  ;:  weld
+    (pb-is %proposed (pb-go (pb-msg ~[['via' s+'Telegram']]) (pb-pol ~[pb-approve-agent pb-guard-tg]) ~))
+    (pb-is %proposed (pb-go (pb-msg ~[['via' s+' TELEGRAM ']]) (pb-pol ~[pb-approve-agent pb-guard-tg]) ~))
+    ::  an approve rule naming the channel in another case still approves
+    (pb-is %approved (pb-go (pb-msg ~[['via' s+'Telegram']]) (pb-pol ~[pb-appr-tg]) ~))
+  ==
+++  test-status-guard-when-closed-missing-situation
+  =/  ghost  ~[['effect' s+'propose'] ['kind' s+'task'] ['until' s+'when-closed'] ['situation' s+'situation/gone']]
+  =/  appr   ~[['effect' s+'approve'] ['kind' s+'task']]
+  ;:  weld
+    (pb-is %proposed (pb-go (pb-mk %task [%o ~] ~ 'agent') (pb-pol ~[appr ghost]) ~))
+  ==
+++  test-status-guard-when-closed-closed-situation
+  =/  sit=loaded:orr
+    ['situation/s1' [%situation 'S' ~ t0 ~] ~[(pb-row 'situation/s1' 'status' s+'closed')]]
+  =/  g=(list [@t json])  ~[['effect' s+'propose'] ['kind' s+'task'] ['until' s+'when-closed'] ['situation' s+'situation/s1']]
+  =/  appr=(list [@t json])  ~[['effect' s+'approve'] ['kind' s+'task']]
+  =/  open=loaded:orr
+    ['situation/s1' [%situation 'S' ~ t0 ~] ~[(pb-row 'situation/s1' 'status' s+'open')]]
+  ;:  weld
+    ::  a closed situation lets its guard go, an open one holds it
+    (pb-is %approved (pb-go (pb-mk %task [%o ~] ~ 'agent') (pb-pol ~[appr g]) ~[sit]))
+    (pb-is %proposed (pb-go (pb-mk %task [%o ~] ~ 'agent') (pb-pol ~[appr g]) ~[open]))
+  ==
+++  test-status-malformed-rule-holds
+  =/  p=json  (pb-o ~[['auto' a+~[s+'task']] ['rules' a+~[(pb-o ~[['effect' s+'propose'] ['kind' s+'task'] ['note' s+'x']])]]])
+  ;:  weld
+    (pb-is %proposed (pb-go (pb-mk %task [%o ~] ~ 'agent') p ~))
+    (expect !>(?=(^ (rules-broken:orr p))))
+    (expect !>(?=(~ (rules-broken:orr (pb-pol ~[pb-approve-agent])))))
+    (expect !>(?=(~ (rules-broken:orr [%o ~]))))
+  ==
+++  test-status-sphere-guard-empty-about
+  =/  alice=loaded:orr  ['person/alice' [%person 'Alice' ~ t0 ~] ~[(pb-row 'person/alice' 'sphere' (pb-o ~[['ref' s+'sphere/work']]))]]
+  =/  p=json  (pb-pol ~[~[['effect' s+'approve'] ['kind' s+'message']] ~[['effect' s+'propose'] ['sphere' s+'work']]])
+  ;:  weld
+    (pb-is %proposed (pb-go (pb-mk %message (pb-o ~[['to' s+'person/alice'] ['via' s+'chat']]) ~ 'agent') p ~[alice]))
+    ::  a person outside the sphere is not guarded
+    (pb-is %approved (pb-go (pb-mk %message (pb-o ~[['to' s+'person/bob'] ['via' s+'chat']]) ~ 'agent') p ~[alice]))
+  ==
+::  bug 4: status is read off a message after the channel rule rewrites its via
+++  test-status-rerouted-to-guarded-chat
+  =/  a  (pb-msg ~[['via' s+'telegram']])
+  =/  p  (pb-pol ~[~[['effect' s+'approve'] ['by' s+'agent']] ~[['effect' s+'propose'] ['channel' s+'chat']]])
+  =/  after  a:(route-message:orr a '~zod')
+  ;:  weld
+    (pb-is %proposed (pb-go after p ~))
+    ::  and before the rewrite is known, it is held too
+    (pb-is %proposed (pb-go a p ~))
+    ::  a guard on mail does not hold a message already sent by chat
+    (pb-is %approved (pb-go after (pb-pol ~[~[['effect' s+'approve'] ['by' s+'agent']] ~[['effect' s+'propose'] ['channel' s+'mail']]]) ~))
+  ==
+::  bug 5: a caller's by may not be a name the ship signs its own writes with
+++  test-by-reserved
+  ;:  weld
+    (expect !>((by-reserved:orr 'calendar')))
+    (expect !>((by-reserved:orr ' calendar ')))
+    (expect !>((by-reserved:orr 'owner')))
+    (expect !>((by-reserved:orr 'owner/x')))
+    (expect !>((by-reserved:orr '~zod')))
+    (expect !>(!(by-reserved:orr 'mcp')))
+    (expect !>(!(by-reserved:orr 'claude-session')))
+  ==
+::  the mirror's own todo stays approved, and a reserved by is the only way to it
+++  test-status-own-todo
+  =/  todo  (pb-o ~[['todo' s+'x']])
+  ;:  weld
+    (pb-is %approved (pb-go (pb-mk %task todo ~['person/alice'] 'calendar') (pb-o ~) ~))
+    (pb-is %proposed (pb-go (pb-mk %task todo ~['person/alice'] 'mcp') (pb-o ~) ~))
+  ==
+::  rails that could be deleted with every test still passing
+++  test-status-foreign-todo-held
+  =/  todo  (pb-o ~[['todo' s+'x']])
+  ;:  weld
+    (pb-is %proposed (pb-go (pb-mk %task todo ~ foreign-todo-by:orr) (pb-o ~[['auto' a+~[s+'task']]]) ~))
+    (pb-is %proposed (pb-go (pb-mk %task todo ~ foreign-todo-by:orr) (pb-pol ~[~[['effect' s+'approve'] ['kind' s+'task']]]) ~))
+  ==
+++  test-status-ship-signed-held
+  ;:  weld
+    (pb-is %proposed (pb-go (pb-mk %task [%o ~] ~ '~sampel-palnet') (pb-o ~[['auto' a+~[s+'task']]]) ~))
+    (pb-is %proposed (pb-go (pb-mk %task [%o ~] ~ '~sampel-palnet') (pb-pol ~[~[['effect' s+'approve'] ['kind' s+'task']]]) ~))
+    (pb-is %approved (pb-go (pb-mk %task [%o ~] ~ 'agent') (pb-o ~[['auto' a+~[s+'task']]]) ~))
+  ==
+++  test-status-padded-attr-held
+  ;:  weld
+    (pb-is %proposed (pb-go (pb-mk %fact (pb-o ~[['attr' s+' sphere ']]) ~ 'agent') (pb-o ~[['auto' a+~[s+'fact']]]) ~))
+    (pb-is %proposed (pb-go (pb-mk %correct (pb-o ~[['attr' s+' shared-with']]) ~ 'agent') (pb-pol ~[~[['effect' s+'approve'] ['kind' s+'correct']]]) ~))
+  ==
+++  test-en-rule-keeps-by-and-sphere
+  =/  e  (de-rule:orr (pb-o ~[['effect' s+'propose'] ['by' s+'agent'] ['sphere' s+'sphere/work']]) t0)
+  ?>  ?=(%& -.e)
+  =/  back  (de-rule:orr (en-rule:orr p.e) t0)
+  ?>  ?=(%& -.back)
+  ;:  weld
+    (expect-eq !>(`(unit @t)`[~ 'agent']) !>(by.p.back))
+    (expect-eq !>(`(unit @t)`[~ 'sphere/work']) !>(sphere.p.back))
+    (expect-eq !>(p.e) !>(p.back))
+  ==
+++  test-add-rule-puts-the-new-guard-first
+  =/  pol  (pb-pol ~[~[['effect' s+'approve'] ['kind' s+'task'] ['id' s+'r-old']] ~[['effect' s+'propose'] ['kind' s+'task'] ['id' s+'r-guard']]])
+  ;:  weld
+    (expect-eq !>(`(list @ta)`~['r-guard' 'r-old']) !>((turn (rules-of:orr pol) |=(r=standing-rule:orr id.r))))
+    ::  and the guard wins wherever it sits
+    (pb-is %proposed (pb-go (pb-mk %task [%o ~] ~ 'agent') pol ~))
+  ==
+++  pb-de  |=(j=json (de-rule:orr j t0))
+++  test-de-rule-refuses-approve-merge-and-delete
+  =/  a-del  (pb-de (pb-o ~[['effect' s+'approve'] ['kind' s+'delete']]))
+  =/  a-mrg  (pb-de (pb-o ~[['effect' s+'approve'] ['kind' s+'merge']]))
+  ::  a propose guard on delete is the owner's to write
+  =/  p-del  (pb-de (pb-o ~[['effect' s+'propose'] ['kind' s+'delete']]))
+  ;:  weld
+    (expect !>(?=(%| -.a-del)))
+    (expect !>(?=(%| -.a-mrg)))
+    (expect !>(?=(%& -.p-del)))
+  ==
+::  a rule that does not decode stays, and holds, through an edit of another
+++  test-malformed-rule-outlives-rule-edits
+  =/  keep  (pb-de (pb-o ~[['effect' s+'approve'] ['kind' s+'note']]))
+  ?>  ?=(%& -.keep)
+  =/  bad=json  (pb-o ~[['id' s+'r-bad'] ['effect' s+'propose'] ['kind' s+'task'] ['note' s+'x']])
+  =/  p=json  (pb-o ~[['auto' a+~[s+'task']] ['rules' a+~[bad (en-rule:orr p.keep)]]])
+  =/  task  (pb-mk %task [%o ~] ~ 'agent')
+  ;:  weld
+    (pb-is %proposed (pb-go task (add-rule:orr p p.keep) ~))
+    (pb-is %proposed (pb-go task (drop-rule:orr p id.p.keep) ~))
+    ::  its own id takes it out, and an id nothing has changes nothing
+    (pb-is %approved (pb-go task (drop-rule:orr p 'r-bad') ~))
+    (expect-eq !>(p) !>((drop-rule:orr p 'r-none')))
+    ::  adding a rule under an id replaces it, once
+    (expect-eq !>(2) !>((lent (rules-raw:orr (add-rule:orr p p.keep)))))
+  ==
+++  test-rules-not-a-list-hold
+  =/  p=json  (pb-o ~[['auto' a+~[s+'task']] ['rules' (pb-o ~[['effect' s+'propose'] ['kind' s+'task']])]])
+  ;:  weld
+    (pb-is %proposed (pb-go (pb-mk %task [%o ~] ~ 'agent') p ~))
+    (expect !>(?=(^ (rules-broken:orr p))))
+    (expect !>(?=(~ (rules-broken:orr (pb-o ~[['rules' ~]])))))
+  ==
+::  the page's own guard is on about, and a message names its person in to
+++  test-status-about-guard-empty-about
+  =/  g=(list [@t json])  ~[['effect' s+'propose'] ['about' s+'person/alice']]
+  =/  p  (pb-pol ~[~[['effect' s+'approve'] ['by' s+'agent']] g])
+  ;:  weld
+    (pb-is %proposed (pb-go (pb-mk %message (pb-o ~[['to' s+'person/alice'] ['via' s+'chat']]) ~ 'agent') p ~))
+    (pb-is %proposed (pb-go (pb-mk %fact (pb-o ~[['subject' s+'person/alice'] ['attr' s+'mood']]) ~ 'agent') p ~))
+    (pb-is %proposed (pb-go (pb-mk %resolve (pb-o ~[['situation' s+'person/alice']]) ~ 'agent') p ~))
+    (pb-is %approved (pb-go (pb-mk %message (pb-o ~[['to' s+'person/bob'] ['via' s+'chat']]) ~ 'agent') p ~))
+    ::  an approve rule still means the about that was given
+    %+  pb-is  %proposed
+    (pb-go (pb-mk %message (pb-o ~[['to' s+'person/alice'] ['via' s+'chat']]) ~ 'agent') (pb-pol ~[~[['effect' s+'approve'] ['about' s+'person/alice']]]) ~)
   ==
 --
