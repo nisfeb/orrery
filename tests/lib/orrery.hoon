@@ -2856,4 +2856,48 @@
     ::  adding one still goes by the rule
     (pb-is %approved (pb-go (pb-mk %calendar (pb-o ~[['mode' s+'add'] ['title' s+'x']]) ~ 'agent') (pb-pol ~[~[['effect' s+'approve'] ['kind' s+'calendar']]]) ~))
   ==
+::  bug 3: a propose guard that does not match, lapses or is dropped lets the action through
+++  pb-guard-tg  ~[['effect' s+'propose'] ['channel' s+'telegram']]
+++  pb-approve-agent  ~[['effect' s+'approve'] ['by' s+'agent']]
+++  test-status-guard-via-case
+  ;:  weld
+    (pb-is %proposed (pb-go (pb-msg ~[['via' s+'Telegram']]) (pb-pol ~[pb-approve-agent pb-guard-tg]) ~))
+    (pb-is %proposed (pb-go (pb-msg ~[['via' s+' TELEGRAM ']]) (pb-pol ~[pb-approve-agent pb-guard-tg]) ~))
+    ::  an approve rule naming the channel in another case still approves
+    (pb-is %approved (pb-go (pb-msg ~[['via' s+'Telegram']]) (pb-pol ~[pb-appr-tg]) ~))
+  ==
+++  test-status-guard-when-closed-missing-situation
+  =/  ghost  ~[['effect' s+'propose'] ['kind' s+'task'] ['until' s+'when-closed'] ['situation' s+'situation/gone']]
+  =/  appr   ~[['effect' s+'approve'] ['kind' s+'task']]
+  ;:  weld
+    (pb-is %proposed (pb-go (pb-mk %task [%o ~] ~ 'agent') (pb-pol ~[appr ghost]) ~))
+  ==
+++  test-status-guard-when-closed-closed-situation
+  =/  sit=loaded:orr
+    ['situation/s1' [%situation 'S' ~ t0 ~] ~[(pb-row 'situation/s1' 'status' s+'closed')]]
+  =/  g=(list [@t json])  ~[['effect' s+'propose'] ['kind' s+'task'] ['until' s+'when-closed'] ['situation' s+'situation/s1']]
+  =/  appr=(list [@t json])  ~[['effect' s+'approve'] ['kind' s+'task']]
+  =/  open=loaded:orr
+    ['situation/s1' [%situation 'S' ~ t0 ~] ~[(pb-row 'situation/s1' 'status' s+'open')]]
+  ;:  weld
+    ::  a closed situation lets its guard go, an open one holds it
+    (pb-is %approved (pb-go (pb-mk %task [%o ~] ~ 'agent') (pb-pol ~[appr g]) ~[sit]))
+    (pb-is %proposed (pb-go (pb-mk %task [%o ~] ~ 'agent') (pb-pol ~[appr g]) ~[open]))
+  ==
+++  test-status-malformed-rule-holds
+  =/  p=json  (pb-o ~[['auto' a+~[s+'task']] ['rules' a+~[(pb-o ~[['effect' s+'propose'] ['kind' s+'task'] ['note' s+'x']])]]])
+  ;:  weld
+    (pb-is %proposed (pb-go (pb-mk %task [%o ~] ~ 'agent') p ~))
+    (expect !>(?=(^ (rules-broken:orr p))))
+    (expect !>(?=(~ (rules-broken:orr (pb-pol ~[pb-approve-agent])))))
+    (expect !>(?=(~ (rules-broken:orr [%o ~]))))
+  ==
+++  test-status-sphere-guard-empty-about
+  =/  alice=loaded:orr  ['person/alice' [%person 'Alice' ~ t0 ~] ~[(pb-row 'person/alice' 'sphere' (pb-o ~[['ref' s+'sphere/work']]))]]
+  =/  p=json  (pb-pol ~[~[['effect' s+'approve'] ['kind' s+'message']] ~[['effect' s+'propose'] ['sphere' s+'work']]])
+  ;:  weld
+    (pb-is %proposed (pb-go (pb-mk %message (pb-o ~[['to' s+'person/alice'] ['via' s+'chat']]) ~ 'agent') p ~[alice]))
+    ::  a person outside the sphere is not guarded
+    (pb-is %approved (pb-go (pb-mk %message (pb-o ~[['to' s+'person/bob'] ['via' s+'chat']]) ~ 'agent') p ~[alice]))
+  ==
 --

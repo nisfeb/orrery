@@ -2820,6 +2820,8 @@
   ^-  form:m
   =/  doc=json  (gj:orr jon 'doc')
   ?.  ?=([%o *] doc)  (refuse op 'doc: an object is required')
+  =/  broken=(unit @t)  ?.(=('set-policy' op) ~ (rules-broken:orr doc))
+  ?^  broken  (refuse op (cat 3 'rules: ' u.broken))
   ;<  cur=json  bind:m  (read-json (rf 0 / name))
   ?:  =(cur doc)  (note-then-no op 'unchanged')
   ;<  ~  bind:m  (over:io (rf 0 / name) [[/ %json] doc])
@@ -3941,6 +3943,10 @@
   ?.  ?=([%o *] jon)  (send-err eyre-id 400 'a JSON object is required')
   =/  bad=(unit @t)  (cred-refusal:orr op p.jon)
   ?^  bad  (send-err eyre-id 400 u.bad)
+  ::  a rule that does not decode is dropped on read, and a dropped guard
+  ::  lets through what it held, so a policy carrying one is refused
+  =/  broken=(unit @t)  ?.(=('set-policy' op) ~ (rules-broken:orr jon))
+  ?^  broken  (send-err eyre-id 400 (cat 3 'rules: ' u.broken))
   =/  name=@ta  (settings-file op)
   ;<  base=(map @t json)  bind:m  (read-map (rf 1 / name))
   ::  the generator and place lookups are stored without the offer's

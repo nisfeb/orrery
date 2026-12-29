@@ -1733,6 +1733,19 @@
   |=  j=json
   =/  r  (de-rule j ~2000.1.1)
   ?:(?=(%& -.r) `p.r ~)
+::  +rules-broken: why the first rule in a policy that does not decode does
+::  not. +rules-of drops it, which for a propose guard means what it held
+::  goes unguarded, so +resolve-initial-status holds everything while one
+::  stands, and a policy put with one is refused
+::
+++  rules-broken
+  |=  policy=json
+  ^-  (unit @t)
+  =/  rs=(list json)  (ga policy 'rules')
+  |-  ^-  (unit @t)
+  ?~  rs  ~
+  =/  r  (de-rule i.rs ~2000.1.1)
+  ?:(?=(%| -.r) `p.r $(rs t.rs))
 ++  add-rule
   |=  [policy=json r=standing-rule]
   ^-  json
@@ -1752,6 +1765,17 @@
   ::  H3: a missing, pruned, deleted, merged or closed situation deactivates the rule
   ?:  &(?=(^ when-closed.r) !(~(has in open-sits) u.when-closed.r))  |
   &
+::  +rule-live: whether a rule is in force. A propose guard on a situation
+::  that is missing (deleted, merged, pruned) stays, since a guard that
+::  lapses unseen lets through what it held; only a closed situation, or
+::  the guard's own until, lets it go
+::
+++  rule-live
+  |=  [r=standing-rule open-sits=(set bid) closed-sits=(set bid) now=@da]
+  ^-  ?
+  ?.  &(?=(%propose effect.r) ?=(^ when-closed.r))  (rule-active r open-sits now)
+  ?:  &(?=(^ until.r) (gte now u.until.r))  |
+  !(~(has in closed-sits) u.when-closed.r)
 ++  rule-matches
   |=  [r=standing-rule a=action spheres=(set @t)]
   ^-  ?
@@ -1761,16 +1785,16 @@
   ?:  &(?=(^ to.r) !=(u.to.r (gs payload.a 'to')))  |
   ::  H1: a message targeting a channel cannot be auto-approved by a rule that does not name that channel
   =/  ch=@t  (trim-cord (gs payload.a 'channel'))
-  =/  via=@t  (trim-cord (gs payload.a 'via'))
+  =/  via=@t  (lower (trim-cord (gs payload.a 'via')))
   ::  the channel a message goes out by is its via (chat, telegram or mail);
   ::  its channel is only a chat group. An approve rule must name each one
   ::  the message carries, a chat DM naming none
   =/  hop=@t  ?:(|(=('' via) =('chat' via)) '' via)
   ?:  ?&  ?=(%approve effect.r)  =(%message kind.a)
-          |(&(!=('' ch) !=(`ch channel.r)) &(!=('' hop) !=(`hop channel.r)))
+          |(&(!=('' ch) !=(`ch channel.r)) &(!=('' hop) !=(`hop (bind channel.r lower))))
       ==
     |
-  ?:  &(?=(^ channel.r) !=(u.channel.r ch) !=(u.channel.r via))  |
+  ?:  &(?=(^ channel.r) !=(u.channel.r ch) !=((lower u.channel.r) via))  |
   ?:  &(?=(^ by.r) !=(u.by.r by.a))  |
   &
 ++  is-quiet-action
@@ -1801,16 +1825,27 @@
   ?:  =(foreign-todo-by by.a)  %proposed
   ?:  ?=(^ (slaw %p by.a))  %proposed
   ?:  (own-todo a)  %approved
+  ::  a rule that does not decode may have been a guard: hold all
+  ?:  ?=(^ (rules-broken policy))  %proposed
   =/  rs=(list standing-rule)  (rules-of policy)
   ?~  rs  (initial-status kind.a (auto-of policy))
+  =/  sits  (situations all multi now)
   =/  open-sits=(set bid)
     %-  sy
-    %+  murn  (situations all multi now)
+    %+  murn  sits
     |=  [id=bid w=(map @t (list row))]
     ^-  (unit bid)
     ?:((is-closed w) ~ `id)
-  =/  spheres=(set @t)
-    %+  roll  ~(tap in about.a)
+  =/  closed-sits=(set bid)
+    %-  sy
+    %+  murn  sits
+    |=  [id=bid w=(map @t (list row))]
+    ^-  (unit bid)
+    ?:((is-closed w) `id ~)
+  =/  spheres-of
+    |=  ids=(list bid)
+    ^-  (set @t)
+    %+  roll  ids
     |=  [id=bid acc=(set @t)]
     ^-  (set @t)
     =/  l=(unit loaded)  (loaded-of all id)
@@ -1822,9 +1857,23 @@
     %+  roll  sr
     |=  [r=row s=_acc]
     (~(put in s) (ref-or-text value.obs.r))
+  =/  spheres=(set @t)  (spheres-of ~(tap in about.a))
+  ::  a propose guard also sees the spheres of whom the action is to or of
+  ::  (a message to a person, a fact about one, a close of a situation), so
+  ::  an empty about does not slip past a sphere guard
+  =/  named=(list bid)
+    %+  murn  `(list @t)`~['to' 'subject' 'situation']
+    |=  k=@t
+    ^-  (unit bid)
+    =/  b=@t  (trim-cord (gs payload.a k))
+    ?~(`(unit [@tas @ta])`(parse-bid b) ~ `b)
+  =/  guard-spheres=(set @t)  (~(uni in spheres) (spheres-of named))
   =/  hits=(list standing-rule)
     %+  skim  `(list standing-rule)`rs
-    |=(r=standing-rule &((rule-active r open-sits now) (rule-matches r a spheres)))
+    |=  r=standing-rule
+    ?&  (rule-live r open-sits closed-sits now)
+        (rule-matches r a ?:(?=(%propose effect.r) guard-spheres spheres))
+    ==
   ::  M11: any matching propose guard overrides a broader approve rule
   ?^  hits
     ?:((lien `(list standing-rule)`hits |=(r=standing-rule ?=(%propose effect.r))) %proposed %approved)
