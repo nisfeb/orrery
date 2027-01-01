@@ -664,7 +664,9 @@ class Stub(http.server.BaseHTTPRequestHandler):
             out = {'batch': [{'type': 'FeatureCollection', 'features': [{'type': 'Feature', 'geometry': {'type': 'Point', 'coordinates': [-89.6501, 39.7817]}, 'properties': {}}]} for _ in (body if isinstance(body, list) else [])]}
         else:
             system = ((body.get('messages') or [{}])[0].get('content') or [{}])[0].get('text', '')
-            if system.startswith('You turn') and DOWN:
+            if system.startswith('You pick news'):
+                out = {'choices': [{'message': {'content': json.dumps({'picks': [{'n': 1, 'group': 'Test'}]})}}]}
+            elif system.startswith('You turn') and DOWN:
                 out, status = {'error': {'message': 'the stub is down'}}, 503
             elif system.startswith('You refine'):
                 # the refine prompt ends with the owner's note, which picks the reply
@@ -2256,6 +2258,23 @@ check('the brief record names the day, its tags and its text, with no word of re
 check('the wake makes one with the daily brief off (version 138)', bool(today_local) and dictish(curl('GET', API + '/rhythm')[1]).get('brief') is False, today_local)
 time.sleep(5)
 check('no brief reaches auspex (version 130)', brief_mails() == mails0, (mails0, brief_mails()))
+# the news section: a feed and topics, one pick call to the stub model
+def brief_after(feed, topics):
+    curl('PUT', API + '/rhythm', {'news_feed': feed, 'news_topics': topics})
+    was = dictish(curl('GET', API + '/brief/last')[1]).get('at')
+    curl('POST', API + '/brief/wake')
+    return gate.wait('the brief is made again', lambda: (lambda b: b if b.get('at') != was else None)(dictish(curl('GET', API + '/brief/last')[1])), 90) or {}
+srv = socketserver.TCPServer(('127.0.0.1', STUB_PORT), Stub)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+curl('PUT', API + '/generator', {'enabled': False, 'url': 'http://127.0.0.1:%d' % STUB_PORT, 'api_key': 'sk-stub'})
+b = brief_after('http://nope.test', 'anything')
+check('a feed that is not public https is refused, and the brief is still made', 'news: feed refused: public https only' in (b.get('notes') or []) and 'Waiting on you' in (b.get('text') or '') and '## News' not in (b.get('text') or ''), b.get('notes'))
+b = brief_after('https://citadelwire.com/feed.json', 'anything')
+news = (b.get('text') or '').partition('## News')[2]
+check('the brief ends with the picked news and its link', 'Test' in news and 'https://citadelwire.com/' in news, (news[:300], b.get('notes')))
+curl('PUT', API + '/rhythm', {'news_feed': '', 'news_topics': ''})
+curl('PUT', API + '/generator', {'api_key': None, 'url': 'https://openrouter.ai/api/v1'})
+srv.shutdown(); srv.server_close()
 
 
 # ---- the executor (version 34): approved actions carried out on the ship, the todo list kept in step ----

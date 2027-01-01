@@ -10497,6 +10497,44 @@
 ::  It is read where the owner reads it, the phone's assistant or the
 ::  journal, and never mailed (version 130)
 ::
+::  +brief-news: the news section's lines, from the owner's feed and
+::  topics, and why there are none when something failed. The feed is
+::  an outside page: it reaches a model with no tools, and its lines go
+::  only under News, never into the brief's own prompt
+::
+++  brief-news
+  |=  [gen=config:orr r=rhythm:orr now=@da]
+  =/  m  (fiber:fiber:nexus ,[lines=(list @t) note=@t])
+  ^-  form:m
+  =/  feed=@t  news-feed.r
+  ?:  |(=('' feed) =('' news-topics.r))  (pure:m [~ ''])
+  ?.  (watch-url-ok:orr feed)
+    (pure:m [~ 'news: feed refused: public https only'])
+  ;<  got=[status=@ud body=@t secs=@ud]  bind:m
+    (fetch-json [%'GET' feed ~ ~] ~s30 %news)
+  ?.  =(200 status.got)
+    (pure:m [~ (rap 3 'news: feed answered ' (crip (a-co:co status.got)) ~)])
+  ?:  (gth (met 3 body.got) 2.000.000)  (pure:m [~ 'news: feed too large'])
+  =/  j=(unit json)  (de:json:html body.got)
+  ?~  j  (pure:m [~ 'news: feed is not JSON'])
+  =/  items=(list news-item:orr)  (news-items:orr u.j now)
+  ?~  items  (pure:m [~ ''])
+  ;<  ready=?  bind:m  (model-ready 0 gen)
+  ?.  ready  (pure:m [~ 'news: no model configured'])
+  ;<  said=[status=@ud body=@t secs=@ud]  bind:m
+    %:  call-model
+      0  gen  news-prompt:orr
+      ~[(news-user:orr news-topics.r items)]
+      ~m3  %brief
+    ==
+  ?.  =(200 status.said)
+    =/  why=@t  (cut-utf8:orr body.said 200)
+    (pure:m [~ (rap 3 'news: model: ' (crip (a-co:co status.said)) ' ' why ~)])
+  =/  ans  (answer-of:orr (fall (de:json:html body.said) [%o ~]))
+  ?:  ?=(%| -.ans)  (pure:m [~ (cat 3 'news: model: ' p.ans)])
+  =/  lines=(unit (list @t))  (news-lines:orr text.p.ans items)
+  ?~  lines  (pure:m [~ 'news: unreadable answer'])
+  (pure:m [u.lines ''])
 ++  brief-send
   |=  [day=@t forced=?]
   =/  m  (fiber:fiber:nexus ,~)
@@ -10606,7 +10644,11 @@
   ::  active coding workstreams under sphere/coding (version 160)
   =/  aw=[block=@t tags=(list [tag=@t id=@t])]
     (active-work-render:orr (coding-items:orr all multi day local now))
-  =/  text=@t  (replace-active-work:orr base-text block.aw)
+  ;<  [news=(list @t) news-note=@t]  bind:m
+    (brief-news gen (de-rhythm:orr rhythm-j) now)
+  ::  after the Active Work refresh, so that never cuts the news off
+  =/  text=@t
+    (news-append:orr (replace-active-work:orr base-text block.aw) news)
   =/  sits-j=json  [%o (~(gas by *(map @t json)) (turn tags.aw |=([tag=@t id=@t] [tag `json`s+id])))]
   =/  tags-j=json  [%o (~(gas by *(map @t json)) (turn tags.waiting |=([tag=@t id=@ta] [tag `json`s+id])))]
   ::  the day's checklist: each boxed todo's tag, its calendar todo and
@@ -10632,7 +10674,7 @@
         (pairs:enjs:format ~[['text' s+text] ['tags' tags-j]])
         ['said' s+suggestions]
         ['map' s+overlay]
-        ['notes' a+(turn (skip `(list @t)`~[said-note] |=(t=@t =('' t))) |=(t=@t `json`s+t))]
+        ['notes' a+(turn (skip `(list @t)`~[said-note news-note] |=(t=@t =('' t))) |=(t=@t `json`s+t))]
     ==
   ::  each day's brief is kept as well, for a journal (version 116)
   ::  ponytail: a couple of KB a day kept for good; prune by age if it shows
