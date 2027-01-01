@@ -15451,8 +15451,12 @@
   |=  [wire=@ta status=@ud body=@t]
   ^-  ?
   ?.  =(200 status)  &
+  ::  a huge feed is taken unparsed, for the caller to refuse by size
+  ?:  &(=(%news wire) (gth (met 3 body) 2.000.000))  &
   =/  j=json  (fall (de:json:html body) ~)
   ?+  wire  &
+    ::  a feed is anything but a model's or the decider's late answer
+    %news     !|((has-key j 'choices') (has-key j 'answers'))
     %decider  (has-key j 'answers')
     %flight   ?=(?([%o *] [%a *]) j)
     ?(%model %reader %brief %refine %dump %instruct)  |((has-key j 'choices') (has-key j 'error'))

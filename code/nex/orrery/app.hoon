@@ -6758,6 +6758,17 @@
   |=  news-wire=wire
   =/  m  (fiber:fiber:nexus ,gen-in)
   ^-  form:m
+  |-  ^-  form:m
+  ;<  in=gen-in  bind:m  (take-any-in news-wire)
+  ::  a web answer that outlived its timer is dropped: taken as the
+  ::  owner's wake it would run the pass again, and a slow server would
+  ::  keep that going
+  ?:  &(?=(%poke -.in) =([/ %http-response] p.sage.in))  $
+  (pure:m in)
+++  take-any-in
+  |=  news-wire=wire
+  =/  m  (fiber:fiber:nexus ,gen-in)
+  ^-  form:m
   |=  input:fiber:nexus
   :+  ~  q.state
   ?+  in  [%skip ~]

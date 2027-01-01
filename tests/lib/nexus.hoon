@@ -918,6 +918,13 @@
     (expect !>((answer-fits:orr %flight 200 '{"departure": {}}')))
     (expect !>((answer-fits:orr %flight 200 '[{"number": "BA 1"}]')))
     (expect !>(!(answer-fits:orr %flight 200 '<html>ETIAS is live</html>')))
+    ::  the news feed's: a model's or the decider's late answer is not it,
+    ::  and a huge one is taken unparsed, for the caller to refuse by size
+    (expect !>((answer-fits:orr %news 200 '{"items": []}')))
+    (expect !>((answer-fits:orr %news 200 '<html>not a feed</html>')))
+    (expect !>(!(answer-fits:orr %news 200 '{"choices": []}')))
+    (expect !>(!(answer-fits:orr %news 200 '{"answers": {}}')))
+    (expect !>((answer-fits:orr %news 200 (rap 3 '{"choices": "' (crip (reap 2.000.000 'a')) '"}' ~))))
   ==
 ::  ==  the writer's choices
 ::
