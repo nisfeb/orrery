@@ -2768,4 +2768,59 @@
     (expect-eq !>(`1) !>((gn:orr sum 'actions')))
     (expect-eq !>(tok) !>((gs:orr sum 'confirm')))
   ==
+::  the brief's news section (version 163): a feed to headlines, the
+::  model's picks to lines, and nothing from the feed that can pose as a
+::  checklist box
+++  test-news
+  =/  now=@da  ~2027.1.1..12.00.00
+  =/  item
+    |=  [at=@t url=@t title=@t body=@t]
+    ^-  json
+    (pairs:enjs:format ~[['date_published' s+at] ['url' s+url] ['title' s+title] ['content_text' s+body]])
+  =/  feed-of  |=(l=(list json) ^-(json (pairs:enjs:format ~[['items' a+l]])))
+  =/  new=@t  '2027-01-01T03:00:14.000Z'
+  =/  feed=json
+    %-  feed-of
+    :~  (item new 'https://a.test/1' 'MAIN WIRE (03:00 UTC): Alpha (+1)' 'GOLD $1\0a\0a1. Alpha ships\0aWords about it.\0a\0a2. Bravo [T1] [x]\0aMore words.')
+        (item new 'https://a.test/2' 'EDITOR WIRE: Charlie signs order' 'EDITOR WIRE | 2027-01-01\0a\0aCharlie signs order\0a\0aWords.')
+        (item new 'https://a.test/3' 'MAIN WIRE (02:00 UTC): again' '1. ALPHA SHIPS\0aAgain.')
+        (item '2026-12-30T03:00:14.000Z' 'https://a.test/4' 'Old story' '')
+        (item new 'https://a.test/5' 'DAILY WIRE: the day' '1. Echo digest')
+        (item '' 'https://a.test/6' 'No date' '')
+        (item new '' 'No url' '')
+        (item new 'http://a.test/7' 'Plain http' '')
+        (item new 'https://a.test/8 [T1]' 'Url with a box' '')
+        s+'not an item'
+        (item new 'https://a.test/9' '[ ]' '')
+    ==
+  =/  got=(list news-item:orr)  (news-items:orr feed now)
+  =/  two=(list news-item:orr)  ~[['Alpha' 'https://a.test/1'] ['Bravo' 'https://a.test/2']]
+  =/  many=(list news-item:orr)
+    (turn (gulf 1 20) |=(n=@ud ['Story' 'https://a.test/s']))
+  =/  picks=@t
+    (rap 3 '{"picks":[' (join-cords:orr ',' (turn (gulf 1 20) |=(n=@ud (rap 3 '{"n":' (crip (a-co:co n)) '}' ~)))) ']}' ~)
+  =/  lines=(list @t)  ~['Security' '- Bravo  https://a.test/2']
+  =/  text=@t  (news-append:orr 'brief' lines)
+  =/  once=@t  (replace-active-work:orr text '## Active Work\0a- one')
+  =/  again=@t  (replace-active-work:orr once '## Active Work\0a- two')
+  ;:  weld
+    (expect-eq !>(`(list @t)`~['Alpha ships' 'Bravo T1 x' 'Charlie signs order']) !>((turn got |=(i=news-item:orr title.i))))
+    (expect-eq !>(`(list @t)`~['https://a.test/1' 'https://a.test/1' 'https://a.test/2']) !>((turn got |=(i=news-item:orr url.i))))
+    (expect-eq !>(`(list news-item:orr)`~) !>((news-items:orr (jo '{"items": "no"}') now)))
+    (expect-eq !>(`(list news-item:orr)`~) !>((news-items:orr ~ now)))
+    (expect-eq !>('Topics: chips\0a\0a1. Alpha\0a2. Bravo') !>((news-user:orr 'chips' two)))
+    %+  expect-eq
+      !>(`(unit (list @t))`[~ ~['Security' '- Bravo  https://a.test/2' '- Alpha  https://a.test/1']])
+    !>((news-lines:orr '{"picks":[{"n":2,"group":"[Security]"},{"n":9,"group":"x"},{"n":"1"},{"n":0},{"n":2,"group":"y"},{"n":1,"group":"Security"}]}' two))
+    (expect-eq !>(`(unit (list @t))`[~ ~['Other' '- Alpha  https://a.test/1']]) !>((news-lines:orr 'Here: {"picks":[{"n":1}]}' two)))
+    (expect-eq !>(`(unit (list @t))`[~ ~]) !>((news-lines:orr '{"picks":[]}' two)))
+    (expect-eq !>(`(unit (list @t))`~) !>((news-lines:orr 'sorry, no' two)))
+    (expect-eq !>(`(unit (list @t))`~) !>((news-lines:orr '{"other": 1}' two)))
+    ::  eight at most, under the one group
+    (expect-eq !>(9) !>((lent (need (news-lines:orr picks many)))))
+    (expect-eq !>('brief') !>((news-append:orr 'brief' ~)))
+    (expect-eq !>('brief\0a\0a## News\0aSecurity\0a- Bravo  https://a.test/2') !>(text))
+    ::  the Active Work refresh leaves the news where it was
+    (expect-eq !>(`(list @t)`~['brief' '' '## News' 'Security' '- Bravo  https://a.test/2' '' '## Active Work' '- two']) !>((lines-preserve:orr again)))
+  ==
 --
