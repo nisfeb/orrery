@@ -230,6 +230,10 @@ Version 96 asks for one new road, so the update raises the consent prompt: read 
 
 On a ship with Armillary (version 18 or later), approving it is the switch: orrery runs on the AI your Armillary vendor gives you. The generator takes the address, the key and the model; the mail, chat, Telegram readers and the read channel take the vendor's model for each; the decider takes the vendor's decision model; and place lookups go through the vendor's Brave search once the vendor has a Brave key (Armillary 20). Every setting follows, the ones you set before included, so your models change the day you approve. Change a setting's model, address or key by hand and that setting is your own pick and stops following; the Armillary card under Settings lists each setting with a button back. A ship without Armillary shows no card and nothing changes.
 
+### Version 163's owner steps
+
+Nothing to do: no new roads, so no consent prompt. The daily brief can now end with a News section. It stays off until you set a feed and your topics on the What it writes for you card.
+
 ### Version 161's owner steps
 
 One thing to do if an analyst uses orrery's MCP tools through `call_tool`: change the `path` it gives (last item below). Otherwise nothing: no new roads, so no consent prompt. The page is new from end to end, in seven areas: Today, Inbox, World, Capture, Journal, Sharing and Settings. Every setting and every fact stays as it was, and old addresses such as `#explore` and `#spheres` still open the right screen.
