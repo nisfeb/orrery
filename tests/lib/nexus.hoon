@@ -2342,6 +2342,10 @@
     (expect-eq !>('06:15') !>((gs:orr (en-rhythm:orr own) 'brief_at')))
     (expect-eq !>(420) !>(brief-at:(de-rhythm:orr (jo '{"brief_at": ""}'))))
     (expect-eq !>(420) !>(brief-at:(de-rhythm:orr (jo '{"brief_at": "25:00"}'))))
+    ::  the news section's feed and topics: blank unless set (version 163)
+    (expect-eq !>(['' '']) !>([news-feed.plain news-topics.plain]))
+    (expect-eq !>('https://x.test/feed.json') !>(news-feed:(de-rhythm:orr (jo '{"news_feed": " https://x.test/feed.json "}'))))
+    (expect-eq !>('chips') !>((gs:orr (en-rhythm:orr (de-rhythm:orr (jo '{"news_topics": "chips"}'))) 'news_topics')))
     ::  a time on the owner's clock: 06:15 in New York is 11:15 UTC in
     ::  November and 10:15 in October, either side of the clocks moving
     (expect-eq !>(~2026.11.4..11.15.00) !>((clock-on:orr '2026-11-04' 'America/New_York' 375)))

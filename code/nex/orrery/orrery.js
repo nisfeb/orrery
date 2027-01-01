@@ -3557,6 +3557,7 @@
         setField('Habits in one window', setIn('per_window', rh.per_window, { num: 1 })) + setField('A young child is under', setIn('young_age', rh.young_age, { num: 1 }), 'Years old') +
         setField('Their share of your time', setIn('young_share', rh.young_share, { num: 1 }), 'Percent') + '</div>', { icon: 'clock' }) +
       card('What it writes for you', '<div class="f2">' + setTog('brief', rh.brief, 'A brief each morning') + setField('At', setIn('brief_at', rh.brief_at, { ph: '07:00' })) +
+        setField('News feed', setIn('news_feed', rh.news_feed, { ph: 'Blank for none' }), 'A JSON Feed address') + setField('News topics', setIn('news_topics', rh.news_topics, { ph: 'Blank for none' }), 'Picked headlines end the brief') +
         setTog('week_review', rh.week_review, 'A look back each Sunday', 'At six in the evening.') + '<span></span>' + '<div><span class="lbl">An evening review</span><p class="hint">Leave the time blank for none.</p></div>' + setField('At', setIn('review_at', rh.review_at, { ph: 'Blank for none' })) + '</div>' +
         '<p class="hint">Each brief and each week\'s write-up is kept for your journal, which lattice shows under journal/.</p>', { icon: 'journal' }) +
       '<div class="bar">' + setBtn('Save your day', 'data-save-rhythm="1"', 'p') + '<span class="hint">Nothing changes until you save.</span></div></div>';
@@ -4934,7 +4935,7 @@
     } else if (b.dataset.saveRhythm) {
       // a field that is not on the screen is left out, never sent as if emptied
       var rf = {}, rhythmPut = function (names, put) { names.forEach(function (k) { var el = view.querySelector('#rhythm [name="' + k + '"]'); if (el) rf[k] = put(el); }); };
-      rhythmPut(['quiet_from', 'quiet_to', 'family_from', 'family_to', 'evening_from', 'evening_to', 'weekend_from', 'weekend_to', 'review_at', 'brief_at'], function (el) { return el.value.trim(); });
+      rhythmPut(['quiet_from', 'quiet_to', 'family_from', 'family_to', 'evening_from', 'evening_to', 'weekend_from', 'weekend_to', 'review_at', 'brief_at', 'news_feed', 'news_topics'], function (el) { return el.value.trim(); });
       rhythmPut(['per_window', 'young_age', 'young_share'], function (el) { return numOrNull(el.value); });
       rhythmPut(['brief', 'week_review'], function (el) { return el.checked; });
       say('saving your day');

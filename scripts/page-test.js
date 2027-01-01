@@ -282,7 +282,9 @@ ok('the week card says what came in, how far the baseline is, and the nudges (ve
   && weekSettings.includes('On 2026-10-11: 1 of 3. Last: 1 h 35 min at the desk')
   && weekSettings.includes('name="quiet_from" value="22:00"') && weekSettings.includes('name="family_from" value=""') && weekSettings.includes('data-save-rhythm="1"') && weekSettings.includes('name="review_at" value="20:00"')
   // the brief's own time beside its switch (version 140)
-  && weekSettings.includes('name="brief" checked') && weekSettings.includes('name="brief_at" value="06:30"') && !weekSettings.includes('name="week_review" checked'));
+  && weekSettings.includes('name="brief" checked') && weekSettings.includes('name="brief_at" value="06:30"') && !weekSettings.includes('name="week_review" checked')
+  // the news section's two settings (version 163)
+  && weekSettings.includes('name="news_feed"') && weekSettings.includes('name="news_topics"'));
 const outSettings = settingsHtml({ kinds: {} }, {}, {}, {}, {}, {}, {}, {}, {}, {}, [], [], {}, {}, {}, {}, {}, {}, [], [], [], {}, {},
   { outdoors: { weather: true, pota: true, pota_location: 'US-GT', pota_radius_km: 30 }, weather: { forecast_at: '2026-10-06T18:00:00Z', alerts: 1, note: '' }, parks: { at: '2026-10-06T18:01:00Z', near: 4, added: 2, note: '' } });
 ok('the outdoors form shows the settings, the forecast and the parks (version 76)',
@@ -1801,7 +1803,7 @@ ok('the reins form fills a slot in the Assistant, bare, with its id', render.set
   && render.setReins(setReins, true).startsWith('<div id="reins-card">') && !render.setReins(setReins, true).includes('<section') && render.setReins(setReins).includes('<section class="card" id="reins-card">'));
 ok('each form is in exactly one group', FORMS.every((id) => setTabs.filter((t) => idsIn(render.settingsTab(t, setDoc, null)).includes(id)).length === 1), FORMS.filter((id) => setTabs.filter((t) => idsIn(render.settingsTab(t, setDoc, null)).includes(id)).length !== 1));
 ok('a form is whole inside its group: your day holds every rhythm field', (() => { const h = render.settingsTab('day', setDoc, null);
-  return ['quiet_from', 'quiet_to', 'family_from', 'family_to', 'evening_from', 'evening_to', 'weekend_from', 'weekend_to', 'per_window', 'young_age', 'young_share', 'review_at', 'brief', 'brief_at', 'week_review'].every((n) => h.includes('name="' + n + '"')) && h.includes('data-save-rhythm="1"'); })());
+  return ['quiet_from', 'quiet_to', 'family_from', 'family_to', 'evening_from', 'evening_to', 'weekend_from', 'weekend_to', 'per_window', 'young_age', 'young_share', 'review_at', 'brief', 'brief_at', 'news_feed', 'news_topics', 'week_review'].every((n) => h.includes('name="' + n + '"')) && h.includes('data-save-rhythm="1"'); })());
 ok('the day shows its saved values and ticks', (() => { const h = render.settingsTab('day', setDoc, null);
   return h.includes('name="quiet_from" value="22:00"') && h.includes('name="family_from" value=""') && /name="brief"[^>]* checked/.test(h) && !/name="week_review"[^>]* checked/.test(h) && h.includes('name="brief_at" value="06:30"'); })());
 ok('the calendar choices sit with a save of their own', (() => { const h = render.settingsTab('day', setDoc, null); return h.includes('id="todo-cal" data-now="c1"') && h.includes('id="event-cal" data-now="c2"') && h.includes('data-save-cals="1"'); })());

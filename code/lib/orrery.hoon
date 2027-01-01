@@ -9695,6 +9695,10 @@
       ::  midnight: 07:00 unless set (version 140)
       brief-at=@ud
       week=?
+      ::  the news section's JSON Feed and topics: none unless both are
+      ::  set (version 163)
+      news-feed=@t
+      news-topics=@t
   ==
 ::  +clock-of: "HH:MM" as minutes past midnight
 ::
@@ -9736,6 +9740,8 @@
       ?=([%b %.y] (gj j 'brief'))
       (at 'brief_at' 420)
       ?=([%b %.y] (gj j 'week_review'))
+      (trim-cord (gs j 'news_feed'))
+      (cut-utf8 (trim-cord (gs j 'news_topics')) 600)
   ==
 ++  en-rhythm
   |=  r=rhythm
@@ -9756,6 +9762,8 @@
       ['brief' b+brief.r]
       ['brief_at' s+(en-clock brief-at.r)]
       ['week_review' b+week.r]
+      ['news_feed' s+news-feed.r]
+      ['news_topics' s+news-topics.r]
   ==
 ::  +is-paused: whether proactive passes (generator, briefs, reviews,
 ::  nudges) are currently paused via rhythm.json (paused: true or
