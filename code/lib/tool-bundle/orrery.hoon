@@ -13896,6 +13896,23 @@
   ?&  =(0 :(add claimed.t sent.t placed.t ticked.t deleted.t moved.t closed.t adopted.t))
       ?=(~ failed.t)
   ==
+::  +desk-base: of the directories claiming a link name, the one in the
+::  desk of that name, which is the only place orrery's weir asks to
+::  reach; ~ when none is. Another app may claim the name too, and ahead
+::  of it: Hatchery has a calendar of its own. Either spelling of the
+::  shell, since the develop kernel moved it from /apps/shell.shell to
+::  /apps/shell, and its registry says so
+::
+++  desk-base
+  |=  [name=@ta dirs=(list path)]
+  ^-  (unit path)
+  =/  desk=@ta  (cat 3 name '.desk')
+  ?~  dirs  ~
+  ?:  ?|  =(`path`~[%apps %shell %desks desk] (scag 4 `path`i.dirs))
+          =(`path`~[%apps 'shell.shell' %desks desk] (scag 4 `path`i.dirs))
+      ==
+    `i.dirs
+  $(dirs t.dirs)
 ::  +tang-head: a refusal's first line, as the note an action fails with
 ::
 ++  tang-head

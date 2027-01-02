@@ -2697,4 +2697,20 @@
     (expect !>(!(lien export-docs:orr |=([k=@ta *] =(k %'owners.json')))))
     (expect !>(!(lien share-docs:orr |=(k=@ta =(k %'owners.json')))))
   ==
+::  a name two apps claim goes to the desk of that name, wherever it is in
+::  the registry's order: Hatchery ships a calendar of its own, and with
+::  that one listed first orrery read a store its weir refuses
+::
+++  test-desk-base
+  =/  hat=path  /apps/shell/desks/'hatchery.desk'/desk/data/'calendar.calendar'
+  =/  cal=path  /apps/shell/desks/'calendar.desk'/desk/data/'calendar.calendar_app'
+  =/  old=path  /apps/'shell.shell'/desks/'calendar.desk'/desk/data/'calendar.calendar_app'
+  ;:  weld
+    (expect-eq !>(`cal) !>((desk-base:orr %calendar ~[hat cal])))
+    (expect-eq !>(`cal) !>((desk-base:orr %calendar ~[cal hat])))
+    (expect-eq !>(`old) !>((desk-base:orr %calendar ~[hat old])))
+    (expect-eq !>(~) !>((desk-base:orr %calendar ~[hat])))
+    (expect-eq !>(~) !>((desk-base:orr %calendar ~)))
+    (expect-eq !>(~) !>((desk-base:orr %auspex ~[cal])))
+  ==
 --
