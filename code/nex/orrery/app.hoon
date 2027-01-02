@@ -3993,41 +3993,26 @@
 ::  (/sys/link/orrery/dest.lanes: every instance claiming the name, ours
 ::  among them). ~ when the road is refused or the registry has no row.
 ::
-++  self-base  (find-base %orrery)
-::  +find-base: where an app claiming a link name lives: the first lane
-::  in /sys/link/<name>/dest.lanes. The executor finds the calendar and
-::  auspex this way. ~ when the road is refused or the registry has no
-::  row. The lanes are a list, earliest claimant first, on develop's
-::  kernel and a set on the dist kernel's; read as either, so orrery
-::  runs on both (version 74)
+++  self-base
+  =/  m  (fiber:fiber:nexus ,(unit path))
+  ^-  form:m
+  ;<  dirs=(list path)  bind:m  (find-bases %orrery)
+  (pure:m ?~(dirs ~ `i.dirs))
+::  +find-base: where another app lives: the directory claiming its link
+::  name from the desk of that name, never another app that claims it
+::  too (+desk-base). Any other is one our weir refuses, and for
+::  Armillary one that would give the address every prompt goes to
+::  (security audit). ~ when the road is refused or that desk is not in
+::  the registry. The lanes are a list on develop's kernel and a set on
+::  the dist kernel's; read as either, so orrery runs on both (version
+::  74)
 ::
 ++  find-base
   |=  name=@ta
   =/  m  (fiber:fiber:nexus ,(unit path))
   ^-  form:m
   ;<  dirs=(list path)  bind:m  (find-bases name)
-  ::  the earliest claimant on develop's kernel; an arbitrary one on the
-  ::  dist kernel's, where two instances claiming the name leave nothing
-  ::  to tell them apart
-  (pure:m ?~(dirs ~ `i.dirs))
-::  +armillary-base: Armillary where orrery's weir asks to read it, its
-::  own desk, never another app that claims the link name: that one
-::  would give the address every prompt goes to (security audit). The
-::  desk is at either spelling of the shell: the develop kernel moved it
-::  from /apps/shell.shell to /apps/shell, and its registry says so
-::
-++  armillary-base
-  =/  m  (fiber:fiber:nexus ,(unit path))
-  ^-  form:m
-  =/  wants=(list path)
-    :~  ~[%apps 'shell.shell' %desks 'armillary.desk']
-        ~[%apps %shell %desks 'armillary.desk']
-    ==
-  ;<  dirs=(list path)  bind:m  (find-bases %armillary)
-  =/  ok=(list path)
-    %+  skim  dirs
-    |=(d=path (lien wants |=(w=path =(w (scag (lent w) d)))))
-  (pure:m ?~(ok ~ `i.ok))
+  (pure:m (desk-base:orr name dirs))
 ::  +find-bases: every directory claiming a link name, in the order the
 ::  registry keeps them
 ::
@@ -7073,7 +7058,7 @@
 ++  armillary-offer
   =/  m  (fiber:fiber:nexus ,(unit json))
   ^-  form:m
-  ;<  base=(unit path)  bind:m  armillary-base
+  ;<  base=(unit path)  bind:m  (find-base %armillary)
   ?~  base  (pure:m ~)
   ;<  vw=(unit view:nexus)  bind:m
     (peek-soft:io [%& %& u.base %'app-inference.json'] ~)
@@ -7159,7 +7144,7 @@
   =/  names=(list @t)  (turn armillary-files:orr |=([n=@t f=@ta] n))
   ?.  |(=('' one) (lien names |=(n=@t =(n one))))
     (send-err eyre-id 400 'feature: not a setting that follows armillary')
-  ;<  base=(unit path)  bind:m  armillary-base
+  ;<  base=(unit path)  bind:m  (find-base %armillary)
   ?~  base  (send-err eyre-id 409 'armillary: not installed on this ship')
   ;<  offer=(unit json)  bind:m  armillary-offer
   ?~  offer
@@ -15004,7 +14989,7 @@
   |=  up=@ud
   =/  m  (fiber:fiber:nexus ,path)
   ^-  form:m
-  ;<  b=(unit path)  bind:m  (find-base %orrery)
+  ;<  b=(unit path)  bind:m  self-base
   (pure:m (fall b orrery-instance))
 ++  serve-calendar-calendars
   |=  eyre-id=@ta
